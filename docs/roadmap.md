@@ -1,6 +1,6 @@
 # 開発ロードマップ
 
-2026年11月の初期構築終了時点。完了は実際に確認された事項に限定する。
+2026年11月時点。完了は実際に確認された事項に限定する。
 
 ## Phase 1: 初期環境構築（完了）
 
@@ -19,6 +19,8 @@
 - [x] `origin/develop` を追跡するローカルの `develop` と、作業ブランチ `chore/dev-setup` を作成
 - [x] 変更前のgit statusとlint、typecheck、buildの結果を確認
 - [x] WSL1用 `dev:wsl` スクリプトを作業ブランチに追加
+- [ ] GitHub Issues運用を文書化して `develop` に反映（[#3](https://github.com/yanoryuichi/shopify-test-data-jp/issues/3)、`In progress`。Status API検証済み）
+- [x] Repository BoardsのプライベートView `Development Board` を作成・保存し、Issue #3が `In progress` 列に表示されることを確認（[作成手順](development.md#development-boardの作成手順)）
 - [ ] DrizzleとShopify公式セッションストレージの互換性調査
 - [ ] DBドライバーの決定、PrismaからDrizzleへの移行
 - [ ] 起動・認証・Webhook・サンプル商品生成の回帰確認
@@ -57,18 +59,20 @@
 
 ## 作業ブランチ
 
-ブランチの作成元とPRのマージ先は [開発ガイド](development.md#git運用) を参照。
+新規の作業ブランチは `<ラベル名>/<Issue番号>-<作業内容>` とする。作成元とPRのマージ先は [開発ガイド](development.md#git運用) を参照。初期構築のブランチ名は履歴として記録する。
 
 | ブランチ | 内容 |
 |---|---|
-| docs/project-guidelines | 初期ドキュメント |
-| chore/dev-setup | テンプレートのチェック、WSL1向け起動スクリプト、開発方針の反映 |
-| feature/drizzle | ORM移行 |
-| feature/development-setup | 開発ライブラリ・起動設定・テスト |
-| feature/app-base | デモ整理・日本語UI・安全性 |
-| feature/customer-generator | 顧客生成 |
-| feature/order-generator | 注文生成 |
-| feature/generation-history | ジョブ管理・履歴・削除（必要に応じて分割） |
-| feature/fly-deployment | デプロイ設定 |
+| `docs/project-guidelines` | 初期ドキュメント（履歴） |
+| `chore/dev-setup` | テンプレートのチェック、WSL1向け起動スクリプト、開発方針の反映（履歴） |
+| `docs/3-issue-workflow` | GitHub Issues運用の文書化（#3） |
+| `research/<Issue番号>-drizzle-compatibility` | Drizzle ORMとShopify公式セッションストレージの互換性調査 |
+| `refactor/<Issue番号>-drizzle-migration` | PrismaからDrizzleへのORM移行 |
+| `chore/<Issue番号>-development-setup` | 開発ライブラリ・起動設定・テスト |
+| `feature/<Issue番号>-app-base` | デモ整理・日本語UI・安全性 |
+| `feature/<Issue番号>-customer-generator` | 顧客生成 |
+| `feature/<Issue番号>-order-generator` | 注文生成 |
+| `feature/<Issue番号>-generation-history` | ジョブ管理・履歴・削除（必要に応じて分割） |
+| `chore/<Issue番号>-fly-deployment` | Fly.ioへのデプロイ設定 |
 
-ブランチ名・作業粒度は案。実装時に依存関係やレビュー単位に応じて調整する。進捗は実際のテスト結果に基づいて更新する。
+`<Issue番号>` を含むブランチ名は案。作業時は対応するIssueの番号とラベルを使い、依存関係やレビュー単位に応じて作業粒度を調整する。進捗は実際のテスト結果に基づいて更新する。
