@@ -39,4 +39,13 @@ Use the [Shopify AI Toolkit](https://shopify.dev/docs/apps/build/ai-toolkit) for
 
 ## 作業の進め方
 
+作業ブランチは `develop` から作成する。ブランチの命名とPRのマージ先は [開発ガイド](docs/development.md#git運用) に従う。
+
 変更前に現状と差分を確認し、小さな単位で実装・テストする。既存変更を無断で破棄しない。テスト結果、未検証事項、追加した依存関係、変更したファイルを報告する。コミットやpushは明示的な指示に従う。作業完了に伴い関連資料とロードマップを更新する。
+
+## GitHub Issuesによるタスク管理
+
+- 個別の開発タスクはGitHub Issuesで管理する。Codex CLIから参照する場合はGitHub CLI（`gh`）を使い、対応するIssueの本文と関連コメントを確認してから実装・テストに着手する。
+- Issueと既存の設計資料に矛盾がある場合は、独自に判断せずユーザーに確認する。
+- 作業ブランチとPRから対応するIssueを識別できるようにする。PRにはIssue番号、変更内容、テスト結果を記載する。記載方法は [開発ガイド](docs/development.md#github-issuesによるタスク管理) を参照する。
+- Issueの作成・編集・クローズ、コミット、push、PR作成、マージはユーザーの指示に従って行う。

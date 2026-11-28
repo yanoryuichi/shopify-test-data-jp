@@ -38,10 +38,10 @@ Node.js、npm、Git、Shopify CLIが必要です。WSL1 Debianで動作確認し
 
 ```bash
 npm ci
-TUNNEL_TRANSPORT_PROTOCOL=http2 shopify app dev
+npm run dev:wsl
 ```
 
-`Ready, watching for changes in your app` が表示されたら、開発用ブラウザで対象開発ストアの管理画面を開き、アプリ一覧からTestData JPを選択します。終了はCLIの `q` または `Ctrl+C`。WSL1でQUIC接続に失敗する場合は上記のHTTP/2指定を使用してください。
+`Ready, watching for changes in your app` が表示されたら、開発用ブラウザで対象開発ストアの管理画面を開き、アプリ一覧からTestData JPを選択します。終了はCLIの `q` または `Ctrl+C` です。WSL1向けの `npm run dev:wsl` はトンネルにHTTP/2を使用します。通常は `npm run dev` で起動できます。
 
 現在のテンプレートは開発起動時にPrismaの生成・マイグレーションを行います。Drizzle移行後は手順を更新します。
 

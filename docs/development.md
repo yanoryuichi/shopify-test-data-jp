@@ -25,7 +25,7 @@
 
 ```bash
 npm ci
-TUNNEL_TRANSPORT_PROTOCOL=http2 shopify app dev
+npm run dev:wsl
 ```
 
 既に依存関係を導入済みなら毎回npm ciは不要。開発サーバーの起動には対象のShopifyアプリと開発ストアへのアクセス権が必要。
@@ -36,15 +36,7 @@ TUNNEL_TRANSPORT_PROTOCOL=http2 shopify app dev
 
 標準の `shopify app dev` ではCloudflare Tunnelの起動に失敗した。詳細ログに `quic: transport closed: invalid IPTOS size` が出力された。HTTP/2指定により起動に成功したため、WSL1では上記のコマンドを使用する。WSL2移行やOS設定変更は現時点で不要。
 
-将来的に `package.json` の `dev:wsl` スクリプトを追加する案:
-
-```json
-{
-  "dev:wsl": "TUNNEL_TRANSPORT_PROTOCOL=http2 shopify app dev"
-}
-```
-
-現時点では未追加。通常の `dev` は維持する。
+`npm run dev:wsl` は `TUNNEL_TRANSPORT_PROTOCOL=http2 shopify app dev` を実行する。通常の起動には `npm run dev` を使う。
 
 ### ブラウザ
 
@@ -56,17 +48,33 @@ CLIで `q` または `Ctrl+C` を押し、`git status` を確認する。開発�
 
 ## Git運用
 
-リポジトリ: `git@github.com:yanoryuichi/shopify-test-data-jp.git`。初期はPrivateで運用。mainが初期ブランチ。既存のSSH接続で認証できることを確認済み。ローカルのコミット情報は設定済み。個人のメールアドレスや他アカウントの情報を資料に記載する必要はない。
+リポジトリは `git@github.com:yanoryuichi/shopify-test-data-jp.git`。初期はPrivateで運用。既存のSSH接続で認証できることを確認済み。ローカルのコミット情報は設定済み。個人のメールアドレスや他アカウントの情報を資料に記載する必要はない。
 
-変更は機能単位のブランチとコミットに分け、PRで差分をレビューする方針（運用の詳細は未確定）。コミットメッセージは英語で変更の目的を簡潔に記述する。例:
+`main` はリリース用の安定版、`develop` は開発の基点とする。作業内容に応じて `feature/*`、`fix/*`、`docs/*`、`chore/*`、`refactor/*` などを `develop` から作成する。PRのマージ先は原則 `develop` とし、`main` へのマージはリリース時に行う。
+
+コミットメッセージは英語で変更の目的を簡潔に記述する。ローカルに `develop` がない場合のブランチ作成手順は以下のとおり。
 
 ```bash
-git switch -c docs/project-guidelines
+git fetch origin
+git switch -c develop --track origin/develop
+git switch -c chore/dev-setup
 git status
 git diff
 ```
 
+ローカルに `develop` がある場合は、`git switch develop` と `git merge --ff-only origin/develop` で同期してから作業ブランチを作成する。
+
 コミット前に差分、秘密情報、生成物を確認する。初回テンプレートに行末空白の警告が1件あるが、初期状態を保存する目的で未修正。
+
+### GitHub Issuesによるタスク管理
+
+個別の開発タスクはGitHub Issuesで管理する。ChatGPTで仕様・設計を検討してIssueを作成し、Codex CLIで実装・テストを行う。Codex CLIはGitHub CLI（`gh`）でIssueの本文と関連コメントを確認してから実装に着手する。Issueと既存の設計資料に矛盾がある場合は、ユーザーに確認する。
+
+Issueには背景・目的、作業内容、完了条件、対象外、参照資料などを記載する。
+
+作業ブランチ名に対応するIssue番号を含める。たとえばIssue #42の顧客生成なら `feature/42-customer-generator` とする。PR本文には対応するIssue番号（例 `#42`）、変更内容、テスト結果を記載する。
+
+Issueの作成・編集・クローズ、コミット、push、PR作成、マージはユーザーの指示に従って行う。
 
 ## コーディングとテスト
 
