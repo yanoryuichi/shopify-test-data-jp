@@ -1,5 +1,42 @@
-# Shopify app development
+# TestData JP — AIエージェント向け開発指示
+
+## Shopify app development
 
 This app is scaffolded from a Shopify app template. See the README for framework-specific details.
 
 Use the [Shopify AI Toolkit](https://shopify.dev/docs/apps/build/ai-toolkit) for all Shopify API and platform work. If missing, install it in the agent host per that page (or `npx skills add Shopify/shopify-ai-toolkit --list` for skill-compatible hosts) — do not add tooling to this repo.
+
+## プロジェクトの目的
+
+開発環境には、開発環境のためのデータを。日本向けのテストデータを生成し、個人情報保護と開発効率の両立を支援する。特定の事故や他社の手法を批判する表現は使用しない。
+
+## 作業前に参照する資料
+
+- 機能・仕様: [docs/requirements.md](docs/requirements.md)
+- 技術選定・設計: [docs/architecture.md](docs/architecture.md)
+- 開発・Git運用: [docs/development.md](docs/development.md)
+- 実装順序・進捗: [docs/roadmap.md](docs/roadmap.md)
+
+明示的なユーザー指示を優先し、資料間の矛盾や未確定事項があれば勝手に確定しない。実装に必要な仮定は説明し、資料を更新する。
+
+## 技術・実装ルール
+
+- TypeScript、React Router Framework Mode、Polaris Web Componentsを使用する。独立したREST API、Express/Fastify、Next.jsは当面導入しない。
+- Loader/Actionを薄く保ち、ビジネスロジック、Shopify APIアクセス、データ生成、DBアクセスを分離する。
+- Shopify公式SDKで認証し、ストアの識別は認証済みセッションから行う。クライアント入力だけで対象ストアを決定しない。
+- Drizzle ORM、SQLite、Valibot、Faker.js、Vitestを採用予定。現在はPrismaの公式テンプレートであるため、移行作業を独立させる。
+- 日本語UIを基本とし、識別子は英語を使用する。既存スタイルに従い、不必要な依存関係・抽象化を増やさない。
+- Shopify APIのバージョン、権限、入力型、制限は公式資料で確認する。サンプルコードや推測だけで実装しない。
+
+## 安全性
+
+- 本番の顧客情報を生成元に使用しない。架空の情報を生成し、実在する連絡先への通知を避ける。
+- 開発ストアでのみ生成・削除を行うことを初期方針とし、サーバー側で対象を確認する。判定ができない場合は実行しない。
+- 生成データのIDと所属ストアを記録し、アプリが作成した対象だけを削除する。既存データを巻き込まない。
+- トークン、秘密鍵、個人情報、DBファイルをコミット・ログ出力しない。Webhookの認証を省略しない。
+- PCの設定変更、ツールのインストール・更新・削除、管理者権限の操作、再起動は実行直前に対象・影響・範囲を説明し、明示的承認を得る。上記Toolkitの導入指示もこの承認ルールに従う。
+- GitHubへのpush、外部環境へのデプロイ、ストアのデータ変更などは依頼された範囲でのみ行う。
+
+## 作業の進め方
+
+変更前に現状と差分を確認し、小さな単位で実装・テストする。既存変更を無断で破棄しない。テスト結果、未検証事項、追加した依存関係、変更したファイルを報告する。コミットやpushは明示的な指示に従う。作業完了に伴い関連資料とロードマップを更新する。
