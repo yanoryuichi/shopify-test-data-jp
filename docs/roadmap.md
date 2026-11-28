@@ -15,15 +15,18 @@
 
 ## Phase 2: 開発基盤（次の作業）
 
-- [ ] README、AGENTS.md、設計資料をレビュー・配置・コミット
-- [ ] 現在のgit status、lint、typecheck、buildの確認
-- [ ] WSL1用 dev:wsl スクリプトの追加
+- [x] README、AGENTS.md、設計資料の初版をレビューし、`develop` に反映
+- [x] `origin/develop` を追跡するローカルの `develop` と、作業ブランチ `chore/dev-setup` を作成
+- [x] 変更前のgit statusとlint、typecheck、buildの結果を確認
+- [x] WSL1用 `dev:wsl` スクリプトを作業ブランチに追加
 - [ ] DrizzleとShopify公式セッションストレージの互換性調査
 - [ ] DBドライバーの決定、PrismaからDrizzleへの移行
 - [ ] 起動・認証・Webhook・サンプル商品生成の回帰確認
 - [ ] Valibot、Faker.js、Vitestの導入とテスト基盤整備
 - [ ] .gitignoreのSQLite関連ファイル追加、Docker起動設定の整合性確認
 - [ ] npmパッケージ名・pnpm用設定・不要なテンプレート資料の整理（必要性確認後）
+
+変更前のテンプレート（`d770081`）では、Node.js 26.9.0 / npm 11.19.1で `npm run lint`、`npm run typecheck`、`npm run build` がすべて成功した。ビルド時にReact Router v8への移行に関する警告が出力された。
 
 ## Phase 3: アプリ基盤とMVP
 
@@ -52,11 +55,14 @@
 
 商品・コレクション生成、注文日・金額・リピーター率・季節性の分布設定、生成プリセット、乱数シード、複数言語、PostgreSQL移行、Worker分離、App Store公開・課金を検討する。一般公開に際しては、Shopifyの審査・保護対象顧客データ・プライバシーポリシー等の要件を確認する。
 
-## ブランチ案
+## 作業ブランチ
+
+ブランチの作成元とPRのマージ先は [開発ガイド](development.md#git運用) を参照。
 
 | ブランチ | 内容 |
 |---|---|
 | docs/project-guidelines | 初期ドキュメント |
+| chore/dev-setup | テンプレートのチェック、WSL1向け起動スクリプト、開発方針の反映 |
 | feature/drizzle | ORM移行 |
 | feature/development-setup | 開発ライブラリ・起動設定・テスト |
 | feature/app-base | デモ整理・日本語UI・安全性 |
