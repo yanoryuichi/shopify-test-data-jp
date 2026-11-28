@@ -47,5 +47,8 @@ Use the [Shopify AI Toolkit](https://shopify.dev/docs/apps/build/ai-toolkit) for
 
 - 個別の開発タスクはGitHub Issuesで管理する。Codex CLIから参照する場合はGitHub CLI（`gh`）を使い、対応するIssueの本文と関連コメントを確認してから実装・テストに着手する。
 - Issueと既存の設計資料に矛盾がある場合は、独自に判断せずユーザーに確認する。
+- Issueには原則として `feature`、`fix`、`docs`、`chore`、`refactor`、`research` のうち1つを付与する。作業ブランチは `<ラベル名>/<Issue番号>-<作業内容>` とする。調査のみの場合は、ブランチを作らず、Issueへのコメントで調査結果を報告し、ユーザーの確認を得て完了できる。
+- 進捗はIssue Statusesで管理し、Repository Boardsで可視化する。着手可能になったら `Todo`、着手したら `In progress`、レビュー・マージ待ちは `In review`、完了は `Done` とする。未着手・仕様検討・保留は `Backlog` とし、保留理由をIssueにコメントする。`Not planned` と `Duplicate` を含む用途と操作方法は開発ガイドを参照する。
+- ChatGPTは仕様検討・Issue作成・PRレビューを、Codex CLIは実装・テスト・必要なStatus操作を担当する。ChatGPTのGitHubプラグインがStatusの直接指定に対応するまでは、Codex CLIの `gh api` またはGitHubのウェブ画面で操作する。対応後はChatGPTでも直接操作できる。
 - 作業ブランチとPRから対応するIssueを識別できるようにする。PRにはIssue番号、変更内容、テスト結果を記載する。記載方法は [開発ガイド](docs/development.md#github-issuesによるタスク管理) を参照する。
-- Issueの作成・編集・クローズ、コミット、push、PR作成、マージはユーザーの指示に従って行う。
+- Issueの作成・編集・コメント投稿・Status変更・クローズ、コミット、push、PR作成、マージはユーザーの指示に従って行う。
