@@ -68,24 +68,95 @@ git diff
 
 ### GitHub Issuesによるタスク管理
 
-個別の開発タスクはGitHub Issuesで管理する。ChatGPTは仕様検討・Issue作成・PRレビューを担当し、Codex CLIは実装・テスト・必要なStatus操作を担当する。Codex CLIはGitHub CLI（`gh`）でIssueの本文と関連コメントを確認してから実装に着手する。Issueと既存の設計資料に矛盾がある場合は、ユーザーに確認する。
+個別の開発タスクはGitHub Issuesで管理する。ChatGPTは仕様検討・Issue作成・PRレビューを担当し、Codex CLIは実装・テスト・承認済みの管理項目の操作を担当する。Codex CLIはGitHub CLI（`gh`）でIssueの本文と関連コメントを確認してから実装に着手する。Issueと既存の設計資料に矛盾がある場合は、ユーザーに確認する。
 
 Issueには背景・目的、作業内容、完了条件、対象外、参照資料などを記載する。
 
-#### ラベルとブランチ名
+#### Issue Type・Label・ブランチ名
 
-Issueには原則として以下の6種類から1つのラベルを付与する。
+Issue Typeを正式なタスク分類とする。ChatGPTのGitHubプラグインとの互換性のため、Issueには対応するLabelを併用する。PRの分類にも同じLabelを使う。
 
-| ラベル | 用途 |
+| Issue Type | Label | ブランチのプレフィックス | 用途 |
+|---|---|---|---|
+| Feature | `feature` | `feature/` | 機能の追加・拡張 |
+| Fix | `fix` | `fix/` | 不具合の修正 |
+| Docs | `docs` | `docs/` | ドキュメントの追加・更新 |
+| Chore | `chore` | `chore/` | 開発環境・設定・依存関係などの保守 |
+| Refactor | `refactor` | `refactor/` | 既存の動作を保ったコード構造の改善 |
+| Research | `research` | `research/` | 技術調査・実現可能性の検証 |
+
+ブランチ名は `<ラベル名>/<Issue番号>-<作業内容>` とする。たとえば顧客データ生成のIssue #13なら `feature/13-customer-generator` とする。調査のみの場合は、ブランチを作らず、Issueへのコメントで調査結果を報告し、ユーザーの確認を得て完了してもよい。PR本文には対応するIssue番号、変更内容、テスト結果を記載する。
+
+#### Issue Fieldsの運用
+
+| 項目 | 用途 |
 |---|---|
-| `feature` | 機能の追加・拡張 |
-| `fix` | 不具合の修正 |
-| `docs` | ドキュメントの追加・更新 |
-| `chore` | 開発環境・設定・依存関係などの保守 |
-| `refactor` | 既存の動作を保ったコード構造の改善 |
-| `research` | 技術調査・実現可能性の検証 |
+| Order | 着手順序の正本。Number型で原則10刻み。途中追加は中間値を使う |
+| Priority | 重要度。任意。Urgent、High、Medium、Low |
+| Effort | 作業規模。任意。High、Medium、Low |
 
-ブランチ名は `<ラベル名>/<Issue番号>-<作業内容>` とし、先頭をIssueのラベルと一致させる。たとえばIssue #42の顧客生成なら `feature/42-customer-generator` とする。調査のみの場合は、ブランチを作らず、Issueへのコメントで調査結果を報告し、ユーザーの確認を得て完了してもよい。PR本文には対応するIssue番号（例 `#42`）、変更内容、テスト結果を記載する。
+依存関係をOrderより優先し、Statusと着手条件も確認する。Order、Priority、Effortは全6 TypeとType未設定のIssueにPin済み。Start dateとTarget dateは当面使用しない。
+
+#### ChatGPTで作成したIssueの補完
+
+1. ChatGPTはIssueを作成するときに分類用のLabelを設定する。ユーザーと決めたType・Orderなどの管理値は本文にも記載する。
+2. Codex CLIは本文、関連コメント、Type、Label、既存のフィールド値を確認する。Typeと分類用Labelの片方が未設定なら、対応表に従って承認済みの範囲で補完する。両方が設定済みで不一致ならユーザーに確認する。
+3. 順序と依存関係を確認し、承認されたOrderを設定する。Priority・Effortを設定する場合もユーザーの指示に従う。
+4. APIで再取得し、指定値と既存の管理情報を照合する。プラグインがType・Fieldsに対応した後も、TypeとLabelの同期方針を維持する。
+
+#### `gh api` によるType・Fieldsの確認と変更
+
+このリポジトリの設定は個人アカウントに属する。前回の検証ではTypeとフィールドの定義一覧がHTTP 403を返し、GitHub CLIの認証に `read:user` を追加した後、両方の一覧を取得できた。スコープ追加はユーザーの承認を得て実施する。
+
+```bash
+gh auth refresh -h github.com -s read:user
+```
+
+REST APIバージョンは `2026-03-10` を使う。定義一覧のType名と `is_enabled`、フィールド名と `data_type`、選択肢名を確認する。値一覧は `issue_field_name` で照合し、Orderは `value`、Priority・Effortは `single_select_option.name` を参照する。[Issue Types](https://docs.github.com/en/rest/users/issue-types#list-issue-types)・[Issue Fields](https://docs.github.com/en/rest/users/issue-fields#list-issue-fields)・[Issueの取得・更新](https://docs.github.com/en/rest/issues/issues?apiVersion=2026-03-10#update-an-issue)・[フィールド値の取得](https://docs.github.com/en/rest/issues/issue-field-values?apiVersion=2026-03-10#list-issue-field-values-for-an-issue)
+
+```bash
+repo=yanoryuichi/shopify-test-data-jp
+issue_number=20
+issue_path="repos/$repo/issues/$issue_number"
+headers=(-H 'Accept: application/vnd.github+json'
+         -H 'X-GitHub-Api-Version: 2026-03-10')
+
+gh api "${headers[@]}" user/issue-types --jq '.[] | {name,is_enabled}'
+gh api "${headers[@]}" user/issue-fields --jq '.[] | {id,name,data_type,options}'
+gh api "${headers[@]}" "$issue_path" --jq '{number,state,status,type,labels,body}'
+gh api "${headers[@]}" --paginate "$issue_path/issue-field-values"
+```
+
+Typeだけの更新は `PATCH` に `type` の名前を送る。Issue #5では `-f type=Research` で更新し、Order 10、Priority High、Effort Mediumを含む既存項目の維持を確認した。
+
+フィールド値の `PATCH` では、送信する配列が既存値を置き換える挙動をIssue #20で確認した。既存値のあるIssueでは、直前のGETで取得した値から更新後の全フィールドを組み立てる。維持対象の値も含めて送信できることを確認し、更新対象だけの配列や空配列による上書きを避ける。名前と型で定義を照合して `field_id` を取得し、Number型は数値、単一選択は選択肢名を文字列で送る。Type・Fieldsの更新リクエストにはStatus、State、本文、Labelを含めず、更新後のGETでこれらと他のフィールド値を照合する。
+
+以下はIssue #20で設定した全3フィールドの例。対象・操作の承認を得て、既存値の確認後に実行する。複数フィールドのJSON配列を `--input` で渡す。
+
+```bash
+(
+  set -e
+  order_id=$(gh api "${headers[@]}" user/issue-fields \
+    --jq '.[] | select(.name == "Order" and .data_type == "number") | .id')
+  priority_id=$(gh api "${headers[@]}" user/issue-fields \
+    --jq '.[] | select(.name == "Priority" and .data_type == "single_select") | .id')
+  effort_id=$(gh api "${headers[@]}" user/issue-fields \
+    --jq '.[] | select(.name == "Effort" and .data_type == "single_select") | .id')
+  for field_id in "$order_id" "$priority_id" "$effort_id"; do
+    [[ "$field_id" =~ ^[0-9]+$ ]] || exit 1
+  done
+  gh api "${headers[@]}" --method PATCH "$issue_path" -f type=Docs
+  gh api "${headers[@]}" --method PATCH "$issue_path" --input - <<JSON
+{"issue_field_values":[{"field_id":$order_id,"value":5},{"field_id":$priority_id,"value":"High"},{"field_id":$effort_id,"value":"Low"}]}
+JSON
+  gh api "${headers[@]}" "$issue_path" --jq '{number,state,status,type,labels,body}'
+  gh api "${headers[@]}" --paginate "$issue_path/issue-field-values"
+)
+```
+
+Issue #20ではType DocsとOrder 5を設定した後に、Priorityだけを送るとOrderが外れることを再取得で確認した。全3フィールドをJSONで送信し、Order 5、Priority High、Effort Lowを確認した。Type Docs、Label `docs`、本文、コメント、`open` / `Backlog` も照合した。フィールド値専用エンドポイントの `POST` と `PUT` による書き込みは未検証。[フィールド値の追加・置換](https://docs.github.com/en/rest/issues/issue-field-values?apiVersion=2026-03-10#add-issue-field-values-to-an-issue)・[GitHub CLIのgh apiリファレンス](https://cli.github.com/manual/gh_api)
+
+既存16件（#3、#5〜#19）ではTypeとLabelの一致を確認した。#5〜#19のOrderは10〜150を10刻みで設定し、#3のOrderと `closed` / `Done` を維持した。全16件についてState、Status、Priority、Effort、本文、コメント、Labelの維持を再取得で確認した。
 
 #### Issue Statusesの運用
 
@@ -132,9 +203,11 @@ gh api --method PATCH -H 'Accept: application/vnd.github+json' -H "$api_version"
 
 2026年11月29日に [Issue #3](https://github.com/yanoryuichi/shopify-test-data-jp/issues/3) で検証した。一覧で7種類を取得し、変更前は `Backlog` だった。`Todo`、`In progress` の順で更新し、各更新後のGETで指定したStatusと `state: open` を確認した。
 
+#3は [PR #4](https://github.com/yanoryuichi/shopify-test-data-jp/pull/4) 作成時に `In review`、マージ時に `Done` へ自動遷移し、クローズされた。自動遷移は [Issue #20](https://github.com/yanoryuichi/shopify-test-data-jp/issues/20) に記録された確認結果で、今回のAPI取得でもPRのマージと#3の `closed` / `Done` を確認した。#20では `Backlog` → `Todo` → `In progress` をAPIで更新し、各段階で `open` とType・Fields・Labelの維持を確認した。
+
 #### Repository Boards
 
-リポジトリのIssuesにある保存済みビューをボードレイアウトで表示し、Statusでグループ化して進捗を可視化する。ボード上でIssueを別の列へ移動するとStatusが変わる。この操作もユーザーの指示に従う。当面、Issue Type、GitHub Projects、ステータス管理用ラベルは使用しない。[GitHub公式のパブリックプレビュー発表](https://github.blog/changelog/2026-11-23-issue-statuses-and-repository-boards-are-in-public-preview/)
+リポジトリのIssuesにある保存済みビューをボードレイアウトで表示し、Statusでグループ化して進捗を可視化する。ボード上でIssueを別の列へ移動するとStatusが変わる。この操作もユーザーの指示に従う。GitHub Projectsとステータス管理用ラベルは当面使用しない。[GitHub公式のパブリックプレビュー発表](https://github.blog/changelog/2026-11-23-issue-statuses-and-repository-boards-are-in-public-preview/)
 
 ##### Development Boardの作成手順
 
@@ -142,10 +215,11 @@ gh api --method PATCH -H 'Accept: application/vnd.github+json' -H "$api_version"
 2. `Title` に `Development Board`、`Description` に `TestData JPの開発タスク・進捗管理` を入力し、`Visibility` で `Private` を選択する。
 3. 検索条件に `is:issue` を指定する。
 4. **View options**（歯車）を開き、`Layout` を `Board`、`Column by` を `Status` に設定する。
-5. カードの表示項目をIssue番号、タイトル、ラベルに設定し、Viewを保存する。
-6. 保存した `Development Board` を開き、Statusごとに列が表示され、カードが対応する列に並ぶことを確認する。
+5. `Sort by` を `Order` の昇順に設定する。
+6. カードの表示項目をIssue番号、タイトル、Type、Order、Priority、Effortに設定し、Labelを非表示にしてViewを保存する。
+7. 保存した `Development Board` を開き、Statusごとに列が表示され、各列の対象カードがOrderの昇順に並ぶことを確認する。
 
-ユーザーが上記の設定でプライベートViewを作成・保存し、ボードが正常に表示されることを確認した。[Issue #3](https://github.com/yanoryuichi/shopify-test-data-jp/issues/3) が `In progress` 列に表示されることも確認済み。
+初期設定ではユーザーがプライベートViewの表示と、[Issue #3](https://github.com/yanoryuichi/shopify-test-data-jp/issues/3) の `In progress` 列への表示を確認した。[Issue #20](https://github.com/yanoryuichi/shopify-test-data-jp/issues/20) の報告では、上記の最新設定でOrder昇順の表示も確認済み。
 
 ## コーディングとテスト
 
