@@ -22,7 +22,7 @@
 - [x] GitHub Issues運用を文書化して `develop` に反映（[#3](https://github.com/yanoryuichi/shopify-test-data-jp/issues/3)、`closed` / `Done`）。[PR #4](https://github.com/yanoryuichi/shopify-test-data-jp/pull/4) の作成時に `In review`、マージ時に `Done` へ自動遷移したことを確認
 - [x] プライベートView `Development Board` でStatus別の列とOrder昇順の表示を確認（[作成手順](development.md#development-boardの作成手順)）
 - [x] 既存16件のTypeとLabelの一致、#5〜#19のOrder 10〜150、#3の `closed` / `Done` 維持を確認
-- [ ] Issue Types・Issue Fieldsの運用を文書化して `develop` に反映（[#20](https://github.com/yanoryuichi/shopify-test-data-jp/issues/20)、`In progress`、Order 5）。#5の着手前に対応する
+- [ ] Issue Types・Issue Fieldsの運用を文書化して `develop` に反映（Order 5）。#5の着手前に対応する。現在のStatusは [#20](https://github.com/yanoryuichi/shopify-test-data-jp/issues/20) を参照
 - [ ] DrizzleとShopify公式セッションストレージの互換性調査（[#5](https://github.com/yanoryuichi/shopify-test-data-jp/issues/5)）
 - [ ] DBドライバーの決定、PrismaからDrizzleへの移行（[#6](https://github.com/yanoryuichi/shopify-test-data-jp/issues/6)）
 - [ ] 起動・認証・Webhook・サンプル商品生成の回帰確認

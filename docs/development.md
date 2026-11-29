@@ -68,9 +68,19 @@ git diff
 
 ### GitHub Issuesによるタスク管理
 
-個別の開発タスクはGitHub Issuesで管理する。ChatGPTは仕様検討・Issue作成・PRレビューを担当し、Codex CLIは実装・テスト・承認済みの管理項目の操作を担当する。Codex CLIはGitHub CLI（`gh`）でIssueの本文と関連コメントを確認してから実装に着手する。Issueと既存の設計資料に矛盾がある場合は、ユーザーに確認する。
+個別の開発タスクはGitHub Issuesで管理する。Codex CLIはGitHub CLI（`gh`）でIssueの本文と関連コメントを確認してから実装に着手する。Issueと既存の設計資料に矛盾がある場合は、ユーザーに確認する。
 
 Issueには背景・目的、作業内容、完了条件、対象外、参照資料などを記載する。
+
+#### PR中心の開発フロー
+
+1. ChatGPTがユーザーと仕様を検討し、承認を得てIssueを作成する。
+2. Codex CLIが承認済みの管理項目を補完し、作業ブランチで実装・テストする。ユーザーの承認を得てコミットし、作業ブランチをpushする。
+3. ChatGPTが承認を得て `develop` 向けのPRを作成する。対応するLabelを付け、本文に `Closes #番号`、変更内容、テスト結果を記載する。PR作成前のChatGPTによる差分レビューやローカルのdiffの貼り付けは原則不要。
+4. ChatGPTがPRのheadをレビューし、指摘をPRに記録する。Codex CLIは `gh` でレビュー本文、インラインレビューコメント、通常コメントを取得し、同じブランチで修正・テストする。ユーザーの承認を得て追加コミットをpushし、ChatGPTが同じPRの最新headを再レビューする。
+5. ユーザーが必要に応じてPRをレビューし、最終的なSquash mergeを判断する。関連IssueのStatusをPR作成後とマージ後に取得し、それぞれ `In review`、`Done` への自動遷移を確認する。マージ後はIssueのStateも確認する。
+
+調査のみの場合は、ブランチやPRを作らずに、ユーザーの承認を得てIssueへ結果を投稿し、ユーザーの確認をもって完了できる。GitHub上の変更とコミット・pushの承認ルールはこの場合も適用する。
 
 #### Issue Type・Label・ブランチ名
 
@@ -85,7 +95,7 @@ Issue Typeを正式なタスク分類とする。ChatGPTのGitHubプラグイン
 | Refactor | `refactor` | `refactor/` | 既存の動作を保ったコード構造の改善 |
 | Research | `research` | `research/` | 技術調査・実現可能性の検証 |
 
-ブランチ名は `<ラベル名>/<Issue番号>-<作業内容>` とする。たとえば顧客データ生成のIssue #13なら `feature/13-customer-generator` とする。調査のみの場合は、ブランチを作らず、Issueへのコメントで調査結果を報告し、ユーザーの確認を得て完了してもよい。PR本文には対応するIssue番号、変更内容、テスト結果を記載する。
+ブランチ名は `<ラベル名>/<Issue番号>-<作業内容>` とする。たとえば顧客データ生成のIssue #13なら `feature/13-customer-generator` とする。
 
 #### Issue Fieldsの運用
 
@@ -131,7 +141,7 @@ Typeだけの更新は `PATCH` に `type` の名前を送る。Issue #5では `-
 
 フィールド値の `PATCH` では、送信する配列が既存値を置き換える挙動をIssue #20で確認した。既存値のあるIssueでは、直前のGETで取得した値から更新後の全フィールドを組み立てる。維持対象の値も含めて送信できることを確認し、更新対象だけの配列や空配列による上書きを避ける。名前と型で定義を照合して `field_id` を取得し、Number型は数値、単一選択は選択肢名を文字列で送る。Type・Fieldsの更新リクエストにはStatus、State、本文、Labelを含めず、更新後のGETでこれらと他のフィールド値を照合する。
 
-以下はIssue #20で設定した全3フィールドの例。対象・操作の承認を得て、既存値の確認後に実行する。複数フィールドのJSON配列を `--input` で渡す。
+以下の例はIssue #20のフィールド値を全置換する。対象・操作の承認を得て実行する。Order・Priority・Effort以外の値がある場合は、保持する値を送信配列に含めるか、更新を中断する。この例は全ページの取得に失敗した場合や、3項目以外の値が見つかった場合に、書き込み前に停止する。
 
 ```bash
 (
@@ -145,6 +155,14 @@ Typeだけの更新は `PATCH` に `type` の名前を送る。Issue #5では `-
   for field_id in "$order_id" "$priority_id" "$effort_id"; do
     [[ "$field_id" =~ ^[0-9]+$ ]] || exit 1
   done
+  unexpected_fields=$(gh api "${headers[@]}" --paginate --slurp \
+    "$issue_path/issue-field-values" \
+    --jq "[.[][] | select(.issue_field_id != $order_id and .issue_field_id != $priority_id and .issue_field_id != $effort_id)] | length") || exit 1
+  if [[ "$unexpected_fields" != 0 ]]; then
+    printf '%s\n' '保持対象のフィールド値があるため更新を中断します。' >&2
+    exit 1
+  fi
+
   gh api "${headers[@]}" --method PATCH "$issue_path" -f type=Docs
   gh api "${headers[@]}" --method PATCH "$issue_path" --input - <<JSON
 {"issue_field_values":[{"field_id":$order_id,"value":5},{"field_id":$priority_id,"value":"High"},{"field_id":$effort_id,"value":"Low"}]}
@@ -214,10 +232,10 @@ gh api --method PATCH -H 'Accept: application/vnd.github+json' -H "$api_version"
 1. GitHubで `yanoryuichi/shopify-test-data-jp` の **Issues** タブを開き、新しいViewを作成する。
 2. `Title` に `Development Board`、`Description` に `TestData JPの開発タスク・進捗管理` を入力し、`Visibility` で `Private` を選択する。
 3. 検索条件に `is:issue` を指定する。
-4. **View options**（歯車）を開き、`Layout` を `Board`、`Column by` を `Status` に設定する。
-5. `Sort by` を `Order` の昇順に設定する。
+4. **View options**（歯車）を開き、`Layout` を `Board`、`Column by` を `Status`、`Swimlane by` を `None` に設定する。
+5. `Sort by` を `Order` の昇順に設定し、`Sort Done by recency` を `On` にする。
 6. カードの表示項目をIssue番号、タイトル、Type、Order、Priority、Effortに設定し、Labelを非表示にしてViewを保存する。
-7. 保存した `Development Board` を開き、Statusごとに列が表示され、各列の対象カードがOrderの昇順に並ぶことを確認する。
+7. 保存した `Development Board` を開き、Statusごとに列が表示されることを確認する。通常の列はOrderの昇順、例外の `Done` 列は最近完了した順に並ぶ。
 
 初期設定ではユーザーがプライベートViewの表示と、[Issue #3](https://github.com/yanoryuichi/shopify-test-data-jp/issues/3) の `In progress` 列への表示を確認した。[Issue #20](https://github.com/yanoryuichi/shopify-test-data-jp/issues/20) の報告では、上記の最新設定でOrder昇順の表示も確認済み。
 
