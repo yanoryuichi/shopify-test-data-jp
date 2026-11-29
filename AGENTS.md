@@ -47,8 +47,11 @@ Use the [Shopify AI Toolkit](https://shopify.dev/docs/apps/build/ai-toolkit) for
 
 - 個別の開発タスクはGitHub Issuesで管理する。Codex CLIから参照する場合はGitHub CLI（`gh`）を使い、対応するIssueの本文と関連コメントを確認してから実装・テストに着手する。
 - Issueと既存の設計資料に矛盾がある場合は、独自に判断せずユーザーに確認する。
-- Issueには原則として `feature`、`fix`、`docs`、`chore`、`refactor`、`research` のうち1つを付与する。作業ブランチは `<ラベル名>/<Issue番号>-<作業内容>` とする。調査のみの場合は、ブランチを作らず、Issueへのコメントで調査結果を報告し、ユーザーの確認を得て完了できる。
+- 正式なタスク分類はIssue Typeとする。ChatGPTのGitHubプラグインとの互換性とPRの分類のため、対応するLabelも使う。組み合わせは Feature / `feature`、Fix / `fix`、Docs / `docs`、Chore / `chore`、Refactor / `refactor`、Research / `research` とする。作業ブランチは `<ラベル名>/<Issue番号>-<作業内容>` とする。調査のみの場合は、ブランチを作らず、Issueへのコメントで調査結果を報告し、ユーザーの確認を得て完了できる。
+- ChatGPTはIssue作成時にLabelを設定する。Codex CLIはTypeとLabelを確認し、片方が未設定なら承認範囲内で補完する。両方が設定済みで不一致ならユーザーに確認する。プラグインがTypeに対応した後もこの同期方針を維持する。
+- 着手順序はNumber型のOrderを正本とする。原則10刻みとし、途中追加は中間値を使う。着手可否は依存関係とStatusを確認する。PriorityとEffortは任意とし、Start dateとTarget dateは当面使用しない。
 - 進捗はIssue Statusesで管理し、Repository Boardsで可視化する。着手可能になったら `Todo`、着手したら `In progress`、レビュー・マージ待ちは `In review`、完了は `Done` とする。未着手・仕様検討・保留は `Backlog` とし、保留理由をIssueにコメントする。`Not planned` と `Duplicate` を含む用途と操作方法は開発ガイドを参照する。
-- ChatGPTは仕様検討・Issue作成・PRレビューを、Codex CLIは実装・テスト・必要なStatus操作を担当する。ChatGPTのGitHubプラグインがStatusの直接指定に対応するまでは、Codex CLIの `gh api` またはGitHubのウェブ画面で操作する。対応後はChatGPTでも直接操作できる。
-- 作業ブランチとPRから対応するIssueを識別できるようにする。PRにはIssue番号、変更内容、テスト結果を記載する。記載方法は [開発ガイド](docs/development.md#github-issuesによるタスク管理) を参照する。
+- ChatGPTは仕様検討・Issue作成を担当する。Codex CLIは承認済みの管理項目の補完、実装・テスト、承認を得たコミット・pushを担当する。プラグインがType・Fields・Statusの直接指定に対応するまでは、Codex CLIの `gh api` またはGitHubのウェブ画面で操作する。
+- push後、ChatGPTは承認を得て `develop` 向けのPRを作成し、対応するLabel、`Closes #番号`、変更内容、テスト結果を記載してPRをレビューする。PR作成前のChatGPTによる差分レビューやローカルのdiffの貼り付けは原則不要。指摘はPRに記録する。
+- Codex CLIは `gh` でPRのレビュー本文、インラインレビューコメント、通常コメントを確認し、同じブランチで修正・テストし、承認を得て追加コミット・pushする。ChatGPTは同じPRの最新headを再レビューする。ユーザーは必要に応じてPRをレビューし、最終的なSquash mergeを判断する。PR作成時とマージ後はIssueのStatusの自動遷移を確認する。詳細は [開発ガイド](docs/development.md#pr中心の開発フロー) を参照する。
 - Issueの作成・編集・コメント投稿・Status変更・クローズ、コミット、push、PR作成、マージはユーザーの指示に従って行う。
