@@ -17,7 +17,7 @@
 | TypeScript | package.jsonで ^5.9.3 |
 | Prisma | 初期テンプレートで6.19.3 |
 
-実際の依存バージョンはpackage-lock.jsonを正とする。現在の公式テンプレートのNode.js要件は >=22.12。Node.jsの変更や依存関係の一括更新は必要性を確認してから行う。
+開発・実行環境はNode.js 26系を前提とする。`package.json` の `engines.node` は `^26.0.0`、Dockerのビルド・実行イメージは `node:26-alpine` を使用する。実際の依存バージョンは `package-lock.json` を正とする。
 
 ## ローカル起動
 
@@ -271,6 +271,44 @@ npm run build
 ```
 
 Vitest導入後に単体テストを追加する。生成件数・境界値・架空メール・ストア分離・ジョブ排他・部分失敗・削除対象制限をテストする。実際のShopify APIを変更する結合テストは専用開発ストアに限定し、対象・副作用を確認する。
+
+### 入力検証と日本向けテストデータの利用例
+
+以下はローカルで実行できる利用例。実際の生成件数上限は生成条件の設計時に決める。
+
+```js
+import * as v from "valibot";
+
+const countSchema = v.pipe(
+  v.string(),
+  v.trim(),
+  v.regex(/^[0-9]+$/),
+  v.transform(Number),
+  v.safeInteger(),
+  v.minValue(1),
+);
+
+const form = new FormData();
+form.set("count", "10");
+const result = v.safeParse(countSchema, form.get("count"));
+// result.success が true のとき result.output は数値の 10
+```
+
+フォーム項目の欠損、空文字、負数、小数、数字以外の文字列、安全な整数の範囲外は検証エラーになる。
+
+```js
+import { fakerJA } from "@faker-js/faker";
+
+const fullName = fakerJA.person.fullName();
+const prefecture = fakerJA.location.state();
+const exampleEmail = "testdata-1@example.com";
+```
+
+- サーバー側の生成処理で日本語ロケール `fakerJA` を使う。氏名は偶然一致する場合があり、一部の項目には英語のデータが使われる。
+- メールは `example.com` などの予約済みドメインを固定し、アプリ側で同じストア内の一意性を確保する。例の固定文字列は形式の見本。メールの一意性と通知抑制は顧客生成の実装時に検証する。
+- 電話番号は原則省略する。住所は必要な場合に日本の形式を使い、実在する個人宅を避ける方法を顧客生成の設計時に決める。
+
+[Valibot の `safeParse`](https://valibot.dev/api/safeParse/)・[Faker のロケール](https://fakerjs.dev/guide/localization.html)・[予約済みドメイン（RFC 2606）](https://datatracker.ietf.org/doc/html/rfc2606)・[生成データの要件](requirements.md#生成データ)
 
 ## Shopify公式資料・AI開発
 

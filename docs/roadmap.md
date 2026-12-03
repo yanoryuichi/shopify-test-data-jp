@@ -28,7 +28,7 @@ MVPはWSL1のDebianで進める。コンテナが必要な場合はWSL2上のDoc
 - [x] DrizzleとShopify公式セッションストレージの互換性調査と、WSL1での `better-sqlite3` の基本動作確認（[#5](https://github.com/yanoryuichi/shopify-test-data-jp/issues/5)）
 - [x] 公式テンプレートのPrismaセッション保存を、Shopify公式のDrizzleアダプターと `better-sqlite3` に切り替える（[#6](https://github.com/yanoryuichi/shopify-test-data-jp/issues/6)）
 - [x] 開発ストアで起動・認証・サンプル商品生成、ローカルでスコープ更新・アンインストールWebhookの回帰確認
-- [ ] Valibot・Faker.jsの導入（[#7](https://github.com/yanoryuichi/shopify-test-data-jp/issues/7)）
+- [x] Valibot・Faker.jsの導入（[#7](https://github.com/yanoryuichi/shopify-test-data-jp/issues/7)）
 - [ ] Vitestによるテスト環境の構築（[#8](https://github.com/yanoryuichi/shopify-test-data-jp/issues/8)）
 - [ ] GitHub ActionsによるCIの構築（lint/typecheck/test/build、[#9](https://github.com/yanoryuichi/shopify-test-data-jp/issues/9)）
 - [x] .gitignoreと.dockerignoreにSQLite関連ファイルを追加
@@ -40,6 +40,8 @@ MVPはWSL1のDebianで進める。コンテナが必要な場合はWSL2上のDoc
 [#6](https://github.com/yanoryuichi/shopify-test-data-jp/issues/6) のローカル検証では、WSL1 Debian / Node.js 26.14.0で `lint`・`typecheck`・`build` が通過した。一時DBで初回と再実行時のマイグレーション、ビルド済みアプリの起動、Webhookの署名検証、スコープ更新、アンインストールと再送、別ストアのセッション保持を確認した。Shopify APIの応答を模擬した初回認証、オフライントークン更新、サンプル商品処理も通過した。
 
 2026年12月4日に開発ストアで、開発プレビューの起動、初回認証、サンプル商品作成とバリエーション価格更新、商品更新イベントの受信を確認した。検証用SQLiteを読み取り専用で調べ、マイグレーション1件の適用、対象ストアのオフラインセッション1件、アクセストークンとリフレッシュトークンおよび両方の有効期限の保存を確認した。実ストアの `app/scopes_update`・`app/uninstalled` の通知とオフライントークン更新、Dockerでの起動は未検証。
+
+[#7](https://github.com/yanoryuichi/shopify-test-data-jp/issues/7) でValibot `1.5.0` とFaker.js `10.6.0` を追加し、Node.js 26系に揃えた。ローカルのNode.js `26.14.0` で開発ガイドの利用例とメモリ上のSQLiteを実行し、`lint`・`typecheck`・`build`・`git diff --check` が通過した。Node.js 26への切り替え後のDockerビルド・起動は未検証。
 
 ## Phase 3: アプリ基盤とMVP
 
