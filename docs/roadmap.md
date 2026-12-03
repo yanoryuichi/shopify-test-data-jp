@@ -55,7 +55,10 @@ MVPはWSL1のDebianで進める。コンテナが必要な場合はWSL2上のDoc
   - 一時SQLiteとテスト用セッションで、未認証時のアクセス制御、4画面の表示、存在しないURLの404、予期しないページエラーの日本語表示を確認した。
   - 開発ストアの埋め込み管理画面で、ホーム内の3リンクとサイドメニューの3リンクから顧客生成・注文生成・生成履歴へそれぞれ遷移できることをユーザーが確認した。
   - `lint`・`typecheck`・`test`（13件）・`build`・`git diff --check` が通過した。
-- [ ] 開発ストアの判定・実行制限（[#12](https://github.com/yanoryuichi/shopify-test-data-jp/issues/12)）
+- [x] MVP向けの開発ストア判定と、生成・削除の共通ガード（[#12](https://github.com/yanoryuichi/shopify-test-data-jp/issues/12)、作業ブランチで実装・検証済み）
+  - 顧客生成・注文生成・生成履歴の書き込み入口に共通ガードを実装した。`shop.plan.partnerDevelopment` の照会はShopify AI ToolkitでAdmin GraphQL `2026-07` のスキーマ検証に通過した。
+  - ローカルで許可・拒否・判定不能と、拒否時に書き込み処理が呼ばれないことを確認した。`lint`・`typecheck`・`test`（26件）・`build`・`git diff --check` が通過した。
+  - 2026年12月4日に、このアプリの開発ストアで `shopify app execute` を使い、Admin GraphQL `2026-07` の読み取り照会で `partnerDevelopment: true` を確認した。各Actionの許可・拒否はローカルで模擬応答を使って検証した。
 - [ ] 顧客データ生成とテスト（架空情報・一意性・通知防止、[#13](https://github.com/yanoryuichi/shopify-test-data-jp/issues/13)）
 - [ ] 注文生成APIの仕様・制限・副作用の調査（[#14](https://github.com/yanoryuichi/shopify-test-data-jp/issues/14)）
 - [ ] バックグラウンドジョブ管理、部分失敗、再起動時の回復処理（[#15](https://github.com/yanoryuichi/shopify-test-data-jp/issues/15)）
@@ -79,6 +82,8 @@ Fly.ioへのデプロイ環境の構築は [#19](https://github.com/yanoryuichi/
 - [ ] デプロイ先での動作確認
 
 ## Phase 5: 将来候補（優先順位未確定）
+
+- [ ] ストアオーナーによる通常ストアのオプトイン。開発ストアのみを許可する設定を初期値とし、生成・削除の共通ガードにストア単位の許可確認を追加する。提供前の検証条件は[要件定義](requirements.md#生成削除を許可するストア)を参照する。
 
 商品・コレクション生成、注文日・金額・リピーター率・季節性の分布設定、生成プリセット、乱数シード、複数言語、PostgreSQL移行、Worker分離、App Store公開・課金を検討する。一般公開に際しては、Shopifyの審査・保護対象顧客データ・プライバシーポリシー等の要件を確認する。
 

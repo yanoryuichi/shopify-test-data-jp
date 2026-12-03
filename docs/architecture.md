@@ -47,6 +47,8 @@ Neon/Supabaseは将来PostgreSQLが必要になった場合の候補。現段階
 
 独立したREST API、OpenAPI、tRPCは初期段階で導入しない。外部向けHTTPエンドポイントが必要な場合はResource Routeを使用する。Loader/Actionは認証と入力検証を行い、サービス層に処理を委譲する。セッションからストアを特定し、すべてのDB操作をストア単位で制限する。
 
+生成・削除のActionは、認証済みセッションに紐づくAdmin GraphQLクライアントで `shop.plan.partnerDevelopment` を確認する。`true` の場合に処理を続け、`false` は403、APIの失敗や判定情報の欠落は503で拒否する。照会は実行のたびに行う。顧客生成・注文生成・生成履歴の各Actionに共通ガードを適用し、ジョブから書き込む機能を追加する際も、実行側で同じストア判定を使用する。 [Shopify Admin API 2026-07のShopPlan](https://shopify.dev/docs/api/admin-graphql/2026-07/objects/ShopPlan)
+
 バックグラウンドジョブは、ブラウザのセッションに依存せず利用可能なShopifyオフライン認証情報を使用する方針。トークン更新・失効・アンインストール時の挙動を公式SDKとAPIの仕様に従って検証する。
 
 ## ディレクトリ構成（案）

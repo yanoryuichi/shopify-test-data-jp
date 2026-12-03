@@ -1,4 +1,5 @@
 export { headers, loader } from "../app-page.server";
+export { action } from "../store-write-action.server";
 export { AppPageErrorBoundary as ErrorBoundary } from "../components/app-page-error";
 
 export default function Customers() {
