@@ -50,7 +50,11 @@ MVPはWSL1のDebianで進める。コンテナが必要な場合はWSL2上のDoc
   - アプリ設定からデモ用のアクセススコープ、商品価格変更イベントの購読、商品メタフィールドとメタオブジェクトの定義を削除した。
   - 一時SQLiteとテスト用セッショントークンで、未認証時のアクセス制御、認証済みホーム画面の表示、スコープ更新・アンインストールWebhookを確認した。開発ストアでは設定反映、プレビュー起動、認証時のセッション作成、管理画面での日本語ホーム表示を確認した。
   - `lint`・`typecheck`・`test`（13件）・`build`・`git diff --check` が通過した。
-- [ ] 日本語UI、生成条件入力、プレビューの基盤実装（[#11](https://github.com/yanoryuichi/shopify-test-data-jp/issues/11)）
+- [x] 日本語のホーム・顧客生成・注文生成・生成履歴への導線、準備中・空状態・ページエラーの表示（[#11](https://github.com/yanoryuichi/shopify-test-data-jp/issues/11)、作業ブランチで実装・検証済み）
+  - 顧客・注文それぞれの入力フォームと、入力から確認・実行結果までの流れは、後続の生成機能と合わせて設計・実装する。
+  - 一時SQLiteとテスト用セッションで、未認証時のアクセス制御、4画面の表示、存在しないURLの404、予期しないページエラーの日本語表示を確認した。
+  - 開発ストアの埋め込み管理画面で、ホーム内の3リンクとサイドメニューの3リンクから顧客生成・注文生成・生成履歴へそれぞれ遷移できることをユーザーが確認した。
+  - `lint`・`typecheck`・`test`（13件）・`build`・`git diff --check` が通過した。
 - [ ] 開発ストアの判定・実行制限（[#12](https://github.com/yanoryuichi/shopify-test-data-jp/issues/12)）
 - [ ] 顧客データ生成とテスト（架空情報・一意性・通知防止、[#13](https://github.com/yanoryuichi/shopify-test-data-jp/issues/13)）
 - [ ] 注文生成APIの仕様・制限・副作用の調査（[#14](https://github.com/yanoryuichi/shopify-test-data-jp/issues/14)）
