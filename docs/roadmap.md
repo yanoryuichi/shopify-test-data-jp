@@ -29,7 +29,7 @@ MVPはWSL1のDebianで進める。コンテナが必要な場合はWSL2上のDoc
 - [x] 公式テンプレートのPrismaセッション保存を、Shopify公式のDrizzleアダプターと `better-sqlite3` に切り替える（[#6](https://github.com/yanoryuichi/shopify-test-data-jp/issues/6)）
 - [x] 開発ストアで起動・認証・サンプル商品生成、ローカルでスコープ更新・アンインストールWebhookの回帰確認
 - [x] Valibot・Faker.jsの導入（[#7](https://github.com/yanoryuichi/shopify-test-data-jp/issues/7)）
-- [ ] Vitestによるテスト環境の構築（[#8](https://github.com/yanoryuichi/shopify-test-data-jp/issues/8)）
+- [x] Vitestによるテスト環境の構築（[#8](https://github.com/yanoryuichi/shopify-test-data-jp/issues/8)）。フォーム入力の境界値と日本語データ生成の再現性を確認する13件のテストを追加し、ローカルで `test`・`lint`・`typecheck`・`build` が通過
 - [ ] GitHub ActionsによるCIの構築（lint/typecheck/test/build、[#9](https://github.com/yanoryuichi/shopify-test-data-jp/issues/9)）
 - [x] .gitignoreと.dockerignoreにSQLite関連ファイルを追加
 - [ ] Dockerでマイグレーションとアプリ起動を確認
