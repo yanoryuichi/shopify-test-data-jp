@@ -45,7 +45,11 @@ MVPはWSL1のDebianで進める。コンテナが必要な場合はWSL2上のDoc
 
 ## Phase 3: アプリ基盤とMVP
 
-- [ ] サンプル機能と不要なデモ権限・イベント・メタオブジェクト設定の整理（[#10](https://github.com/yanoryuichi/shopify-test-data-jp/issues/10)）
+- [x] サンプル機能と不要なデモ権限・イベント・メタオブジェクト設定の整理（[#10](https://github.com/yanoryuichi/shopify-test-data-jp/issues/10)、作業ブランチで実装・検証済み）
+  - 商品生成・バリエーション更新・メタオブジェクト作成のデモと追加ページを削除し、認証付きホーム画面に置き換えた。
+  - アプリ設定からデモ用のアクセススコープ、商品価格変更イベントの購読、商品メタフィールドとメタオブジェクトの定義を削除した。
+  - 一時SQLiteとテスト用セッショントークンで、未認証時のアクセス制御、認証済みホーム画面の表示、スコープ更新・アンインストールWebhookを確認した。開発ストアでは設定反映、プレビュー起動、認証時のセッション作成、管理画面での日本語ホーム表示を確認した。
+  - `lint`・`typecheck`・`test`（13件）・`build`・`git diff --check` が通過した。
 - [ ] 日本語UI、生成条件入力、プレビューの基盤実装（[#11](https://github.com/yanoryuichi/shopify-test-data-jp/issues/11)）
 - [ ] 開発ストアの判定・実行制限（[#12](https://github.com/yanoryuichi/shopify-test-data-jp/issues/12)）
 - [ ] 顧客データ生成とテスト（架空情報・一意性・通知防止、[#13](https://github.com/yanoryuichi/shopify-test-data-jp/issues/13)）
