@@ -30,7 +30,7 @@ MVPはWSL1のDebianで進める。コンテナが必要な場合はWSL2上のDoc
 - [x] 開発ストアで起動・認証・サンプル商品生成、ローカルでスコープ更新・アンインストールWebhookの回帰確認
 - [x] Valibot・Faker.jsの導入（[#7](https://github.com/yanoryuichi/shopify-test-data-jp/issues/7)）
 - [x] Vitestによるテスト環境の構築（[#8](https://github.com/yanoryuichi/shopify-test-data-jp/issues/8)）。フォーム入力の境界値と日本語データ生成の再現性を確認する13件のテストを追加し、ローカルで `test`・`lint`・`typecheck`・`build` が通過
-- [ ] GitHub ActionsによるCIの構築（[#9](https://github.com/yanoryuichi/shopify-test-data-jp/issues/9)）。ワークフローと[実行手順](development.md#github-actionsによるprの品質チェック)を追加。残作業は `develop` 向けPRでの実行と失敗検出の確認。
+- [ ] GitHub ActionsによるCIの構築（[#9](https://github.com/yanoryuichi/shopify-test-data-jp/issues/9)）。ワークフローと[実行手順](development.md#github-actionsによるprの品質チェック)を追加。成功と失敗検出の検証結果は [PR #26](https://github.com/yanoryuichi/shopify-test-data-jp/pull/26) に記録する。
 - [x] .gitignoreと.dockerignoreにSQLite関連ファイルを追加
 - [ ] Dockerでマイグレーションとアプリ起動を確認
 - [ ] npmパッケージ名・pnpm用設定・不要なテンプレート資料の整理（必要性確認後）
