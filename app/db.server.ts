@@ -1,16 +1,15 @@
-import { PrismaClient } from "@prisma/client";
+import { drizzle } from "drizzle-orm/better-sqlite3";
+import { openSqliteDatabase } from "./db/sqlite.server.mjs";
 
 declare global {
   // eslint-disable-next-line no-var
-  var prismaGlobal: PrismaClient;
+  var sqliteConnection: ReturnType<typeof openSqliteDatabase> | undefined;
 }
+
+const sqlite = globalThis.sqliteConnection ?? openSqliteDatabase();
 
 if (process.env.NODE_ENV !== "production") {
-  if (!global.prismaGlobal) {
-    global.prismaGlobal = new PrismaClient();
-  }
+  globalThis.sqliteConnection = sqlite;
 }
 
-const prisma = global.prismaGlobal ?? new PrismaClient();
-
-export default prisma;
+export default drizzle(sqlite);

@@ -24,9 +24,9 @@ TestData JPは、日本のECサイトに適したリアルなダミーデータ�
 | フレームワーク | React Router v7 Framework Mode / React / Vite | 導入済み |
 | UI・認証 | Polaris Web Components / App Bridge / Shopify公式SDK | 動作確認済み |
 | 通信 | Loader / Action、Admin GraphQL API、Webhook | テンプレートで動作確認済み |
-| DB | SQLite | 初期化済み |
-| ORM | Drizzle ORM / Drizzle Kit | 導入予定（現行はShopify CLI公式テンプレートのPrisma） |
-| DBドライバー | better-sqlite3 | WSL1で基本動作確認済み、導入は #6 |
+| DB | SQLite | 起動前にマイグレーションで初期化 |
+| ORM | Drizzle ORM / Drizzle Kit | セッション保存に使用 |
+| DBドライバー | better-sqlite3 | セッション保存に使用 |
 | 検証・生成・テスト | Valibot / Faker.js / Vitest | 未導入 |
 | 品質管理 | ESLint / Prettier | テンプレートに含まれる |
 | インフラ | Fly.io / Fly Volume / Docker | 未構築（Dockerfileは存在） |
@@ -43,7 +43,7 @@ npm run dev:wsl
 
 `Ready, watching for changes in your app` が表示されたら、開発用ブラウザで対象開発ストアの管理画面を開き、アプリ一覧からTestData JPを選択します。終了はCLIの `q` または `Ctrl+C` です。WSL1向けの `npm run dev:wsl` はトンネルにHTTP/2を使用します。通常は `npm run dev` で起動できます。
 
-現在のテンプレートは開発起動時にPrismaの生成・マイグレーションを行います。Drizzle移行後は手順を更新します。
+開発起動時にDrizzleのマイグレーションを実行します。SQLiteの保存先と復旧手順は[開発ガイド](docs/development.md#sqliteの初期化と復旧)を参照してください。
 
 ## ドキュメント
 

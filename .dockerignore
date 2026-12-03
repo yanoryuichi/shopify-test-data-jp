@@ -1,3 +1,12 @@
 .cache
+.env
+.env.*
+.git
+.shopify
 build
+data
 node_modules
+**/*.sqlite
+**/*.sqlite-journal
+**/*.sqlite-shm
+**/*.sqlite-wal
