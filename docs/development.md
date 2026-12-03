@@ -38,6 +38,12 @@ npm run dev:wsl
 
 `npm run dev:wsl` は `TUNNEL_TRANSPORT_PROTOCOL=http2 shopify app dev` を実行する。通常の起動には `npm run dev` を使う。
 
+### MVPの開発環境とDocker
+
+Shopifyアプリの開発とCodexの実行は、引き続きWSL1のDebianで行う。MVPの実装中は起動・認証・Webhookなどの基本動作を確認する。複数プロセスからのSQLiteへの書き込みなど、並行動作の検証はMVP終盤に、その構成が必要になった時点で行う。
+
+コンテナが必要になったら、WSL2上のDocker EngineにWSL1のDocker CLIから `DOCKER_HOST` を指定して接続する構成を試す。接続にはSSHを使える。この環境での接続は未検証。bind mountのパスはDocker Engineが動くホストを基準に解決される。開発ディレクトリのbind mountやボリュームを使った開発・検証が必要になった段階で、開発環境をWSL2に移す。[Dockerのリモート接続](https://docs.docker.com/engine/security/protect-access/)・[bind mountの仕様](https://docs.docker.com/engine/storage/bind-mounts/)
+
 ### ブラウザ
 
 CLIの `p` はWindowsの意図しないブラウザを開くことがある。開発用ブラウザで対象ストアのShopify管理画面を開き、アプリ一覧からTestData JPを選択する。管理画面のアプリURLをブックマークしてもよい。Cloudflareの一時URLを固定値として保存しない。Windows既定ブラウザの変更は不要。

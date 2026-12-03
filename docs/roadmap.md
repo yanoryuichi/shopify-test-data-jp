@@ -15,6 +15,8 @@
 
 ## Phase 2: 開発基盤（次の作業）
 
+MVPはWSL1のDebianで進める。コンテナが必要な場合はWSL2上のDocker Engineへの接続を試し、ボリュームを使った開発・検証が必要になった段階で開発環境をWSL2に移す。複数プロセスからのSQLiteへの書き込みの検証は、MVP終盤に必要になった時点で行う。[MVPの開発環境とDocker](development.md#mvpの開発環境とdocker)
+
 - [x] README、AGENTS.md、設計資料の初版をレビューし、`develop` に反映
 - [x] `origin/develop` を追跡するローカルの `develop` と、作業ブランチ `chore/dev-setup` を作成
 - [x] 変更前のgit statusとlint、typecheck、buildの結果を確認
@@ -22,9 +24,9 @@
 - [x] GitHub Issues運用を文書化して `develop` に反映（[#3](https://github.com/yanoryuichi/shopify-test-data-jp/issues/3)、`closed` / `Done`）。[PR #4](https://github.com/yanoryuichi/shopify-test-data-jp/pull/4) の作成時に `In review`、マージ時に `Done` へ自動遷移したことを確認
 - [x] プライベートView `Development Board` でStatus別の列とOrder昇順の表示を確認（[作成手順](development.md#development-boardの作成手順)）
 - [x] 既存16件のTypeとLabelの一致、#5〜#19のOrder 10〜150、#3の `closed` / `Done` 維持を確認
-- [ ] Issue Types・Issue Fieldsの運用を文書化して `develop` に反映（Order 5）。#5の着手前に対応する。現在のStatusは [#20](https://github.com/yanoryuichi/shopify-test-data-jp/issues/20) を参照
-- [ ] DrizzleとShopify公式セッションストレージの互換性調査（[#5](https://github.com/yanoryuichi/shopify-test-data-jp/issues/5)）
-- [ ] DBドライバーの決定、PrismaからDrizzleへの移行（[#6](https://github.com/yanoryuichi/shopify-test-data-jp/issues/6)）
+- [x] Issue Types・Issue Fieldsの運用を文書化して `develop` に反映（[#20](https://github.com/yanoryuichi/shopify-test-data-jp/issues/20)、[PR #21](https://github.com/yanoryuichi/shopify-test-data-jp/pull/21)）
+- [x] DrizzleとShopify公式セッションストレージの互換性調査と、WSL1での `better-sqlite3` の基本動作確認（[#5](https://github.com/yanoryuichi/shopify-test-data-jp/issues/5)）
+- [ ] DBドライバーを決め、公式テンプレートのPrismaセッション保存をDrizzleへ切り替える（[#6](https://github.com/yanoryuichi/shopify-test-data-jp/issues/6)）
 - [ ] 起動・認証・Webhook・サンプル商品生成の回帰確認
 - [ ] Valibot・Faker.jsの導入（[#7](https://github.com/yanoryuichi/shopify-test-data-jp/issues/7)）
 - [ ] Vitestによるテスト環境の構築（[#8](https://github.com/yanoryuichi/shopify-test-data-jp/issues/8)）
