@@ -64,7 +64,7 @@ shopify-test-data-jp/
     db/                 # Drizzleスキーマ
     db.server.ts
     shopify.server.ts
-  drizzle/              # マイグレーション（案）
+  drizzle/              # Drizzleマイグレーション
   workers/              # Workerエントリーポイント（必要な場合）
   tests/
   docs/
@@ -77,13 +77,13 @@ shopify-test-data-jp/
   package.json
 ```
 
-リポジトリ直下にShopifyアプリを配置する。サブプロジェクト化・モノレポ化は行わない。現在存在する `prisma/` は移行完了まで維持する。
+リポジトリ直下にShopifyアプリを配置する。サブプロジェクト化・モノレポ化は行わない。
 
 ## DB設計（案）
 
 | テーブル | 主な項目 |
 |---|---|
-| Session | Shopify SDKに必要なセッションID、shop、アクセストークン、有効期限等（公式アダプターの仕様に従う） |
+| `session` | Shopify SDKに必要なセッションID、shop、アクセストークン、有効期限等（公式アダプターの仕様に従う） |
 | GenerationJob | ID、shop、ジョブ種別、状態、生成条件、予定件数、成功・失敗件数、開始・完了時刻 |
 | GeneratedResource | ID、jobId、shop、リソース種別、Shopify GID、生成・削除時刻、削除状態 |
 
@@ -110,7 +110,7 @@ Actionはジョブを登録して速やかに応答する。実行処理はDBか
 
 ## SQLiteとDrizzle
 
-現在のPrisma＋SQLite（`prisma/dev.sqlite`）は、Shopify CLIが公式のReact Routerテンプレートからアプリを生成した際に含まれていた初期構成。プロジェクトの設計ではDrizzle ORM＋SQLiteを採用予定で、[#6](https://github.com/yanoryuichi/shopify-test-data-jp/issues/6) でセッション保存をその構成へ切り替える。新規アプリのセッションは、開発ストアへの初回インストール・認証時に新しいDBに保存する。
+Shopify CLIが生成した公式React RouterテンプレートにはPrisma＋SQLiteが含まれていた。セッション保存は [#6](https://github.com/yanoryuichi/shopify-test-data-jp/issues/6) でDrizzle ORM＋SQLiteに切り替え、Shopify公式の `DrizzleSessionStorageSQLite` と `better-sqlite3` を使用する。開発ストアへの初回インストール・認証時に、セッションを新しいDBに保存する。[初期化と復旧](development.md#sqliteの初期化と復旧)
 
 [#5](https://github.com/yanoryuichi/shopify-test-data-jp/issues/5) では、Shopify公式の `DrizzleSessionStorageSQLite` と `better-sqlite3` を [#6](https://github.com/yanoryuichi/shopify-test-data-jp/issues/6) の第一候補とした。検証時のバージョンは、アダプター `6.0.5`、Drizzle ORM `0.45.4`、`better-sqlite3` `12.11.1`。`node:sqlite` は現行のWSL1で動くが、Drizzleの公式手順が使う1.0 RCは、アダプター `6.0.5` の対応範囲（`^0.44.7` または `^0.45.0`）に含まれない。[Shopify公式アダプター](https://github.com/Shopify/shopify-app-js/tree/main/packages/apps/session-storage/shopify-app-session-storage-drizzle)・[DrizzleのNode SQLite手順](https://orm.drizzle.team/docs/get-started/node-sqlite-new)
 
