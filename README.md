@@ -25,8 +25,8 @@ TestData JPは、日本のECサイトに適したリアルなダミーデータ�
 | UI・認証 | Polaris Web Components / App Bridge / Shopify公式SDK | 動作確認済み |
 | 通信 | Loader / Action、Admin GraphQL API、Webhook | テンプレートで動作確認済み |
 | DB | SQLite | 初期化済み |
-| ORM | Drizzle ORM / Drizzle Kit | 未導入（現在Prisma） |
-| DBドライバー | node:sqlite（互換性確認後確定） | 未確定 |
+| ORM | Drizzle ORM / Drizzle Kit | 導入予定（現行はShopify CLI公式テンプレートのPrisma） |
+| DBドライバー | better-sqlite3 | WSL1で基本動作確認済み、導入は #6 |
 | 検証・生成・テスト | Valibot / Faker.js / Vitest | 未導入 |
 | 品質管理 | ESLint / Prettier | テンプレートに含まれる |
 | インフラ | Fly.io / Fly Volume / Docker | 未構築（Dockerfileは存在） |

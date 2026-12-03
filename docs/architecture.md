@@ -110,7 +110,13 @@ Actionはジョブを登録して速やかに応答する。実行処理はDBか
 
 ## SQLiteとDrizzle
 
-現状はPrisma＋SQLite（`prisma/dev.sqlite`）。Drizzle移行時にShopify公式セッションストレージアダプターの対応ドライバーを検証する。`node:sqlite` を第一候補、`better-sqlite3` 等を代替候補とする。必要なセッション移行または開発ストア再認証の手順を確認する。WAL、busy_timeout、短いトランザクションを検討し、複数プロセスでのロック競合をテストする。
+現在のPrisma＋SQLite（`prisma/dev.sqlite`）は、Shopify CLIが公式のReact Routerテンプレートからアプリを生成した際に含まれていた初期構成。プロジェクトの設計ではDrizzle ORM＋SQLiteを採用予定で、[#6](https://github.com/yanoryuichi/shopify-test-data-jp/issues/6) でセッション保存をその構成へ切り替える。新規アプリのセッションは、開発ストアへの初回インストール・認証時に新しいDBに保存する。
+
+[#5](https://github.com/yanoryuichi/shopify-test-data-jp/issues/5) では、Shopify公式の `DrizzleSessionStorageSQLite` と `better-sqlite3` を [#6](https://github.com/yanoryuichi/shopify-test-data-jp/issues/6) の第一候補とした。検証時のバージョンは、アダプター `6.0.5`、Drizzle ORM `0.45.4`、`better-sqlite3` `12.11.1`。`node:sqlite` は現行のWSL1で動くが、Drizzleの公式手順が使う1.0 RCは、アダプター `6.0.5` の対応範囲（`^0.44.7` または `^0.45.0`）に含まれない。[Shopify公式アダプター](https://github.com/Shopify/shopify-app-js/tree/main/packages/apps/session-storage/shopify-app-session-storage-drizzle)・[DrizzleのNode SQLite手順](https://orm.drizzle.team/docs/get-started/node-sqlite-new)
+
+WSL1 DebianのNode.js `26.14.0` で、一時DBと架空セッションを使って、保存・再読込・同一IDの更新・削除、ストア単位の検索と削除、DBを開き直した後の有効期限とリフレッシュトークンの保持を確認した。スコープ列だけを更新した後もトークン情報は保持された。実ストアでの認証・トークン更新・Webhook、DockerとFly.ioは未検証。
+
+MVPの実装中は単一プロセスでSQLiteを利用する構成を検証する。複数プロセスから同じDBに書き込む構成が必要になった段階で、WAL、`busy_timeout`、短いトランザクションを含めてロック競合を確認する。[MVPの開発環境とDocker](development.md#mvpの開発環境とdocker)
 
 ## ホスティング（未構築）
 
