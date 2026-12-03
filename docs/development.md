@@ -266,12 +266,20 @@ Node.js 26系とnpmで依存関係をインストールし、リポジトリの�
 
 ```bash
 npm ci
-npm test
 npm run lint
 npm run typecheck
+npm test
 npm run build
 git diff --check
 ```
+
+### GitHub ActionsによるPRの品質チェック
+
+`develop` 向けのPRを作成・更新・再オープンすると、[CIワークフロー](../.github/workflows/ci.yml) が Ubuntu 24.04 上で実行される。`package.json` の `engines.node` に従って Node.js を用意し、`npm ci` で `package-lock.json` の依存関係をインストールした後、lint、typecheck、test、build を順に実行する。
+
+PRの **Checks** タブにある **Quality checks** で結果を確認する。コマンドが失敗するとジョブが失敗し、ログで失敗したステップを確認できる。後続のステップはスキップされる。修正をPRのブランチにpushすると、更新後の内容で再実行される。
+
+ワークフローのトークン権限は `contents: read`。これらのチェックにストアやShopifyの認証情報は不要。
 
 ### 単体テストとテストデータ
 
