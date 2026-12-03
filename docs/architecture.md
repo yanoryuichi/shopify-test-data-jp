@@ -97,7 +97,7 @@ Actionはジョブを登録して速やかに応答する。実行処理はDBか
 
 ## Shopify API（候補・未検証）
 
-現時点では公式テンプレートのAPIバージョンと配布設定を維持する。Admin GraphQLと型生成は `2026-07`、Webhookは `2027-01`、デモイベントは `2026-10`、SDKの配布設定は `AppDistribution.AppStore` を使用している。公開方針や機能ごとのAPI要件は、関連する設計・実装時に確認する。
+Admin GraphQLと型生成は `2026-07`、Webhookは `2027-01`、SDKの配布設定は `AppDistribution.AppStore` を使用する。現段階のホーム画面はAdmin GraphQLでストアデータを操作しないため、追加のアクセススコープは要求しない。アプリ設定では `app/scopes_update` と `app/uninstalled` を購読する。公開方針や機能ごとのAPI要件は、関連する設計・実装時に確認する。
 
 | 用途 | Mutation候補 |
 |---|---|
