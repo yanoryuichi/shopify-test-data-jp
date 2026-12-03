@@ -3,7 +3,11 @@ import { Outlet, useLoaderData, useRouteError } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { AppProvider } from "@shopify/shopify-app-react-router/react";
 
+import { appPages, homePath } from "../app-pages";
 import { authenticate } from "../shopify.server";
+
+// App Bridge supports rel on nav links. The Polaris link types omit it.
+const homeLink = { href: homePath, rel: "home" };
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   await authenticate.admin(request);
@@ -17,6 +21,14 @@ export default function App() {
 
   return (
     <AppProvider apiKey={apiKey}>
+      <s-app-nav>
+        <s-link {...homeLink}>ホーム</s-link>
+        {appPages.map(({ href, title }) => (
+          <s-link key={href} href={href}>
+            {title}
+          </s-link>
+        ))}
+      </s-app-nav>
       <Outlet />
     </AppProvider>
   );
