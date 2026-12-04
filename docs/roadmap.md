@@ -59,7 +59,12 @@ MVPはWSL1のDebianで進める。コンテナが必要な場合はWSL2上のDoc
   - 顧客生成・注文生成・生成履歴の書き込み入口に共通ガードを実装した。`shop.plan.partnerDevelopment` の照会はShopify AI ToolkitでAdmin GraphQL `2026-07` のスキーマ検証に通過した。
   - ローカルで許可・拒否・判定不能と、拒否時に書き込み処理が呼ばれないことを確認した。`lint`・`typecheck`・`test`（26件）・`build`・`git diff --check` が通過した。
   - 2026年12月4日に、このアプリの開発ストアで `shopify app execute` を使い、Admin GraphQL `2026-07` の読み取り照会で `partnerDevelopment: true` を確認した。各Actionの許可・拒否はローカルで模擬応答を使って検証した。
-- [ ] 顧客データ生成とテスト（架空情報・一意性・通知防止、[#13](https://github.com/yanoryuichi/shopify-test-data-jp/issues/13)）
+- [x] 顧客データ生成とテスト（架空情報・一意性・通知防止、[#13](https://github.com/yanoryuichi/shopify-test-data-jp/issues/13)、作業ブランチで実装・開発ストアで検証済み）
+  - ジョブ基盤の完成までは1回1〜10件、初期値10件。日本形式のテスト住所を付け、顧客IDと処理結果をストア別に記録する。
+  - 作業ブランチで実装。模擬応答と一時SQLiteで、10件生成、ストア分離、二重送信、住所登録の部分失敗、結果不明時の再送抑止を確認した。Shopify AI Toolkitで顧客作成・住所登録のGraphQLとPolaris 2の画面を検証した。
+  - 開発ストアでの初回確認では、顧客が1件作成されたが結果表示は「顧客作成の結果不明」となった。読み取り照会で保護対象顧客データへのアクセス拒否を確認し、生成前にアクセスを照会するガードを追加した。
+  - 保護対象顧客データの設定後、開発ストアで1件と10件の生成を実行し、画面にそれぞれ「住所まで登録済み 1件」「住所まで登録済み 10件」と表示された。計11件の顧客ID・識別タグ・既定住所をSQLiteとShopifyの読み取り照会で照合した。ユーザー報告では両実行とも完了まで数秒〜10秒程度。
+  - 開発ストアのShopify Flow「最近の実行」は、ユーザー確認時に空だった。ユーザーによると、TestData JP以外のインストール済みアプリはShopify ChatGPT MCP AppとFlowのみで、メール配信・顧客同期用アプリは未導入だった。
 - [ ] 注文生成APIの仕様・制限・副作用の調査（[#14](https://github.com/yanoryuichi/shopify-test-data-jp/issues/14)）
 - [ ] バックグラウンドジョブ管理、部分失敗、再起動時の回復処理（[#15](https://github.com/yanoryuichi/shopify-test-data-jp/issues/15)）
 - [ ] 既存商品の選択、生成済み顧客に関連付けたテスト注文生成（[#16](https://github.com/yanoryuichi/shopify-test-data-jp/issues/16)）
@@ -67,7 +72,7 @@ MVPはWSL1のDebianで進める。コンテナが必要な場合はWSL2上のDoc
 - [ ] アプリ自身が生成したデータの削除と削除条件の確認（[#18](https://github.com/yanoryuichi/shopify-test-data-jp/issues/18)）
 - [ ] ストア分離・安全性・異常系の確認
 
-少量のデータで顧客・注文生成の成立性を先に検証する。長時間の生成を有効化する前にジョブ管理を実装する。初期MVPの件数上限・詳細UIは未確定。
+少量のデータで顧客・注文生成の成立性を先に検証する。長時間の生成を有効化する前にジョブ管理を実装する。
 
 ## Phase 4: MVPデプロイ
 
@@ -86,6 +91,8 @@ Fly.ioへのデプロイ環境の構築は [#19](https://github.com/yanoryuichi/
 - [ ] ストアオーナーによる通常ストアのオプトイン。開発ストアのみを許可する設定を初期値とし、生成・削除の共通ガードにストア単位の許可確認を追加する。提供前の検証条件は[要件定義](requirements.md#生成削除を許可するストア)を参照する。
 
 商品・コレクション生成、注文日・金額・リピーター率・季節性の分布設定、生成プリセット、乱数シード、複数言語、PostgreSQL移行、Worker分離、App Store公開・課金を検討する。一般公開に際しては、Shopifyの審査・保護対象顧客データ・プライバシーポリシー等の要件を確認する。
+
+顧客生成で、利用者が指定したメールアドレスと、Gmail・Outlook.comの `+` 付きアドレスによる複数件の生成を検討する。
 
 ## 作業ブランチ
 

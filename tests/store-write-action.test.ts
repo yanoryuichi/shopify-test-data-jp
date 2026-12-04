@@ -8,6 +8,11 @@ import { authenticate } from "../app/shopify.server";
 import { developmentStoreAction } from "../app/store-write-action.server";
 
 vi.mock("../app/shopify.server", () => ({ authenticate: { admin: vi.fn() } }));
+vi.mock("../app/services/customer-generation.server", () => ({
+  generateCustomers: vi.fn(),
+  retryCustomerAddresses: vi.fn(),
+  summarizeCustomerRun: vi.fn(),
+}));
 
 const graphql = vi.fn();
 const context = {
@@ -129,20 +134,23 @@ test("preserves Shopify SDK authentication responses during the store lookup", a
 });
 
 test.each([
-  ["customers", generateCustomers],
-  ["orders", generateOrders],
-  ["history", deleteGeneratedData],
-])("applies the guard at the %s route action", async (page, action) => {
-  const routeArgs = makeActionArgs(page);
+  ["customers", generateCustomers, 400],
+  ["orders", generateOrders, 501],
+  ["history", deleteGeneratedData, 501],
+] as const)(
+  "applies the guard at the %s route action",
+  async (page, action, allowedStatus) => {
+    const routeArgs = makeActionArgs(page);
 
-  for (const [payload, status] of [
-    [shopPlan(false), 403],
-    [shopPlan(undefined), 503],
-    [shopPlan(true), 501],
-  ] as const) {
-    graphql.mockResolvedValueOnce(Response.json(payload));
-    expect((await action(routeArgs)).status).toBe(status);
-  }
+    for (const [payload, status] of [
+      [shopPlan(false), 403],
+      [shopPlan(undefined), 503],
+      [shopPlan(true), allowedStatus],
+    ] as const) {
+      graphql.mockResolvedValueOnce(Response.json(payload));
+      expect((await action(routeArgs)).status).toBe(status);
+    }
 
-  expect(graphql).toHaveBeenCalledTimes(3);
-});
+    expect(graphql).toHaveBeenCalledTimes(3);
+  },
+);

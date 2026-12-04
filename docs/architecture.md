@@ -88,8 +88,11 @@ shopify-test-data-jp/
 | `session` | Shopify SDKに必要なセッションID、shop、アクセストークン、有効期限等（公式アダプターの仕様に従う） |
 | GenerationJob | ID、shop、ジョブ種別、状態、生成条件、予定件数、成功・失敗件数、開始・完了時刻 |
 | GeneratedResource | ID、jobId、shop、リソース種別、Shopify GID、生成・削除時刻、削除状態 |
+| `generated_customer` | 顧客生成のストア、実行ID、実行内の連番、記録作成時刻、顧客GID、処理状態 |
 
 Shopify上の顧客・注文データ全体はDBに複製しない。GeneratedResourceに生成したIDを記録し、対象ストアとの整合性を確認する。shopとjobId、shopとリソースIDなどのインデックス・一意制約を検討する。トークンや生成条件に機密情報が含まれる場合の保存・保護を設計する。
+
+顧客生成はジョブ基盤の完成まで、ストアと実行IDで識別した1〜10件をAction内で順次処理する。API呼び出し前に対象件数をSQLiteへ記録し、同じ実行IDの再送時は記録済みの結果を返す。顧客作成後はGIDを保存してから住所を登録する。通信断などで結果が不明な操作は自動で再送しない。
 
 ## ジョブの設計
 
@@ -103,12 +106,14 @@ Admin GraphQLと型生成は `2026-07`、Webhookは `2027-01`、SDKの配布設�
 
 | 用途 | Mutation候補 |
 |---|---|
-| 顧客生成・削除 | customerCreate / customerDelete |
+| 顧客生成・削除 | customerCreate / customerAddressCreate / customerDelete |
 | 注文生成・削除 | orderCreate / orderDelete |
 | 将来の下書き注文 | draftOrderCreate / draftOrderDelete |
 | 将来の商品生成 | productCreate / productDelete |
 
 開発ストアの注文作成制限（過去の調査では毎分5件）やGraphQLコスト制限は実装時に公式資料で再確認する。通知抑制、在庫挙動、testフラグ、過去日時、削除可否、保護対象顧客データの権限も実機検証する。アクセススコープは必要最小限とし、テンプレートのデモ用スコープ・メタオブジェクト・イベントはサンプル整理時に見直す。
+
+顧客生成には `write_customers` を使う。開発ストアでの受け入れ確認前に、Dev Dashboardで保護対象顧客データと氏名・メール・住所のアクセス設定を確認する。住所は `customerAddressCreate` で既定住所として登録する。[Shopifyの保護対象顧客データ要件](https://shopify.dev/docs/apps/launch/protected-customer-data)
 
 ## SQLiteとDrizzle
 
