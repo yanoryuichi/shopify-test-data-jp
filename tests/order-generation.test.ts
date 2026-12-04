@@ -22,10 +22,13 @@ import {
 } from "../app/db/generated-orders.server";
 import {
   claimGenerationJob,
+  enqueueCustomerJob,
   enqueueOrderJob,
+  finishGenerationJob,
   getGenerationJob,
   recoverRunningJobs,
 } from "../app/db/generation-jobs.server";
+import History, { loader as historyLoader } from "../app/routes/app.history";
 import Orders, { action, loader } from "../app/routes/app.orders";
 import { processNextGenerationJob } from "../app/services/generation-worker.server";
 import { authenticate, unauthenticated } from "../app/shopify.server";
@@ -326,3 +329,103 @@ test.each(["current", "previous"])(
     );
   },
 );
+
+test("history shows consistent customer and order counts only for the signed-in store", async () => {
+  const store = setup("history");
+  const other = setup("other-history");
+  const empty = setup("empty-history");
+  const legacyRun = randomUUID();
+  const [legacy] = reserveCustomerRun(store.shop, legacyRun, 1);
+  transitionCustomer(legacy, "completed", customerId);
+
+  const customerRun = randomUUID();
+  enqueueCustomerJob(store.shop, customerRun, { mode: "generate", count: 3 });
+  const customerJob = claimGenerationJob()!;
+  expect(customerJob.runId).toBe(customerRun);
+  const orderRun = store.queue(2);
+  const request = new Request(
+    `https://test.example/app/history?shop=${other.shop}`,
+  );
+  const args = { request } as LoaderFunctionArgs;
+  store.authenticate();
+  expect((await historyLoader(args)).data).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        runId: legacyRun,
+        status: "completed",
+        total: 1,
+        completed: 1,
+      }),
+      expect.objectContaining({
+        runId: customerRun,
+        status: "running",
+        total: 3,
+        pending: 3,
+      }),
+      expect.objectContaining({
+        runId: orderRun,
+        status: "pending",
+        total: 2,
+        pending: 2,
+      }),
+    ]),
+  );
+
+  finishGenerationJob(customerJob, "failed", "session");
+  const orderJob = claimGenerationJob()!;
+  expect(orderJob.runId).toBe(orderRun);
+  const foreignRun = other.queue();
+  const [createdOrder, rejectedOrder] = getOrderRun(store.shop, orderRun);
+  transitionOrder(createdOrder, "completed", orderId);
+  transitionOrder(rejectedOrder, "create_failed", null, {
+    code: "PRIVATE_UPSTREAM_ERROR",
+    field: null,
+  });
+  finishGenerationJob(orderJob, "partial_failed");
+
+  store.authenticate();
+  const result = await historyLoader(args);
+  expect(result.data).toHaveLength(3);
+  expect(result.data.map(({ runId }) => runId)).not.toContain(foreignRun);
+  expect(result.data.find(({ runId }) => runId === customerRun)).toMatchObject({
+    status: "failed",
+    error: "session",
+    total: 3,
+    completed: 0,
+    pending: 3,
+  });
+  expect(result.data.find(({ runId }) => runId === orderRun)).toMatchObject({
+    status: "partial_failed",
+    total: 2,
+    completed: 1,
+    failed: 1,
+    pending: 0,
+  });
+  expect(JSON.stringify(result.data)).not.toMatch(
+    /gid:\/\/shopify|PRIVATE_UPSTREAM_ERROR/,
+  );
+  expect(new Headers(result.init?.headers).get("Cache-Control")).toBe(
+    "private, no-store",
+  );
+
+  const handler = createStaticHandler([
+    { path: "/app/history", Component: History, loader: historyLoader },
+  ]);
+  async function renderHistory(target: ReturnType<typeof setup>) {
+    target.authenticate();
+    const context = await handler.query(request);
+    if (context instanceof Response)
+      throw new Error("Expected the history route to render");
+    return renderToStaticMarkup(
+      createElement(StaticRouterProvider, {
+        router: createStaticRouter(handler.dataRoutes, context),
+        context,
+        hydrate: false,
+      }),
+    );
+  }
+  const populated = await renderHistory(store);
+  expect(populated).toContain("一部失敗");
+  expect(populated).toContain("Shopifyの認証を確認できませんでした。");
+  expect(await renderHistory(empty)).toContain("生成履歴はまだありません");
+});

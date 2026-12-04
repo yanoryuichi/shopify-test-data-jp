@@ -1,15 +1,148 @@
-export { headers, loader } from "../app-page.server";
+import { useEffect } from "react";
+import {
+  data,
+  useLoaderData,
+  useNavigation,
+  useRevalidator,
+  type LoaderFunctionArgs,
+} from "react-router";
+
+import { getGenerationHistory } from "../services/generation-history.server";
+import { authenticate } from "../shopify.server";
+
+export { headers } from "../app-page.server";
 export { action } from "../store-write-action.server";
 export { AppPageErrorBoundary as ErrorBoundary } from "../components/app-page-error";
 
+export async function loader({ request }: LoaderFunctionArgs) {
+  const { session } = await authenticate.admin(request);
+  return data(getGenerationHistory(session.shop), {
+    headers: { "Cache-Control": "private, no-store" },
+  });
+}
+
+const statuses = {
+  pending: "実行待ち",
+  running: "処理中",
+  completed: "完了",
+  partial_failed: "一部失敗",
+  failed: "失敗",
+};
+
+const errors = {
+  store_access: "開発ストアであることを確認できませんでした。",
+  customer_access: "顧客データへのアクセスを確認できませんでした。",
+  session: "Shopifyの認証を確認できませんでした。",
+  processing: "処理を続行できませんでした。",
+  throttled: "Shopify APIの利用制限に達しました。",
+  order_access: "注文生成に必要なアクセス権限を確認できませんでした。",
+  missing_customer: "利用できる生成済み顧客がいません。",
+  missing_variant: "利用できる商品バリエーションがありません。",
+};
+
+const dateFormat = new Intl.DateTimeFormat("ja-JP", {
+  dateStyle: "short",
+  timeStyle: "medium",
+  timeZone: "Asia/Tokyo",
+});
+
 export default function History() {
+  const runs = useLoaderData<typeof loader>();
+  const { state: navigationState } = useNavigation();
+  const { state: revalidationState, revalidate } = useRevalidator();
+  const active = runs.some(
+    ({ status }) => status === "pending" || status === "running",
+  );
+
+  useEffect(() => {
+    if (!active || revalidationState !== "idle" || navigationState !== "idle")
+      return;
+    const timer = window.setTimeout(() => void revalidate(), 1500);
+    return () => window.clearTimeout(timer);
+  }, [active, navigationState, revalidationState, revalidate]);
+
   return (
     <s-page heading="生成履歴">
-      <s-section heading="生成履歴はまだありません">
-        <s-paragraph>
-          顧客や注文の生成を実行すると、結果がここに表示されます。
-        </s-paragraph>
-      </s-section>
+      {runs.length === 0 ? (
+        <s-section heading="生成履歴はまだありません">
+          <s-paragraph>
+            顧客や注文の生成を実行すると、結果がここに表示されます。
+          </s-paragraph>
+        </s-section>
+      ) : (
+        <s-section accessibilityLabel="生成履歴一覧" padding="none">
+          <s-table>
+            <s-table-header-row>
+              <s-table-header listSlot="primary">生成対象</s-table-header>
+              <s-table-header listSlot="labeled">
+                最新の実行受付（日本時間）
+              </s-table-header>
+              <s-table-header listSlot="labeled">生成条件</s-table-header>
+              <s-table-header listSlot="secondary">状態</s-table-header>
+              <s-table-header listSlot="labeled">進捗・結果</s-table-header>
+              <s-table-header listSlot="labeled">エラー概要</s-table-header>
+            </s-table-header-row>
+            <s-table-body>
+              {runs.map((run) => {
+                const isCustomer = run.kind === "customers";
+                const inProgress =
+                  run.status === "pending" || run.status === "running";
+                const rowErrors = [
+                  run.failed > 0 && "作成に失敗した項目があります。",
+                  !inProgress &&
+                    run.addressFailed > 0 &&
+                    "住所が未登録の顧客があります。",
+                  !inProgress &&
+                    run.unknown > 0 &&
+                    "結果を確認できない項目があります。",
+                ].filter(Boolean);
+                return (
+                  <s-table-row key={run.runId}>
+                    <s-table-cell>{isCustomer ? "顧客" : "注文"}</s-table-cell>
+                    <s-table-cell>
+                      <time dateTime={run.at}>
+                        {dateFormat.format(new Date(run.at))}
+                      </time>
+                    </s-table-cell>
+                    <s-table-cell>
+                      指定 {run.total}件
+                      <br />
+                      {isCustomer
+                        ? "日本語の氏名・テスト住所"
+                        : "テスト注文・商品1点／注文"}
+                    </s-table-cell>
+                    <s-table-cell>{statuses[run.status]}</s-table-cell>
+                    <s-table-cell>
+                      {isCustomer ? "住所まで登録済み" : "作成済み"}{" "}
+                      {run.completed}件
+                      <br />
+                      作成失敗 {run.failed}件・未処理 {run.pending}件
+                      {run.addressFailed > 0 && (
+                        <>
+                          <br />
+                          顧客のみ作成済み {run.addressFailed}件
+                        </>
+                      )}
+                      {run.unknown > 0 && (
+                        <>
+                          <br />
+                          {inProgress ? "処理中・結果不明" : "結果不明"}{" "}
+                          {run.unknown}件
+                        </>
+                      )}
+                    </s-table-cell>
+                    <s-table-cell>
+                      {run.error
+                        ? (errors[run.error] ?? errors.processing)
+                        : rowErrors.join("") || "—"}
+                    </s-table-cell>
+                  </s-table-row>
+                );
+              })}
+            </s-table-body>
+          </s-table>
+        </s-section>
+      )}
     </s-page>
   );
 }
