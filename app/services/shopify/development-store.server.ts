@@ -22,7 +22,9 @@ const storePlanResponse = v.object({
 
 export async function checkDevelopmentStore(admin: AdminApiContext) {
   try {
-    const response = await admin.graphql(storePlanQuery);
+    const response = await admin.graphql(storePlanQuery, {
+      signal: AbortSignal.timeout(15_000),
+    });
     if (!response.ok) return "unknown";
 
     const result = v.safeParse(storePlanResponse, await response.json());

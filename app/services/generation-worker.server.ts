@@ -1,0 +1,106 @@
+import {
+  claimGenerationJob,
+  finishGenerationJob,
+  recoverRunningJobs,
+} from "../db/generation-jobs.server";
+import { unauthenticated } from "../shopify.server";
+import {
+  CustomerGenerationThrottled,
+  generateCustomers,
+  reconcileCustomerRun,
+  retryCustomerAddresses,
+  summarizeCustomerRun,
+} from "./customer-generation.server";
+import { checkCustomerGenerationAccess } from "./shopify/customer-write.server";
+import { checkDevelopmentStore } from "./shopify/development-store.server";
+
+export async function processNextGenerationJob() {
+  const job = claimGenerationJob();
+  if (!job) return false;
+
+  const { shop, runId } = job;
+  const context = await unauthenticated.admin(shop).catch(() => null);
+  if (
+    !context ||
+    context.session.shop !== shop ||
+    context.session.isOnline ||
+    (context.session.expires && context.session.expires.getTime() <= Date.now())
+  ) {
+    finishGenerationJob(job, "failed", "session");
+    return true;
+  }
+
+  try {
+    const { admin } = context;
+    if ((await checkDevelopmentStore(admin)) !== "allowed") {
+      finishGenerationJob(job, "failed", "store_access");
+      return true;
+    }
+    if ((await checkCustomerGenerationAccess(admin)) !== "allowed") {
+      finishGenerationJob(job, "failed", "customer_access");
+      return true;
+    }
+
+    // Resolve writes interrupted by a previous process before continuing.
+    await reconcileCustomerRun(admin, shop, runId);
+    if (job.mode === "generate") {
+      await generateCustomers(admin, shop, runId);
+    } else if (job.mode === "retry-addresses") {
+      await retryCustomerAddresses(admin, shop, runId);
+    }
+    if (job.mode !== "reconcile") {
+      await reconcileCustomerRun(admin, shop, runId);
+    }
+
+    const result = summarizeCustomerRun(shop, runId);
+    const status =
+      result.completed === result.total
+        ? "completed"
+        : result.completed || result.addressFailed || result.addressUnknown
+          ? "partial_failed"
+          : "failed";
+    finishGenerationJob(job, status);
+  } catch (error) {
+    const authFailure =
+      error instanceof Response && [401, 403].includes(error.status);
+    if (error instanceof CustomerGenerationThrottled) {
+      finishGenerationJob(job, "failed", "throttled");
+    } else {
+      finishGenerationJob(
+        job,
+        "failed",
+        authFailure ? "session" : "processing",
+      );
+    }
+  }
+  return true;
+}
+
+declare global {
+  // eslint-disable-next-line no-var
+  var generationWorkerStarted: boolean | undefined;
+}
+
+export function startGenerationWorker() {
+  if (globalThis.generationWorkerStarted) return;
+  globalThis.generationWorkerStarted = true;
+
+  let recovered = false;
+  async function run() {
+    let delay = 1000;
+    try {
+      if (!recovered) {
+        recoverRunningJobs();
+        recovered = true;
+      }
+      if (await processNextGenerationJob()) delay = 0;
+    } catch {
+      // Avoid logging SDK errors or DB queries that could contain private data.
+      console.error("Generation worker could not process the queue.");
+      recovered = false;
+    } finally {
+      setTimeout(() => void run(), delay).unref();
+    }
+  }
+  setTimeout(() => void run(), 0).unref();
+}

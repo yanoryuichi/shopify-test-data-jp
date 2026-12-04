@@ -56,3 +56,32 @@ export const generatedCustomerTable = sqliteTable(
     primaryKey({ columns: [table.shop, table.runId, table.position] }),
   ],
 );
+
+export const generationJobTable = sqliteTable(
+  "generation_job",
+  {
+    shop: text().notNull(),
+    runId: text().notNull(),
+    kind: text({ enum: ["customers"] }).notNull(),
+    status: text({
+      enum: ["pending", "running", "completed", "partial_failed", "failed"],
+    }).notNull(),
+    mode: text({
+      enum: ["generate", "retry-addresses", "reconcile"],
+    }).notNull(),
+    error: text({
+      enum: [
+        "store_access",
+        "customer_access",
+        "session",
+        "processing",
+        "throttled",
+      ],
+    }),
+    queuedAt: integer({ mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.shop, table.runId] }),
+    index("generation_job_queue_idx").on(table.status, table.queuedAt),
+  ],
+);

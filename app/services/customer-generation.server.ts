@@ -2,16 +2,22 @@ import type { AdminApiContext } from "@shopify/shopify-app-react-router/server";
 
 import {
   getCustomerRun,
-  reserveCustomerRun,
   transitionCustomer,
 } from "../db/generated-customers.server";
-import { makeTestCustomer } from "./customer-test-data.server";
+import {
+  customerRunEmail,
+  customerRunTag,
+  makeTestCustomer,
+} from "./customer-test-data.server";
 import {
   createTestCustomer,
+  findTestCustomer,
   registerTestCustomerAddress,
 } from "./shopify/customer-write.server";
 
 type Customer = ReturnType<typeof getCustomerRun>[number];
+
+export class CustomerGenerationThrottled extends Error {}
 
 async function registerAddress(admin: AdminApiContext, row: Customer) {
   if (!row.customerId) return;
@@ -19,6 +25,10 @@ async function registerAddress(admin: AdminApiContext, row: Customer) {
   if (!claimed) return;
 
   const result = await registerTestCustomerAddress(admin, row.customerId);
+  if (result.status === "throttled") {
+    transitionCustomer(claimed, row.status);
+    throw new CustomerGenerationThrottled();
+  }
   if (result.status === "created") {
     transitionCustomer(claimed, "completed");
   } else {
@@ -33,11 +43,13 @@ export async function generateCustomers(
   admin: AdminApiContext,
   shop: string,
   runId: string,
-  count: number,
 ) {
-  const rows = reserveCustomerRun(shop, runId, count);
-
-  for (const row of rows) {
+  for (const row of getCustomerRun(shop, runId)) {
+    if (row.status === "address_pending") {
+      await registerAddress(admin, row);
+      continue;
+    }
+    if (row.status !== "pending") continue;
     const claimed = transitionCustomer(row, "creating");
     if (!claimed) continue;
 
@@ -45,6 +57,10 @@ export async function generateCustomers(
       admin,
       makeTestCustomer(runId, row.position),
     );
+    if (result.status === "throttled") {
+      transitionCustomer(claimed, "pending");
+      throw new CustomerGenerationThrottled();
+    }
     if (result.status === "unknown") continue;
     if (result.status === "rejected") {
       transitionCustomer(claimed, "create_failed");
@@ -53,6 +69,37 @@ export async function generateCustomers(
 
     const saved = transitionCustomer(claimed, "address_pending", result.id);
     if (saved) await registerAddress(admin, saved);
+  }
+}
+
+export async function reconcileCustomerRun(
+  admin: AdminApiContext,
+  shop: string,
+  runId: string,
+) {
+  for (const row of getCustomerRun(shop, runId)) {
+    if (
+      row.status !== "creating" &&
+      row.status !== "addressing" &&
+      row.status !== "address_unknown"
+    )
+      continue;
+
+    const match = await findTestCustomer(
+      admin,
+      customerRunTag(runId, row.position),
+      customerRunEmail(runId, row.position),
+    );
+    if (!match) continue;
+    if (row.status === "creating") {
+      transitionCustomer(
+        row,
+        match.hasTestAddress ? "completed" : "address_pending",
+        match.id,
+      );
+    } else if (match.id === row.customerId && match.hasTestAddress) {
+      transitionCustomer(row, "completed");
+    }
   }
 }
 

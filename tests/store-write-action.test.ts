@@ -67,6 +67,7 @@ test("checks the authenticated store before handing it to the write operation", 
   expect(graphql).toHaveBeenNthCalledWith(
     1,
     expect.stringContaining("query DevelopmentStorePlan"),
+    { signal: expect.any(AbortSignal) },
   );
   expect(graphql).toHaveBeenNthCalledWith(
     2,
