@@ -1,6 +1,7 @@
 import type { ActionFunctionArgs } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
 
+import { enqueueCustomerJob } from "../app/db/generation-jobs.server";
 import { action as generateCustomers } from "../app/routes/app.customers";
 import { action as deleteGeneratedData } from "../app/routes/app.history";
 import { action as generateOrders } from "../app/routes/app.orders";
@@ -8,9 +9,11 @@ import { authenticate } from "../app/shopify.server";
 import { developmentStoreAction } from "../app/store-write-action.server";
 
 vi.mock("../app/shopify.server", () => ({ authenticate: { admin: vi.fn() } }));
+vi.mock("../app/db/generation-jobs.server", () => ({
+  enqueueCustomerJob: vi.fn(),
+  getGenerationJob: vi.fn(),
+}));
 vi.mock("../app/services/customer-generation.server", () => ({
-  generateCustomers: vi.fn(),
-  retryCustomerAddresses: vi.fn(),
   summarizeCustomerRun: vi.fn(),
 }));
 
@@ -153,5 +156,6 @@ test.each([
     }
 
     expect(graphql).toHaveBeenCalledTimes(3);
+    expect(enqueueCustomerJob).not.toHaveBeenCalled();
   },
 );
