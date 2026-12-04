@@ -1,9 +1,11 @@
 import { useEffect } from "react";
 import {
   data,
+  Link,
   useLoaderData,
   useNavigation,
   useRevalidator,
+  useSearchParams,
   type LoaderFunctionArgs,
 } from "react-router";
 
@@ -11,7 +13,6 @@ import { getGenerationHistory } from "../services/generation-history.server";
 import { authenticate } from "../shopify.server";
 
 export { headers } from "../app-page.server";
-export { action } from "../store-write-action.server";
 export { AppPageErrorBoundary as ErrorBoundary } from "../components/app-page-error";
 
 export async function loader({ request }: LoaderFunctionArgs) {
@@ -48,6 +49,7 @@ const dateFormat = new Intl.DateTimeFormat("ja-JP", {
 
 export default function History() {
   const runs = useLoaderData<typeof loader>();
+  const [searchParams] = useSearchParams();
   const { state: navigationState } = useNavigation();
   const { state: revalidationState, revalidate } = useRevalidator();
   const active = runs.some(
@@ -81,12 +83,16 @@ export default function History() {
               <s-table-header listSlot="secondary">状態</s-table-header>
               <s-table-header listSlot="labeled">進捗・結果</s-table-header>
               <s-table-header listSlot="labeled">エラー概要</s-table-header>
+              <s-table-header listSlot="labeled">削除</s-table-header>
             </s-table-header-row>
             <s-table-body>
               {runs.map((run) => {
                 const isCustomer = run.kind === "customers";
                 const inProgress =
                   run.status === "pending" || run.status === "running";
+                const cleanupParams = new URLSearchParams(searchParams);
+                cleanupParams.set("runId", run.runId);
+                cleanupParams.set("kind", run.kind);
                 const rowErrors = [
                   run.failed > 0 && "作成に失敗した項目があります。",
                   !inProgress &&
@@ -135,6 +141,33 @@ export default function History() {
                       {run.error
                         ? (errors[run.error] ?? errors.processing)
                         : rowErrors.join("") || "—"}
+                    </s-table-cell>
+                    <s-table-cell>
+                      {!inProgress && run.cleanup.total > 0 ? (
+                        <s-stack gap="small">
+                          {run.cleanup.removed > 0 && (
+                            <s-text>削除済み {run.cleanup.removed}件</s-text>
+                          )}
+                          {run.cleanup.unresolved > 0 && (
+                            <s-text>
+                              削除できなかった・未確認 {run.cleanup.unresolved}
+                              件
+                            </s-text>
+                          )}
+                          <Link
+                            to={{
+                              pathname: "/app/history/cleanup",
+                              search: cleanupParams.toString(),
+                            }}
+                          >
+                            {run.cleanup.total > run.cleanup.removed
+                              ? "削除内容を確認"
+                              : "削除結果を確認"}
+                          </Link>
+                        </s-stack>
+                      ) : (
+                        "—"
+                      )}
                     </s-table-cell>
                   </s-table-row>
                 );

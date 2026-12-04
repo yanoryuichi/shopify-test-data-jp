@@ -109,7 +109,7 @@ Admin GraphQLと型生成は `2026-07`、Webhookは `2027-01`、SDKの配布設�
 | 用途 | Mutation | 方針 |
 |---|---|---|
 | 顧客生成 | customerCreate / customerAddressCreate | 採用済み |
-| 顧客削除 | customerDelete | 候補 |
+| 顧客削除 | customerDelete | 開発ストア向けMVPで採用（#18） |
 | 注文生成・削除 | orderCreate / orderDelete | 開発ストア向けMVPで採用（#14） |
 | 将来の下書き注文 | draftOrderCreate / draftOrderDelete | 候補 |
 | 将来の商品生成 | productCreate / productDelete | 候補 |
@@ -125,6 +125,10 @@ Shopifyが注文作成を拒否した場合は、取得できたエラーコー�
 ### 生成履歴
 
 生成履歴は認証済みセッションのストア単位で、顧客・注文の実行を最新の受付日時順に表示する。再開や照合時はジョブの最新の受付日時を使い、ジョブ導入前の顧客生成は最初の作成記録の日時を使う。表示時刻は日本時間とする。件数は各生成画面と同じ集計を使い、実行待ちまたは処理中の記録がある間は画面を約1.5秒ごとに更新する。エラー概要にはアプリで定義した日本語の文言を使う。
+
+削除は生成実行単位で確認する。対象ストア・種別・記録済みID・件数を表示し、POST時に認証済みストアの対象を再取得して確認画面の対象と一致する場合に限り処理する。関連する注文の実行を先に削除し、顧客はShopifyの `canDelete` が `true` の場合だけ削除する。注文は `test` が `true` の場合だけ削除する。Shopifyが削除を拒否した項目や確認できない項目は履歴から確認できる。[顧客の削除可否](https://shopify.dev/docs/api/admin-graphql/2026-07/objects/Customer#field-Customer.fields.canDelete)・[顧客削除](https://shopify.dev/docs/api/admin-graphql/2026-07/mutations/customerDelete)
+
+単一プロセスでストアごとの削除を直列化する。生成ジョブが実行中のストアでは削除を待ち、削除中のストアの生成ジョブはキューに置く。各対象の削除結果は元の生成結果と別の列に保存する。削除を送信する前に結果不明を記録し、再試行前にShopifyを再照会する。権限付きの照会がエラーなく対象の不在を返した場合に削除済みとして扱う。注文は通常の注文スコープで参照できる60日以内と作成試行時刻から確認できる場合に限る。削除済み・結果不明の顧客は注文生成や住所登録の候補から外す。[注文スコープの範囲](https://shopify.dev/docs/api/usage/access-scopes#orders-permissions)
 
 注文ジョブは既存の永続キューと単一ワーカーを使う。注文ごとに `generated_order` へストア・実行ID・連番・状態を保存する。最後の作成試行時刻を同じストア内の別ジョブや再起動後も参照し、15秒以上空けて送信する。注文には共通タグ `testdata-jp` と、ハイフンを除いた実行UUIDと連番を含む39文字の識別タグを付ける。Shopifyの注文タグ上限は55文字。結果が不明な書き込みはテスト注文フラグと完全一致する識別タグを確認し、一意に照合できた場合にだけ注文IDを保存する。[Shopifyの注文タグ仕様](https://help.shopify.com/en/manual/shopify-admin/productivity-tools/using-tags)
 

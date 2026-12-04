@@ -227,22 +227,20 @@ export default function Customers() {
                 <s-button type="submit">処理を再開</s-button>
               </Form>
             )}
-            {!busy && !job?.error && result.addressFailed > 0 && (
+            {!busy && !job?.error && result.retryableAddresses && (
               <Form method="post">
                 <input type="hidden" name="intent" value="retry-addresses" />
                 <input type="hidden" name="runId" value={result.runId} />
                 <s-button type="submit">住所登録を再試行</s-button>
               </Form>
             )}
-            {!busy &&
-              !job?.error &&
-              (result.createUnknown > 0 || result.addressUnknown > 0) && (
-                <Form method="post">
-                  <input type="hidden" name="intent" value="reconcile" />
-                  <input type="hidden" name="runId" value={result.runId} />
-                  <s-button type="submit">Shopifyで実行結果を照合</s-button>
-                </Form>
-              )}
+            {!busy && !job?.error && result.reconcilable && (
+              <Form method="post">
+                <input type="hidden" name="intent" value="reconcile" />
+                <input type="hidden" name="runId" value={result.runId} />
+                <s-button type="submit">Shopifyで実行結果を照合</s-button>
+              </Form>
+            )}
           </s-section>
         )}
       </div>

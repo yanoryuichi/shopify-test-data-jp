@@ -2,6 +2,7 @@ import type { AdminApiContext } from "@shopify/shopify-app-react-router/server";
 
 import {
   getCustomerRun,
+  isAvailableCustomer,
   transitionCustomer,
 } from "../db/generated-customers.server";
 import {
@@ -20,7 +21,7 @@ type Customer = ReturnType<typeof getCustomerRun>[number];
 export class CustomerGenerationThrottled extends Error {}
 
 async function registerAddress(admin: AdminApiContext, row: Customer) {
-  if (!row.customerId) return;
+  if (!row.customerId || !isAvailableCustomer(row)) return;
   const claimed = transitionCustomer(row, "addressing");
   if (!claimed) return;
 
@@ -78,6 +79,7 @@ export async function reconcileCustomerRun(
   runId: string,
 ) {
   for (const row of getCustomerRun(shop, runId)) {
+    if (!isAvailableCustomer(row)) continue;
     if (
       row.status !== "creating" &&
       row.status !== "addressing" &&
@@ -117,7 +119,8 @@ export async function retryCustomerAddresses(
 }
 
 export function summarizeCustomerRun(shop: string, runId: string) {
-  const statuses = getCustomerRun(shop, runId).map((row) => row.status);
+  const rows = getCustomerRun(shop, runId);
+  const statuses = rows.map((row) => row.status);
   const count = (...matches: Customer["status"][]) =>
     statuses.filter((status) => matches.includes(status)).length;
 
@@ -126,6 +129,16 @@ export function summarizeCustomerRun(shop: string, runId: string) {
     total: statuses.length,
     completed: count("completed"),
     addressFailed: count("address_failed", "address_pending"),
+    retryableAddresses: rows.some(
+      (row) =>
+        isAvailableCustomer(row) &&
+        ["address_failed", "address_pending"].includes(row.status),
+    ),
+    reconcilable: rows.some(
+      (row) =>
+        isAvailableCustomer(row) &&
+        ["creating", "addressing", "address_unknown"].includes(row.status),
+    ),
     createFailed: count("create_failed"),
     addressUnknown: count("addressing", "address_unknown"),
     createUnknown: count("creating"),
