@@ -3,7 +3,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 
 import { enqueueCustomerJob } from "../app/db/generation-jobs.server";
 import { action as generateCustomers } from "../app/routes/app.customers";
-import { action as deleteGeneratedData } from "../app/routes/app.history";
+import { action as deleteGeneratedData } from "../app/routes/app.history_.cleanup";
 import { action as generateOrders } from "../app/routes/app.orders";
 import { authenticate } from "../app/shopify.server";
 import { developmentStoreAction } from "../app/store-write-action.server";
@@ -140,7 +140,7 @@ test("preserves Shopify SDK authentication responses during the store lookup", a
 test.each([
   ["customers", generateCustomers, 400],
   ["orders", generateOrders, 400],
-  ["history", deleteGeneratedData, 501],
+  ["history/cleanup", deleteGeneratedData, 400],
 ] as const)(
   "applies the guard at the %s route action",
   async (page, action, allowedStatus) => {

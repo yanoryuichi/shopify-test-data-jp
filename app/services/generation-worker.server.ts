@@ -11,12 +11,13 @@ import {
   retryCustomerAddresses,
   summarizeCustomerRun,
 } from "./customer-generation.server";
+import { getShopsInCleanup } from "./generated-data-cleanup.server";
 import { processOrderJob } from "./order-generation.server";
 import { checkCustomerGenerationAccess } from "./shopify/customer-write.server";
 import { checkDevelopmentStore } from "./shopify/development-store.server";
 
 export async function processNextGenerationJob() {
-  const job = claimGenerationJob();
+  const job = claimGenerationJob(getShopsInCleanup());
   if (!job) return false;
 
   const { shop, runId } = job;

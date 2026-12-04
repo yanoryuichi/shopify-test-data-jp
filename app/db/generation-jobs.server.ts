@@ -1,8 +1,9 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, notInArray } from "drizzle-orm";
 
 import db from "../db.server";
 import {
   getCustomerRun,
+  isAvailableCustomer,
   reserveCustomerRun,
 } from "./generated-customers.server";
 import {
@@ -21,6 +22,14 @@ function jobKey(shop: string, runId: string) {
 
 export function getGenerationJob(shop: string, runId: string) {
   return db.select().from(jobs).where(jobKey(shop, runId)).get();
+}
+
+export function hasRunningGenerationJob(shop: string) {
+  return !!db
+    .select({ runId: jobs.runId })
+    .from(jobs)
+    .where(and(eq(jobs.shop, shop), eq(jobs.status, "running")))
+    .get();
 }
 
 export function enqueueCustomerJob(
@@ -51,8 +60,9 @@ export function enqueueCustomerJob(
           if (
             !rows.some(
               (row) =>
-                row.status === "address_failed" ||
-                row.status === "address_pending",
+                isAvailableCustomer(row) &&
+                (row.status === "address_failed" ||
+                  row.status === "address_pending"),
             )
           )
             return;
@@ -60,10 +70,12 @@ export function enqueueCustomerJob(
           break;
         case "reconcile":
           if (
-            !rows.some((row) =>
-              ["creating", "addressing", "address_unknown"].includes(
-                row.status,
-              ),
+            !rows.some(
+              (row) =>
+                isAvailableCustomer(row) &&
+                ["creating", "addressing", "address_unknown"].includes(
+                  row.status,
+                ),
             )
           )
             return;
@@ -160,13 +172,15 @@ export function recoverRunningJobs() {
     .run();
 }
 
-export function claimGenerationJob() {
+export function claimGenerationJob(excludedShops: string[] = []) {
   return db.transaction(
     (tx) => {
       const job = tx
         .select()
         .from(jobs)
-        .where(eq(jobs.status, "pending"))
+        .where(
+          and(eq(jobs.status, "pending"), notInArray(jobs.shop, excludedShops)),
+        )
         .orderBy(asc(jobs.queuedAt), asc(jobs.shop), asc(jobs.runId))
         .get();
       if (!job) return;

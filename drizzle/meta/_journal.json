@@ -36,6 +36,13 @@
       "when": 1796384612465,
       "tag": "0004_order_rejection",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796424815633,
+      "tag": "0005_generated_data_deletion",
+      "breakpoints": true
     }
   ]
 }

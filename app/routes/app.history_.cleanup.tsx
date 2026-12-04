@@ -1,0 +1,191 @@
+import {
+  Form,
+  Link,
+  data,
+  redirect,
+  useActionData,
+  useLoaderData,
+  useNavigation,
+  type LoaderFunctionArgs,
+} from "react-router";
+import * as v from "valibot";
+
+import { customerRunIdSchema } from "../customer-generation";
+import { getCleanupRows } from "../db/generated-data-cleanup.server";
+import { getGenerationJob } from "../db/generation-jobs.server";
+import {
+  cleanGeneratedData,
+  getCleanupPlan,
+} from "../services/generated-data-cleanup.server";
+import { authenticate } from "../shopify.server";
+import { developmentStoreAction } from "../store-write-action.server";
+
+export { headers } from "../app-page.server";
+export { AppPageErrorBoundary as ErrorBoundary } from "../components/app-page-error";
+
+const targetSchema = v.object({
+  runId: customerRunIdSchema,
+  kind: v.picklist(["customers", "orders"]),
+});
+const confirmationSchema = v.pipe(v.string(), v.regex(/^[0-9a-f]{64}$/));
+
+export async function loader({ request }: LoaderFunctionArgs) {
+  const { session } = await authenticate.admin(request);
+  const url = new URL(request.url);
+  const target = v.safeParse(
+    targetSchema,
+    Object.fromEntries(url.searchParams),
+  );
+  const backParams = new URLSearchParams(url.searchParams);
+  backParams.delete("kind");
+  backParams.delete("runId");
+  const headers = { "Cache-Control": "private, no-store" };
+  const back = { pathname: "/app/history", search: backParams.toString() };
+  if (!target.success)
+    return data({ back, details: null }, { status: 404, headers });
+
+  const { kind, runId } = target.output;
+  const { shop } = session;
+  const job = getGenerationJob(shop, runId);
+  if ((job && job.kind !== kind) || (!job && kind === "orders")) {
+    return data({ back, details: null }, { status: 404, headers });
+  }
+  const rows = getCleanupRows(shop, runId, kind);
+  if (!rows.length)
+    return data({ back, details: null }, { status: 404, headers });
+  const plan = getCleanupPlan(shop, runId, kind);
+  return data(
+    {
+      back,
+      details: {
+        shop,
+        kind,
+        runId,
+        rows: rows.map(({ id, position, deletionStatus }) => ({
+          id,
+          position,
+          deletionStatus,
+        })),
+        confirmation: plan?.confirmation,
+        count: plan?.rows.length ?? 0,
+      },
+    },
+    { headers },
+  );
+}
+
+export const action = developmentStoreAction(
+  async ({ request }, { admin, session }) => {
+    const form = await request.formData().catch(() => null);
+    const target = v.safeParse(targetSchema, {
+      runId: form?.get("runId"),
+      kind: form?.get("kind"),
+    });
+    const confirmation = v.safeParse(
+      confirmationSchema,
+      form?.get("confirmation"),
+    );
+    if (!target.success || !confirmation.success) {
+      return Response.json(
+        { message: "削除対象を確認できませんでした。" },
+        { status: 400 },
+      );
+    }
+    const { kind, runId } = target.output;
+    const result = await cleanGeneratedData(
+      admin,
+      session.shop,
+      runId,
+      kind,
+      confirmation.output,
+    );
+    if (result !== "recorded") {
+      const message =
+        result === "busy"
+          ? "このストアで生成または削除を処理中です。完了後に再度お試しください。"
+          : "削除対象が変わったか、確認できなくなりました。生成履歴から開き直してください。";
+      return Response.json({ message }, { status: 409 });
+    }
+    const url = new URL(request.url);
+    url.searchParams.set("runId", runId);
+    url.searchParams.set("kind", kind);
+    return redirect(url.pathname + url.search, 303);
+  },
+);
+
+const deletionMessages = {
+  absent: "Shopifyで削除済み",
+  deleted: "削除済み",
+  blocked: "削除条件を満たしていません",
+  rejected: "Shopifyが削除を拒否しました",
+  unknown: "削除可否または結果を確認できませんでした",
+};
+
+export default function Cleanup() {
+  const { back, details } = useLoaderData<typeof loader>();
+  const message = useActionData<{ message: string }>()?.message;
+  const busy = useNavigation().state !== "idle";
+  return (
+    <s-page heading="生成データの削除">
+      <s-section heading="削除対象と結果">
+        <s-stack gap="base">
+          <Link to={back}>生成履歴に戻る</Link>
+          {message && <s-banner tone="critical">{message}</s-banner>}
+          {details ? (
+            <>
+              <s-paragraph>対象ストア {details.shop}</s-paragraph>
+              <s-paragraph>
+                対象 {details.kind === "orders" ? "テスト注文" : "テスト顧客"}
+              </s-paragraph>
+              <s-unordered-list>
+                {details.rows.map(({ id, position, deletionStatus }) => (
+                  <s-list-item key={position}>
+                    {position}件目（ID {id.split("/").at(-1)}）{" "}
+                    {deletionStatus
+                      ? deletionMessages[deletionStatus]
+                      : "未処理"}
+                  </s-list-item>
+                ))}
+              </s-unordered-list>
+              {details.confirmation && (
+                <Form method="post">
+                  <input type="hidden" name="runId" value={details.runId} />
+                  <input type="hidden" name="kind" value={details.kind} />
+                  <input
+                    type="hidden"
+                    name="confirmation"
+                    value={details.confirmation}
+                  />
+                  <s-stack gap="base">
+                    <s-paragraph>
+                      対象 {details.count}
+                      件の削除を実行します。削除後は元に戻せません。
+                    </s-paragraph>
+                    {details.kind === "customers" && (
+                      <s-paragraph>
+                        関連するテスト注文は先に生成履歴から削除してください。Shopifyが削除可能と判断した顧客を削除します。
+                      </s-paragraph>
+                    )}
+                    <s-button
+                      variant="primary"
+                      tone="critical"
+                      type="submit"
+                      disabled={busy}
+                      loading={busy}
+                    >
+                      {details.count}件の削除を実行
+                    </s-button>
+                  </s-stack>
+                </Form>
+              )}
+            </>
+          ) : (
+            <s-paragraph>
+              現在のストアで対象の生成履歴を確認できませんでした。
+            </s-paragraph>
+          )}
+        </s-stack>
+      </s-section>
+    </s-page>
+  );
+}

@@ -7,6 +7,19 @@ import {
   text,
 } from "drizzle-orm/sqlite-core";
 
+const deletionFields = () => ({
+  deletionStatus: text({
+    enum: ["deleted", "absent", "blocked", "rejected", "unknown"],
+  }),
+  deletedAt: integer({ mode: "timestamp_ms" }),
+});
+
+export const unavailableDeletionStatuses = [
+  "deleted",
+  "absent",
+  "unknown",
+] as const;
+
 export const sessionTable = sqliteTable(
   "session",
   {
@@ -39,6 +52,7 @@ export const generatedCustomerTable = sqliteTable(
     position: integer().notNull(),
     createdAt: integer({ mode: "timestamp_ms" }).notNull(),
     customerId: text(),
+    ...deletionFields(),
     status: text({
       enum: [
         "pending",
@@ -96,6 +110,7 @@ export const generatedOrderTable = sqliteTable(
     runId: text().notNull(),
     position: integer().notNull(),
     orderId: text(),
+    ...deletionFields(),
     rejection: text({ mode: "json" }).$type<{
       code: string | null;
       field: string | null;

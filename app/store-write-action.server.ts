@@ -32,7 +32,3 @@ export function developmentStoreAction<Result>(
     return execute(args, context);
   };
 }
-
-export const action = developmentStoreAction(() =>
-  Response.json({ message: "この機能は準備中です。" }, { status: 501 }),
-);

@@ -1,10 +1,28 @@
-import { and, asc, desc, eq, isNotNull } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  isNotNull,
+  isNull,
+  notInArray,
+  or,
+} from "drizzle-orm";
 
 import db from "../db.server";
-import { generatedCustomerTable as customers } from "./schema";
+import {
+  generatedCustomerTable as customers,
+  unavailableDeletionStatuses,
+} from "./schema";
 
 type Customer = typeof customers.$inferSelect;
 type Status = Customer["status"];
+
+export function isAvailableCustomer(row: Customer) {
+  return !unavailableDeletionStatuses.some(
+    (status) => status === row.deletionStatus,
+  );
+}
 
 export function getGeneratedCustomerIds(shop: string) {
   return db
@@ -15,6 +33,10 @@ export function getGeneratedCustomerIds(shop: string) {
         eq(customers.shop, shop),
         eq(customers.status, "completed"),
         isNotNull(customers.customerId),
+        or(
+          isNull(customers.deletionStatus),
+          notInArray(customers.deletionStatus, [...unavailableDeletionStatuses]),
+        ),
       ),
     )
     .orderBy(

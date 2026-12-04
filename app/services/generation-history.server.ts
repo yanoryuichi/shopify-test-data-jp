@@ -1,6 +1,7 @@
 import { and, eq, notExists, sql } from "drizzle-orm";
 
 import db from "../db.server";
+import { getCleanupRows, isRemoved } from "../db/generated-data-cleanup.server";
 import {
   generatedCustomerTable as customers,
   generationJobTable as jobs,
@@ -60,7 +61,19 @@ export function getGenerationHistory(shop: string) {
           b.at.getTime() - a.at.getTime() || b.runId.localeCompare(a.runId),
       )
       .map(({ runId, at, kind, status, error }) => {
-        const base = { runId, at: at.toISOString(), error };
+        const cleanup = getCleanupRows(shop, runId, kind);
+        const removed = cleanup.filter((row) =>
+          isRemoved(row.deletionStatus),
+        ).length;
+        const unresolved = cleanup.filter(
+          (row) => row.deletionStatus && !isRemoved(row.deletionStatus),
+        ).length;
+        const base = {
+          runId,
+          at: at.toISOString(),
+          error,
+          cleanup: { total: cleanup.length, removed, unresolved },
+        };
         if (kind === "orders") {
           const { total, completed, failed, unknown, pending } =
             summarizeOrderRun(shop, runId);
