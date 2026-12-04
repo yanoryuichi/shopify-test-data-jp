@@ -1,0 +1,158 @@
+import { setTimeout } from "node:timers/promises";
+import type { AdminApiContext } from "@shopify/shopify-app-react-router/server";
+import * as v from "valibot";
+
+import { getGeneratedCustomerIds } from "../db/generated-customers.server";
+import {
+  getLastOrderAttempt,
+  getOrderRun,
+  transitionOrder,
+} from "../db/generated-orders.server";
+import {
+  finishGenerationJob,
+  type GenerationJob,
+} from "../db/generation-jobs.server";
+import {
+  createTestOrder,
+  findAvailableGeneratedCustomer,
+  findTestOrder,
+  getOrderGenerationVariant,
+  getOrderRejection,
+} from "./shopify/order-write.server";
+
+const orderAttemptIntervalMs = 15_000;
+const rejectionMessageSchema = v.object({ message: v.string() });
+const recentOrderErrors = new Map<string, Map<number, string[]>>();
+
+export function getRecentOrderErrors(shop: string, runId: string) {
+  return Object.fromEntries(recentOrderErrors.get(`${shop}:${runId}`) ?? []);
+}
+
+function rememberOrderErrors(
+  job: GenerationJob,
+  position: number,
+  errors: unknown[],
+) {
+  const messages = errors
+    .slice(0, 3)
+    .flatMap((error) => {
+      const parsed = v.safeParse(rejectionMessageSchema, error);
+      return parsed.success ? [parsed.output.message.trim().slice(0, 500)] : [];
+    })
+    .filter(Boolean);
+  if (!messages.length) return;
+
+  // Keep Shopify's message available to the authenticated store without persisting it.
+  const key = `${job.shop}:${job.runId}`;
+  const runErrors = recentOrderErrors.get(key) ?? new Map<number, string[]>();
+  if (!recentOrderErrors.has(key)) {
+    recentOrderErrors.set(key, runErrors);
+    globalThis
+      .setTimeout(() => recentOrderErrors.delete(key), 10 * 60_000)
+      .unref();
+  }
+  runErrors.set(position, messages);
+}
+
+function orderTag(row: ReturnType<typeof getOrderRun>[number]) {
+  return `tdjp-${row.runId.replaceAll("-", "")}-${row.position}`;
+}
+
+async function reconcileOrderRun(admin: AdminApiContext, job: GenerationJob) {
+  for (const row of getOrderRun(job.shop, job.runId)) {
+    if (row.status !== "creating") continue;
+    const id = await findTestOrder(admin, [
+      orderTag(row),
+      `testdata-jp-order-${row.runId}-${row.position}`,
+    ]);
+    if (id) transitionOrder(row, "completed", id);
+  }
+}
+
+export function summarizeOrderRun(shop: string, runId: string) {
+  const rows = getOrderRun(shop, runId);
+  const count = (status: (typeof rows)[number]["status"]) =>
+    rows.filter((row) => row.status === status).length;
+  return {
+    runId,
+    total: rows.length,
+    completed: count("completed"),
+    failed: count("create_failed"),
+    rejections: rows.flatMap(({ position, rejection }) =>
+      rejection ? [{ position, ...rejection }] : [],
+    ),
+    unknown: count("creating"),
+    pending: count("pending"),
+  };
+}
+
+function finishOrderJob(
+  job: GenerationJob,
+  error: GenerationJob["error"] = null,
+) {
+  const { completed, total } = summarizeOrderRun(job.shop, job.runId);
+  const status =
+    completed === total ? "completed" : completed ? "partial_failed" : "failed";
+  finishGenerationJob(job, status, error);
+}
+
+export async function processOrderJob(
+  admin: AdminApiContext,
+  job: GenerationJob,
+) {
+  try {
+    await reconcileOrderRun(admin, job);
+    const pending = getOrderRun(job.shop, job.runId).filter(
+      (row) => row.status === "pending",
+    );
+    if (job.mode === "reconcile" || !pending.length) return finishOrderJob(job);
+
+    const variantId = await getOrderGenerationVariant(admin);
+    if (!variantId) return finishOrderJob(job, "missing_variant");
+
+    const ids = getGeneratedCustomerIds(job.shop);
+    const customerId = await findAvailableGeneratedCustomer(admin, ids);
+    if (!customerId) return finishOrderJob(job, "missing_customer");
+
+    for (const row of pending) {
+      const lastAttempt = getLastOrderAttempt(job.shop);
+      const wait = lastAttempt
+        ? lastAttempt.getTime() + orderAttemptIntervalMs - Date.now()
+        : 0;
+      if (wait > 0) await setTimeout(wait);
+
+      const claimed = transitionOrder(row, "creating");
+      if (!claimed) continue;
+      const result = await createTestOrder(
+        admin,
+        customerId,
+        variantId,
+        orderTag(row),
+      );
+      switch (result.status) {
+        case "created":
+          transitionOrder(claimed, "completed", result.id);
+          break;
+        case "rejected":
+          transitionOrder(
+            claimed,
+            "create_failed",
+            null,
+            getOrderRejection(result.errors),
+          );
+          rememberOrderErrors(job, row.position, result.errors);
+          break;
+        case "throttled":
+          transitionOrder(claimed, "pending");
+          return finishOrderJob(job, "throttled");
+      }
+    }
+
+    await reconcileOrderRun(admin, job);
+    finishOrderJob(job);
+  } catch (error) {
+    const access =
+      error instanceof Response && [401, 403].includes(error.status);
+    finishOrderJob(job, access ? "order_access" : "processing");
+  }
+}

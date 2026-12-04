@@ -139,7 +139,7 @@ test("preserves Shopify SDK authentication responses during the store lookup", a
 
 test.each([
   ["customers", generateCustomers, 400],
-  ["orders", generateOrders, 501],
+  ["orders", generateOrders, 400],
   ["history", deleteGeneratedData, 501],
 ] as const)(
   "applies the guard at the %s route action",

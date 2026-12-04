@@ -1,0 +1,328 @@
+import { randomUUID } from "node:crypto";
+import { setTimeout } from "node:timers/promises";
+import type { AdminApiContext } from "@shopify/shopify-app-react-router/server";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import {
+  createStaticHandler,
+  createStaticRouter,
+  StaticRouterProvider,
+  type ActionFunctionArgs,
+  type LoaderFunctionArgs,
+} from "react-router";
+import { afterAll, expect, test, vi } from "vitest";
+
+import {
+  reserveCustomerRun,
+  transitionCustomer,
+} from "../app/db/generated-customers.server";
+import {
+  getOrderRun,
+  transitionOrder,
+} from "../app/db/generated-orders.server";
+import {
+  claimGenerationJob,
+  enqueueOrderJob,
+  getGenerationJob,
+  recoverRunningJobs,
+} from "../app/db/generation-jobs.server";
+import Orders, { action, loader } from "../app/routes/app.orders";
+import { processNextGenerationJob } from "../app/services/generation-worker.server";
+import { authenticate, unauthenticated } from "../app/shopify.server";
+
+const sqlite = vi.hoisted(() => ({ close: () => {} }));
+vi.mock("../app/shopify.server", () => ({
+  authenticate: { admin: vi.fn() },
+  unauthenticated: { admin: vi.fn() },
+}));
+vi.mock("../app/db.server", async () => {
+  const { default: SQLite } = await import("better-sqlite3");
+  const { drizzle } = await import("drizzle-orm/better-sqlite3");
+  const { migrate } = await import("drizzle-orm/better-sqlite3/migrator");
+  const connection = new SQLite(":memory:");
+  const db = drizzle(connection);
+  migrate(db, { migrationsFolder: "drizzle" });
+  sqlite.close = () => connection.close();
+  return { default: db };
+});
+vi.mock("node:timers/promises", async (original) => ({
+  ...(await original<typeof import("node:timers/promises")>()),
+  setTimeout: vi.fn(async (ms: number) => vi.setSystemTime(Date.now() + ms)),
+}));
+afterAll(() => sqlite.close());
+
+const customerId = "gid://shopify/Customer/1";
+const variantId = "gid://shopify/ProductVariant/1";
+const orderId = "gid://shopify/Order/1";
+const response = (data: object) => Response.json({ data });
+const devStore = () =>
+  response({ shop: { plan: { partnerDevelopment: true } } });
+const input = (variant: string | null = variantId) =>
+  response({
+    currentAppInstallation: {
+      accessScopes: [{ handle: "write_orders" }, { handle: "read_products" }],
+    },
+    productVariants: { nodes: variant ? [{ id: variant }] : [] },
+    orders: { pageInfo: { hasNextPage: false } },
+  });
+const availableCustomer = () => response({ nodes: [{ id: customerId }] });
+const created = () =>
+  response({ orderCreate: { order: { id: orderId }, userErrors: [] } });
+const search = (nodes: object[] = []) =>
+  response({ orders: { nodes, pageInfo: { hasNextPage: false } } });
+
+function setup(name: string) {
+  const shop = `${name}.myshopify.com`;
+  const graphql = vi.fn<AdminApiContext["graphql"]>();
+  const admin = { graphql } as AdminApiContext;
+  const context = { admin, session: { shop, isOnline: false } };
+  return {
+    shop,
+    graphql,
+    queue(count = 1) {
+      const runId = randomUUID();
+      enqueueOrderJob(shop, runId, { mode: "generate", count });
+      return runId;
+    },
+    seedCustomer() {
+      const [customer] = reserveCustomerRun(shop, randomUUID(), 1);
+      transitionCustomer(customer, "completed", customerId);
+    },
+    async runWorker() {
+      vi.mocked(unauthenticated.admin).mockResolvedValueOnce(
+        context as Awaited<ReturnType<typeof unauthenticated.admin>>,
+      );
+      expect(await processNextGenerationJob()).toBe(true);
+    },
+    authenticate() {
+      vi.mocked(authenticate.admin).mockResolvedValueOnce(
+        context as Awaited<ReturnType<typeof authenticate.admin>>,
+      );
+    },
+  };
+}
+
+test("validates counts and scopes submissions and results to the authenticated shop", async () => {
+  const store = setup("orders-route");
+  const runId = randomUUID();
+  const url = new URL(
+    `https://test.example/app/orders?shop=other.myshopify.com&runId=${runId}`,
+  );
+  const submit = (count: string) => {
+    store.authenticate();
+    store.graphql.mockResolvedValueOnce(devStore());
+    const request = new Request(url, {
+      method: "POST",
+      body: new URLSearchParams({ intent: "generate", count, runId }),
+    });
+    return action({ request, url } as ActionFunctionArgs);
+  };
+  expect((await submit("6")).status).toBe(400);
+  expect(getOrderRun(store.shop, runId)).toEqual([]);
+  expect((await submit("1")).status).toBe(303);
+  expect((await submit("5")).status).toBe(303);
+  expect(getOrderRun(store.shop, runId)).toHaveLength(1);
+
+  store.seedCustomer();
+  store.graphql
+    .mockResolvedValueOnce(devStore())
+    .mockResolvedValueOnce(input())
+    .mockResolvedValueOnce(availableCustomer())
+    .mockResolvedValueOnce(created());
+  await store.runWorker();
+  expect(getOrderRun(store.shop, runId)[0].orderId).toBe(orderId);
+  expect(store.graphql).toHaveBeenLastCalledWith(
+    expect.stringContaining("GenerateTestOrder"),
+    {
+      tries: 1,
+      signal: expect.any(AbortSignal),
+      variables: {
+        order: {
+          customer: { toAssociate: { id: customerId } },
+          lineItems: [{ variantId, quantity: 1 }],
+          tags: ["testdata-jp", `tdjp-${runId.replaceAll("-", "")}-1`],
+          test: true,
+          financialStatus: "PENDING",
+        },
+        options: {
+          inventoryBehaviour: "BYPASS",
+          sendReceipt: false,
+          sendFulfillmentReceipt: false,
+        },
+      },
+    },
+  );
+  setup("other").authenticate();
+  const args = { request: new Request(url) } as LoaderFunctionArgs;
+  expect((await loader(args)).data.result).toBeNull();
+  store.authenticate();
+  expect((await loader(args)).data.result?.completed).toBe(1);
+
+  const handler = createStaticHandler([
+    { path: "/app/orders", Component: Orders, loader },
+  ]);
+  async function renderOrders(search: string) {
+    store.authenticate();
+    const context = await handler.query(
+      new Request(`https://test.example/app/orders${search}`),
+    );
+    if (context instanceof Response)
+      throw new Error("Expected the orders route to render");
+    return renderToStaticMarkup(
+      createElement(StaticRouterProvider, {
+        router: createStaticRouter(handler.dataRoutes, context),
+        context,
+        hydrate: false,
+      }),
+    );
+  }
+  const resultMarkup = await renderOrders(`?host=shopify-test&runId=${runId}`);
+  expect(resultMarkup).toContain("作成済み");
+  expect(resultMarkup).not.toContain("内容を確認");
+  expect(resultMarkup).toMatch(
+    /href="\/app\/orders\?host=shopify-test"[^>]*>別の注文を作成/,
+  );
+  const formMarkup = await renderOrders("?host=shopify-test");
+  expect(formMarkup).toMatch(/<s-button [^>]*type="button"[^>]*>内容を確認/);
+  expect(formMarkup).not.toContain("実行結果");
+});
+
+test.each([
+  { variant: null, error: "missing_variant" },
+  { variant: variantId, error: "missing_customer" },
+])(
+  "stops before writing when prerequisites are missing ($error)",
+  async ({ variant, error }) => {
+    const store = setup(error.replace("_", "-"));
+    const runId = store.queue();
+    store.graphql
+      .mockResolvedValueOnce(devStore())
+      .mockResolvedValueOnce(input(variant));
+    await store.runWorker();
+    expect(getGenerationJob(store.shop, runId)).toMatchObject({
+      status: "failed",
+      error,
+    });
+    expect(store.graphql).toHaveBeenCalledTimes(2);
+    expect(getOrderRun(store.shop, runId)[0].status).toBe("pending");
+  },
+);
+
+test("preserves created order IDs on partial failure and spaces attempts across jobs", async () => {
+  vi.setSystemTime(new Date("2026-12-04T00:00:00Z"));
+  vi.mocked(setTimeout).mockClear();
+  try {
+    const store = setup("partial-orders");
+    const runId = store.queue(2);
+    store.seedCustomer();
+    store.graphql
+      .mockResolvedValueOnce(devStore())
+      .mockResolvedValueOnce(input())
+      .mockResolvedValueOnce(availableCustomer())
+      .mockResolvedValueOnce(created())
+      .mockResolvedValueOnce(
+        response({
+          orderCreate: {
+            order: null,
+            userErrors: [
+              {
+                code: "INVALID",
+                field: ["lineItems", "0", "variantId"],
+                message: "Raw Shopify error associated with a customer",
+              },
+            ],
+          },
+        }),
+      );
+    await store.runWorker();
+    expect(getGenerationJob(store.shop, runId)?.status).toBe("partial_failed");
+    expect(getOrderRun(store.shop, runId)).toMatchObject([
+      { status: "completed", orderId },
+      {
+        status: "create_failed",
+        orderId: null,
+        rejection: { code: "INVALID", field: "lineItems.0.variantId" },
+      },
+    ]);
+    const orderTags = store.graphql.mock.calls
+      .filter(([operation]) => String(operation).includes("GenerateTestOrder"))
+      .map(([, options]) => options?.variables?.order.tags[1]);
+    expect(orderTags).toEqual([
+      `tdjp-${runId.replaceAll("-", "")}-1`,
+      `tdjp-${runId.replaceAll("-", "")}-2`,
+    ]);
+    expect(orderTags.every((tag) => tag.length <= 55)).toBe(true);
+    const args = {
+      request: new Request(`https://test.example/app/orders?runId=${runId}`),
+    } as LoaderFunctionArgs;
+    store.authenticate();
+    const display = await loader(args);
+    expect(new Headers(display.init?.headers).get("Cache-Control")).toBe(
+      "private, no-store",
+    );
+    expect(display.data.recentErrors).toEqual({
+      2: ["Raw Shopify error associated with a customer"],
+    });
+    setup("another-order-store").authenticate();
+    expect((await loader(args)).data.recentErrors).toEqual({});
+
+    store.queue();
+    store.graphql
+      .mockResolvedValueOnce(devStore())
+      .mockResolvedValueOnce(input())
+      .mockResolvedValueOnce(availableCustomer())
+      .mockResolvedValueOnce(
+        response({
+          orderCreate: {
+            order: { id: "gid://shopify/Order/2" },
+            userErrors: [],
+          },
+        }),
+      );
+    await store.runWorker();
+    expect(vi.mocked(setTimeout).mock.calls).toEqual([[15_000], [15_000]]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test.each(["current", "previous"])(
+  "reconciles one exact test order with the %s tag format",
+  async (format) => {
+    const store = setup(`recover-orders-${format}`);
+    const runId = store.queue();
+    expect(claimGenerationJob()?.runId).toBe(runId);
+    transitionOrder(getOrderRun(store.shop, runId)[0], "creating");
+    recoverRunningJobs();
+    const currentTag = `tdjp-${runId.replaceAll("-", "")}-1`;
+    const previousTag = `testdata-jp-order-${runId}-1`;
+    const tags = [
+      "testdata-jp",
+      format === "current" ? currentTag : previousTag,
+    ];
+    store.graphql
+      .mockResolvedValueOnce(devStore())
+      .mockResolvedValueOnce(search([{ test: false, tags, id: orderId }]));
+    await store.runWorker();
+    expect(getOrderRun(store.shop, runId)[0].status).toBe("creating");
+    expect(store.graphql).toHaveBeenLastCalledWith(
+      expect.stringContaining("ReconcileTestOrder"),
+      expect.objectContaining({
+        variables: { query: `tag:"${currentTag}" OR tag:"${previousTag}"` },
+      }),
+    );
+
+    enqueueOrderJob(store.shop, runId, { mode: "reconcile" });
+    store.graphql
+      .mockResolvedValueOnce(devStore())
+      .mockResolvedValueOnce(search([{ test: true, tags, id: orderId }]));
+    await store.runWorker();
+    expect(getGenerationJob(store.shop, runId)?.status).toBe("completed");
+    expect(getOrderRun(store.shop, runId)[0].orderId).toBe(orderId);
+    expect(
+      store.graphql.mock.calls.map(([query]) => String(query)),
+    ).not.toEqual(
+      expect.arrayContaining([expect.stringContaining("GenerateTestOrder")]),
+    );
+  },
+);

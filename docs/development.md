@@ -46,6 +46,8 @@ npm run dev:wsl
 
 `npm run dev:wsl` は `TUNNEL_TRANSPORT_PROTOCOL=http2 shopify app dev` を実行する。通常の起動には `npm run dev` を使う。
 
+開発サーバー再起動後、開いていたアプリ画面からの遷移で `trycloudflare.com` の HTTP 530 が出た場合は、CLIの `Ready, watching for changes in your app` を確認し、Shopify管理画面のアプリ一覧から開き直す。530が続く場合は、レスポンスに含まれるCloudflareの1XXXエラーコードを確認する。[CloudflareのHTTP 530の説明](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-530/)
+
 ### MVPの開発環境とDocker
 
 Shopifyアプリの開発とCodexの実行は、引き続きWSL1のDebianで行う。MVPの実装中は起動・認証・Webhookなどの基本動作を確認する。複数プロセスからのSQLiteへの書き込みなど、並行動作の検証はMVP終盤に、その構成が必要になった時点で行う。

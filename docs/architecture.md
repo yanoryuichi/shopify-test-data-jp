@@ -116,6 +116,14 @@ Admin GraphQLと型生成は `2026-07`、Webhookは `2027-01`、SDKの配布設�
 
 ### テスト注文の調査結果
 
+#16のMVPでは、商品バリエーションをID順で先頭の1種類に固定し、数量1で作成する。DBに生成完了の記録があり、Shopifyに存在する同じストアの顧客から、新しい生成実行を優先して1件選ぶ。候補が不足した場合は生成画面に案内を表示する。注文処理日時 `processedAt` は省略する。Shopify上の作成日時 `createdAt` は `orderCreate` の入力に含まれない。
+
+Shopifyが注文作成を拒否した場合は、取得できたエラーコードと既知の入力項目名を実行結果に表示する。MVPでは実行直後にShopifyの理由も対象ストアの認証済み画面に表示する。理由の本文はプロセスのメモリに最大10分保持し、DBやログには残さない。
+
+注文生成では、実行ID付きのURLで進捗と結果を表示する。結果画面の「別の注文を作成」から、実行IDを外した入力画面に進む。
+
+注文ジョブは既存の永続キューと単一ワーカーを使う。注文ごとに `generated_order` へストア・実行ID・連番・状態を保存する。最後の作成試行時刻を同じストア内の別ジョブや再起動後も参照し、15秒以上空けて送信する。注文には共通タグ `testdata-jp` と、ハイフンを除いた実行UUIDと連番を含む39文字の識別タグを付ける。Shopifyの注文タグ上限は55文字。結果が不明な書き込みはテスト注文フラグと完全一致する識別タグを確認し、一意に照合できた場合にだけ注文IDを保存する。[Shopifyの注文タグ仕様](https://help.shopify.com/en/manual/shopify-admin/productivity-tools/using-tags)
+
 開発ストア向けMVPでは、注文作成に `orderCreate`、注文削除に `orderDelete` を採用する。注文生成は #16、アプリが生成したデータの削除は #18 で実装する。
 
 - 作成には `orderCreate` を使用する。認証済みストアのオフライントークンと `write_orders` が必要。既存バリエーションは `productVariants` と `read_products` で照会する。顧客は同じストアでアプリが生成したとDBに記録されているIDを `customer.toAssociate.id` に渡す。明細には `variantId` と数量を指定する。既存の `write_customers` は顧客の読み取りも含む。注文と顧客を扱うため、スコープの取得に加えて、Dev Dashboardの保護対象顧客データの設定と実際のアクセスを確認する。初回検証では氏名・住所・メール・電話番号を注文入力や照会項目から省いた。[注文作成](https://shopify.dev/docs/api/admin-graphql/2026-07/mutations/orderCreate)・[顧客の関連付け](https://shopify.dev/docs/api/admin-graphql/2026-07/input-objects/OrderCreateCustomerInput)・[バリエーション照会](https://shopify.dev/docs/api/admin-graphql/2026-07/queries/productVariants)・[アクセススコープ](https://shopify.dev/docs/api/usage/access-scopes)・[保護対象顧客データ](https://shopify.dev/docs/apps/launch/protected-customer-data)

@@ -62,7 +62,7 @@ export const generationJobTable = sqliteTable(
   {
     shop: text().notNull(),
     runId: text().notNull(),
-    kind: text({ enum: ["customers"] }).notNull(),
+    kind: text({ enum: ["customers", "orders"] }).notNull(),
     status: text({
       enum: ["pending", "running", "completed", "partial_failed", "failed"],
     }).notNull(),
@@ -76,6 +76,9 @@ export const generationJobTable = sqliteTable(
         "session",
         "processing",
         "throttled",
+        "order_access",
+        "missing_customer",
+        "missing_variant",
       ],
     }),
     queuedAt: integer({ mode: "timestamp_ms" }).notNull(),
@@ -83,5 +86,27 @@ export const generationJobTable = sqliteTable(
   (table) => [
     primaryKey({ columns: [table.shop, table.runId] }),
     index("generation_job_queue_idx").on(table.status, table.queuedAt),
+  ],
+);
+
+export const generatedOrderTable = sqliteTable(
+  "generated_order",
+  {
+    shop: text().notNull(),
+    runId: text().notNull(),
+    position: integer().notNull(),
+    orderId: text(),
+    rejection: text({ mode: "json" }).$type<{
+      code: string | null;
+      field: string | null;
+    }>(),
+    attemptedAt: integer({ mode: "timestamp_ms" }),
+    status: text({
+      enum: ["pending", "creating", "create_failed", "completed"],
+    }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.shop, table.runId, table.position] }),
+    index("generated_order_shop_attempt_idx").on(table.shop, table.attemptedAt),
   ],
 );

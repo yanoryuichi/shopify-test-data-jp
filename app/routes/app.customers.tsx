@@ -19,6 +19,7 @@ import {
 import {
   enqueueCustomerJob,
   getGenerationJob,
+  type GenerationJob,
 } from "../db/generation-jobs.server";
 import { summarizeCustomerRun } from "../services/customer-generation.server";
 import { checkCustomerGenerationAccess } from "../services/shopify/customer-write.server";
@@ -115,7 +116,9 @@ export const action = developmentStoreAction(
   },
 );
 
-const jobMessages = {
+const jobMessages: Partial<
+  Record<NonNullable<GenerationJob["error"]>, string>
+> = {
   session:
     "Shopifyの認証を確認できませんでした。アプリを開き直してから再開してください。",
   store_access: "開発ストアであることを確認できず、処理を停止しました。",
@@ -193,7 +196,9 @@ export default function Customers() {
         {job?.status === "running" && <s-paragraph>処理中です。</s-paragraph>}
         {message && <s-banner tone="critical">{message}</s-banner>}
         {job?.error && (
-          <s-banner tone="critical">{jobMessages[job.error]}</s-banner>
+          <s-banner tone="critical">
+            {jobMessages[job.error] ?? jobMessages.processing}
+          </s-banner>
         )}
         {result && (
           <s-section

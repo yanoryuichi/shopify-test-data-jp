@@ -6,7 +6,9 @@ declare global {
   var sqliteConnection: ReturnType<typeof openSqliteDatabase> | undefined;
 }
 
-const sqlite = globalThis.sqliteConnection ?? openSqliteDatabase();
+const sqlite =
+  globalThis.sqliteConnection ??
+  openSqliteDatabase({ create: process.env.NODE_ENV !== "production" });
 
 if (process.env.NODE_ENV !== "production") {
   globalThis.sqliteConnection = sqlite;
