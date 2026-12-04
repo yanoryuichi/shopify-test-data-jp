@@ -1,10 +1,30 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull } from "drizzle-orm";
 
 import db from "../db.server";
 import { generatedCustomerTable as customers } from "./schema";
 
 type Customer = typeof customers.$inferSelect;
 type Status = Customer["status"];
+
+export function getGeneratedCustomerIds(shop: string) {
+  return db
+    .selectDistinct({ id: customers.customerId })
+    .from(customers)
+    .where(
+      and(
+        eq(customers.shop, shop),
+        eq(customers.status, "completed"),
+        isNotNull(customers.customerId),
+      ),
+    )
+    .orderBy(
+      desc(customers.createdAt),
+      desc(customers.runId),
+      asc(customers.position),
+    )
+    .all()
+    .flatMap(({ id }) => (id ? [id] : []));
+}
 
 function runCondition(shop: string, runId: string) {
   return and(eq(customers.shop, shop), eq(customers.runId, runId));

@@ -1,0 +1,1 @@
+ALTER TABLE `generated_order` ADD `rejection` text;

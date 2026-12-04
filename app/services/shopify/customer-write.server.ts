@@ -5,6 +5,12 @@ import {
   makeTestCustomer,
   testCustomerAddress,
 } from "../customer-test-data.server";
+import {
+  isAccessDenied,
+  requestTimeoutMs,
+  sdkQueryError,
+  writeShopifyResource,
+} from "./resource-write.server";
 
 // Check access without fetching customer records or their contact details.
 const customerAccessQuery = `#graphql
@@ -46,8 +52,6 @@ const customerReconciliationQuery = `#graphql
     }
   }
 `;
-
-const requestTimeoutMs = 15_000;
 
 const reconciliationResponse = v.object({
   data: v.object({
@@ -114,66 +118,12 @@ export async function findTestCustomer(
   }
 }
 
-const resource = v.nullable(v.object({ id: v.pipe(v.string(), v.nonEmpty()) }));
-const mutationResponse = v.object({
-  data: v.optional(v.record(v.string(), v.unknown())),
-  errors: v.optional(v.array(v.unknown())),
-});
-const payloadSchema = v.object({
-  customer: v.optional(resource),
-  address: v.optional(resource),
-  userErrors: v.array(v.unknown()),
-});
-
-const deniedErrors = v.object({
-  errors: v.array(
-    v.object({
-      extensions: v.optional(v.object({ code: v.optional(v.string()) })),
-    }),
-  ),
-});
-const sdkQueryError = v.object({
-  body: v.object({
-    data: v.optional(v.unknown()),
-    errors: v.object({ graphQLErrors: v.array(v.unknown()) }),
-  }),
-});
-const sdkHttpError = v.object({ response: v.object({ code: v.number() }) });
-
-function preserveAuthorizationFailure(error: unknown) {
-  if (error instanceof Response) throw error;
-  const http = v.safeParse(sdkHttpError, error);
-  if (http.success && [401, 403].includes(http.output.response.code)) {
-    throw new Response(null, { status: http.output.response.code });
-  }
-}
 const customerAccessResponse = v.object({
   data: v.object({
     customers: v.object({ pageInfo: v.object({ hasNextPage: v.boolean() }) }),
   }),
   errors: v.optional(v.pipe(v.array(v.unknown()), v.empty())),
 });
-
-function isAccessDenied(body: unknown) {
-  const parsed = v.safeParse(deniedErrors, body);
-  return (
-    parsed.success &&
-    parsed.output.errors.some(
-      (error) => error.extensions?.code === "ACCESS_DENIED",
-    )
-  );
-}
-
-function wasThrottledBeforeExecution(errors: unknown) {
-  const parsed = v.safeParse(deniedErrors, { errors });
-  return (
-    parsed.success &&
-    parsed.output.errors.length > 0 &&
-    parsed.output.errors.every(
-      (error) => error.extensions?.code === "THROTTLED",
-    )
-  );
-}
 
 export async function checkCustomerGenerationAccess(admin: AdminApiContext) {
   try {
@@ -201,63 +151,11 @@ export async function checkCustomerGenerationAccess(admin: AdminApiContext) {
   return "unknown";
 }
 
-async function writeCustomerResource(
-  admin: AdminApiContext,
-  operation: string,
-  variables: Record<string, unknown>,
-  mutation: string,
-  resultKey: "customer" | "address",
-) {
-  try {
-    const response = await admin.graphql(operation, {
-      variables,
-      tries: 1,
-      signal: AbortSignal.timeout(requestTimeoutMs),
-    });
-    if (response.status === 401 || response.status === 403) throw response;
-    if (response.status === 429) return { status: "throttled" } as const;
-    if (!response.ok) return { status: "unknown" } as const;
-
-    const result = v.safeParse(mutationResponse, await response.json());
-    if (
-      result.success &&
-      !result.output.data &&
-      wasThrottledBeforeExecution(result.output.errors)
-    ) {
-      return { status: "throttled" } as const;
-    }
-    if (!result.success || result.output.errors?.length) {
-      return { status: "unknown" } as const;
-    }
-
-    const payload = v.safeParse(payloadSchema, result.output.data?.[mutation]);
-    if (!payload.success) return { status: "unknown" } as const;
-
-    const created = payload.output[resultKey];
-    if (created) {
-      return { status: "created", id: created.id } as const;
-    }
-    if (payload.output.userErrors.length)
-      return { status: "rejected" } as const;
-  } catch (error) {
-    preserveAuthorizationFailure(error);
-    const sdk = v.safeParse(sdkQueryError, error);
-    if (
-      sdk.success &&
-      !sdk.output.body.data &&
-      wasThrottledBeforeExecution(sdk.output.body.errors.graphQLErrors)
-    ) {
-      return { status: "throttled" } as const;
-    }
-  }
-  return { status: "unknown" } as const;
-}
-
 export function createTestCustomer(
   admin: AdminApiContext,
   input: ReturnType<typeof makeTestCustomer>,
 ) {
-  return writeCustomerResource(
+  return writeShopifyResource(
     admin,
     createCustomerMutation,
     { input },
@@ -270,7 +168,7 @@ export function registerTestCustomerAddress(
   admin: AdminApiContext,
   customerId: string,
 ) {
-  return writeCustomerResource(
+  return writeShopifyResource(
     admin,
     createAddressMutation,
     { customerId, address: testCustomerAddress },

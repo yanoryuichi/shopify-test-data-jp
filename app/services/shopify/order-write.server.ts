@@ -1,0 +1,236 @@
+import type { AdminApiContext } from "@shopify/shopify-app-react-router/server";
+import * as v from "valibot";
+
+import {
+  isAccessDenied,
+  preserveAuthorizationFailure,
+  requestTimeoutMs,
+  sdkQueryError,
+  writeShopifyResource,
+} from "./resource-write.server";
+
+const orderInputQuery = `#graphql
+  query OrderGenerationInputs {
+    currentAppInstallation { accessScopes { handle } }
+    productVariants(first: 1, sortKey: ID) { nodes { id } }
+    orders(first: 1) { pageInfo { hasNextPage } }
+  }
+`;
+
+const generatedCustomerQuery = `#graphql
+  query OrderGenerationCustomers($ids: [ID!]!) {
+    nodes(ids: $ids) {
+      ... on Customer { id }
+    }
+  }
+`;
+
+const createOrderMutation = `#graphql
+  mutation GenerateTestOrder($order: OrderCreateOrderInput!, $options: OrderCreateOptionsInput!) {
+    orderCreate(order: $order, options: $options) {
+      order { id }
+      userErrors { code field message }
+    }
+  }
+`;
+
+const orderReconciliationQuery = `#graphql
+  query ReconcileTestOrder($query: String!) {
+    orders(first: 2, query: $query) {
+      nodes { id tags test }
+      pageInfo { hasNextPage }
+    }
+  }
+`;
+
+const id = v.pipe(v.string(), v.nonEmpty());
+const errors = v.optional(v.pipe(v.array(v.unknown()), v.empty()));
+const inputResponse = v.object({
+  errors,
+  data: v.object({
+    currentAppInstallation: v.object({
+      accessScopes: v.array(v.object({ handle: v.string() })),
+    }),
+    productVariants: v.object({ nodes: v.array(v.object({ id })) }),
+    orders: v.object({ pageInfo: v.object({ hasNextPage: v.boolean() }) }),
+  }),
+});
+const customerResponse = v.object({
+  errors,
+  data: v.object({ nodes: v.array(v.nullable(v.object({ id }))) }),
+});
+const reconciliationResponse = v.object({
+  errors,
+  data: v.object({
+    orders: v.object({
+      nodes: v.array(
+        v.object({ id, tags: v.array(v.string()), test: v.boolean() }),
+      ),
+      pageInfo: v.object({ hasNextPage: v.boolean() }),
+    }),
+  }),
+});
+const rejectionSchema = v.object({
+  code: v.nullish(
+    v.picklist([
+      "FULFILLMENT_SERVICE_INVALID",
+      "INVALID",
+      "INVENTORY_CLAIM_FAILED",
+      "PROCESSED_AT_INVALID",
+      "REDUNDANT_CUSTOMER_FIELDS",
+      "SHOP_DORMANT",
+      "TAX_LINE_RATE_MISSING",
+    ]),
+  ),
+  field: v.nullish(v.array(v.string())),
+});
+const orderFieldNames = new Set([
+  "order",
+  "customer",
+  "customerId",
+  "customer_id",
+  "toAssociate",
+  "to_associate",
+  "id",
+  "lineItems",
+  "line_items",
+  "variantId",
+  "variant_id",
+  "quantity",
+  "financialStatus",
+  "financial_status",
+  "inventoryBehaviour",
+  "inventory_behaviour",
+  "shippingAddress",
+  "shipping_address",
+  "billingAddress",
+  "billing_address",
+  "currency",
+  "test",
+  "tags",
+  "transactions",
+]);
+
+export function getOrderRejection(errors: unknown[]) {
+  for (const error of errors) {
+    const parsed = v.safeParse(rejectionSchema, error);
+    if (!parsed.success) continue;
+    const { code, field } = parsed.output;
+    const safeField = field
+      ?.filter((part) => orderFieldNames.has(part) || /^\d{1,2}$/.test(part))
+      .join(".");
+    if (code || safeField)
+      return { code: code ?? null, field: safeField || null };
+  }
+  return null;
+}
+
+async function read<TSchema extends v.GenericSchema>(
+  admin: AdminApiContext,
+  query: string,
+  schema: TSchema,
+  variables?: Record<string, unknown>,
+) {
+  try {
+    const response = await admin.graphql(query, {
+      variables,
+      tries: 1,
+      signal: AbortSignal.timeout(requestTimeoutMs),
+    });
+    if (!response.ok) throw response;
+    const body: unknown = await response.json();
+    if (isAccessDenied(body)) throw new Response(null, { status: 403 });
+    return v.parse(schema, body);
+  } catch (error) {
+    preserveAuthorizationFailure(error);
+    const sdk = v.safeParse(sdkQueryError, error);
+    if (
+      sdk.success &&
+      isAccessDenied({ errors: sdk.output.body.errors.graphQLErrors })
+    ) {
+      throw new Response(null, { status: 403 });
+    }
+    throw error;
+  }
+}
+
+export async function getOrderGenerationVariant(admin: AdminApiContext) {
+  const { data } = await read(admin, orderInputQuery, inputResponse);
+  const scopes = new Set(
+    data.currentAppInstallation.accessScopes.map(({ handle }) => handle),
+  );
+  if (
+    !scopes.has("write_orders") ||
+    (!scopes.has("read_products") && !scopes.has("write_products"))
+  ) {
+    throw new Response(null, { status: 403 });
+  }
+  return data.productVariants.nodes[0]?.id;
+}
+
+export async function findAvailableGeneratedCustomer(
+  admin: AdminApiContext,
+  ids: string[],
+) {
+  for (let offset = 0; offset < ids.length; offset += 50) {
+    const batch = ids.slice(offset, offset + 50);
+    const { data } = await read(
+      admin,
+      generatedCustomerQuery,
+      customerResponse,
+      { ids: batch },
+    );
+    const available = new Set(data.nodes.map((node) => node?.id));
+    const match = batch.find((id) => available.has(id));
+    if (match) return match;
+  }
+}
+
+export function createTestOrder(
+  admin: AdminApiContext,
+  customerId: string,
+  variantId: string,
+  tag: string,
+) {
+  return writeShopifyResource(
+    admin,
+    createOrderMutation,
+    {
+      order: {
+        customer: { toAssociate: { id: customerId } },
+        lineItems: [{ variantId, quantity: 1 }],
+        tags: ["testdata-jp", tag],
+        test: true,
+        financialStatus: "PENDING",
+      },
+      options: {
+        inventoryBehaviour: "BYPASS",
+        sendReceipt: false,
+        sendFulfillmentReceipt: false,
+      },
+    },
+    "orderCreate",
+    "order",
+  );
+}
+
+export async function findTestOrder(admin: AdminApiContext, tags: string[]) {
+  const { data } = await read(
+    admin,
+    orderReconciliationQuery,
+    reconciliationResponse,
+    {
+      query: tags.map((tag) => `tag:"${tag}"`).join(" OR "),
+    },
+  );
+  const { nodes, pageInfo } = data.orders;
+  if (pageInfo.hasNextPage || nodes.length !== 1) return;
+  const [order] = nodes;
+  if (
+    order.test &&
+    order.tags.includes("testdata-jp") &&
+    tags.some((tag) => order.tags.includes(tag))
+  ) {
+    return order.id;
+  }
+}

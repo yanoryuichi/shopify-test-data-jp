@@ -5,7 +5,10 @@ import {
   getCustomerRun,
   reserveCustomerRun,
 } from "./generated-customers.server";
-import { generationJobTable as jobs } from "./schema";
+import {
+  generatedOrderTable as orders,
+  generationJobTable as jobs,
+} from "./schema";
 
 export type GenerationJob = typeof jobs.$inferSelect;
 type Request =
@@ -28,6 +31,7 @@ export function enqueueCustomerJob(
   db.transaction(
     (tx) => {
       const existing = tx.select().from(jobs).where(jobKey(shop, runId)).get();
+      if (existing && existing.kind !== "customers") return;
       if (existing?.status === "pending" || existing?.status === "running")
         return;
 
@@ -76,6 +80,73 @@ export function enqueueCustomerJob(
       tx.insert(jobs)
         .values({ shop, runId, kind: "customers", ...queued })
         .onConflictDoUpdate({ target: [jobs.shop, jobs.runId], set: queued })
+        .run();
+    },
+    { behavior: "immediate" },
+  );
+}
+
+export function enqueueOrderJob(
+  shop: string,
+  runId: string,
+  request:
+    { mode: "generate"; count: number } | { mode: "resume" | "reconcile" },
+) {
+  db.transaction(
+    (tx) => {
+      const existing = tx.select().from(jobs).where(jobKey(shop, runId)).get();
+      const queued = {
+        status: "pending" as const,
+        error: null,
+        queuedAt: new Date(),
+      };
+      if (request.mode === "generate") {
+        if (existing) return;
+        tx.insert(jobs)
+          .values({ shop, runId, kind: "orders", mode: "generate", ...queued })
+          .run();
+        tx.insert(orders)
+          .values(
+            Array.from({ length: request.count }, (_, index) => ({
+              shop,
+              runId,
+              position: index + 1,
+              status: "pending" as const,
+            })),
+          )
+          .run();
+        return;
+      }
+
+      if (
+        existing?.kind !== "orders" ||
+        existing.status === "pending" ||
+        existing.status === "running"
+      )
+        return;
+      if (request.mode === "resume" && !existing.error) return;
+      if (
+        request.mode === "reconcile" &&
+        (existing.error ||
+          !tx
+            .select({ position: orders.position })
+            .from(orders)
+            .where(
+              and(
+                eq(orders.shop, shop),
+                eq(orders.runId, runId),
+                eq(orders.status, "creating"),
+              ),
+            )
+            .get())
+      )
+        return;
+      tx.update(jobs)
+        .set({
+          ...queued,
+          mode: request.mode === "resume" ? existing.mode : "reconcile",
+        })
+        .where(jobKey(shop, runId))
         .run();
     },
     { behavior: "immediate" },
