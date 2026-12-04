@@ -9,17 +9,31 @@ import { afterAll, expect, test, vi } from "vitest";
 import * as v from "valibot";
 
 import { customerCountSchema } from "../app/customer-generation";
-import { getCustomerRun } from "../app/db/generated-customers.server";
-import { action } from "../app/routes/app.customers";
+import {
+  getCustomerRun,
+  reserveCustomerRun,
+  transitionCustomer,
+} from "../app/db/generated-customers.server";
+import {
+  claimGenerationJob,
+  enqueueCustomerJob,
+  getGenerationJob,
+  recoverRunningJobs,
+} from "../app/db/generation-jobs.server";
+import { action, loader } from "../app/routes/app.customers";
 import {
   generateCustomers,
   retryCustomerAddresses,
   summarizeCustomerRun,
 } from "../app/services/customer-generation.server";
-import { authenticate } from "../app/shopify.server";
+import { processNextGenerationJob } from "../app/services/generation-worker.server";
+import { authenticate, unauthenticated } from "../app/shopify.server";
 
 const sqlite = vi.hoisted(() => ({ close: () => {} }));
-vi.mock("../app/shopify.server", () => ({ authenticate: { admin: vi.fn() } }));
+vi.mock("../app/shopify.server", () => ({
+  authenticate: { admin: vi.fn() },
+  unauthenticated: { admin: vi.fn() },
+}));
 vi.mock("../app/db.server", async () => {
   const { default: SQLite } = await import("better-sqlite3");
   const { drizzle } = await import("drizzle-orm/better-sqlite3");
@@ -34,6 +48,17 @@ afterAll(() => sqlite.close());
 
 const shop = "test-shop.myshopify.com";
 const customerId = "gid://shopify/Customer/1";
+const devStore = () =>
+  Response.json({ data: { shop: { plan: { partnerDevelopment: true } } } });
+const customerAccess = () =>
+  Response.json({ data: { customers: { pageInfo: { hasNextPage: false } } } });
+
+function mockOfflineAdmin(admin: AdminApiContext, store = shop) {
+  vi.mocked(unauthenticated.admin).mockResolvedValueOnce({
+    admin,
+    session: { shop: store, isOnline: false },
+  } as Awaited<ReturnType<typeof unauthenticated.admin>>);
+}
 
 function result(mutation: string, payload: object) {
   return Response.json({ data: { [mutation]: payload } });
@@ -63,7 +88,7 @@ test("validates the generation count on the server", () => {
   }
 });
 
-test("migrates existing sessions and can apply the migrations again", () => {
+test("preserves existing sessions and generated IDs when adding the queue", () => {
   const connection = new Database(":memory:");
   try {
     const db = drizzle(connection);
@@ -71,16 +96,22 @@ test("migrates existing sessions and can apply the migrations again", () => {
       readFileSync("drizzle/meta/_journal.json", "utf8"),
     );
     connection.exec(readFileSync("drizzle/0000_create_session.sql", "utf8"));
+    connection.exec(
+      readFileSync("drizzle/0001_generated_customers.sql", "utf8"),
+    );
     connection.exec(`
       CREATE TABLE __drizzle_migrations (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at numeric);
       INSERT INTO session (id, shop, state, isOnline, accessToken)
         VALUES ('existing-session', 'test-shop.myshopify.com', '', 0, 'test');
+      INSERT INTO generated_customer (shop, runId, position, createdAt, customerId, status)
+        VALUES ('test-shop.myshopify.com', 'old-run', 1, 1, 'gid://shopify/Customer/1', 'completed');
     `);
-    connection
-      .prepare(
-        "INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)",
-      )
-      .run("previous", journal.entries[0].when);
+    const markApplied = connection.prepare(
+      "INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)",
+    );
+    for (const migration of journal.entries.slice(0, 2)) {
+      markApplied.run("previous", migration.when);
+    }
     migrate(db, { migrationsFolder: "drizzle" });
     migrate(db, { migrationsFolder: "drizzle" });
     expect(connection.prepare("SELECT id FROM session").pluck().get()).toBe(
@@ -88,9 +119,12 @@ test("migrates existing sessions and can apply the migrations again", () => {
     );
     expect(
       connection
-        .prepare("SELECT count(*) FROM generated_customer")
+        .prepare("SELECT customerId FROM generated_customer")
         .pluck()
         .get(),
+    ).toBe(customerId);
+    expect(
+      connection.prepare("SELECT count(*) FROM generation_job").pluck().get(),
     ).toBe(0);
   } finally {
     connection.close();
@@ -122,8 +156,6 @@ test("uses only the authenticated shop and rejects out-of-range counts at the ro
     } as ActionFunctionArgs);
   }
 
-  const devStore = () =>
-    Response.json({ data: { shop: { plan: { partnerDevelopment: true } } } });
   graphql.mockResolvedValueOnce(devStore());
   expect((await submit("11")).status).toBe(400);
   expect(graphql).toHaveBeenCalledTimes(1);
@@ -131,20 +163,43 @@ test("uses only the authenticated shop and rejects out-of-range counts at the ro
 
   graphql
     .mockResolvedValueOnce(devStore())
-    .mockResolvedValueOnce(
-      Response.json({
-        data: { customers: { pageInfo: { hasNextPage: false } } },
-      }),
-    )
-    .mockResolvedValueOnce(createCustomer())
-    .mockResolvedValueOnce(createAddress());
+    .mockResolvedValueOnce(customerAccess());
   const response = await submit("1");
-  expect(response.status).toBe(200);
-  expect(await response.json()).toMatchObject({
-    result: { completed: 1, total: 1 },
-  });
+  expect(response.status).toBe(303);
+  expect(response.headers.get("Location")).toContain(`runId=${runId}`);
+  expect(graphql).toHaveBeenCalledTimes(3);
+  expect(getGenerationJob(shop, runId)?.status).toBe("pending");
+  expect(getGenerationJob("other-shop.myshopify.com", runId)).toBeUndefined();
   expect(getCustomerRun(shop, runId)).toHaveLength(1);
   expect(getCustomerRun("other-shop.myshopify.com", runId)).toEqual([]);
+
+  const poll = (url: string) =>
+    loader({ request: new Request(url) } as Parameters<typeof loader>[0]);
+  const location = new URL(
+    response.headers.get("Location")!,
+    "https://app.example",
+  ).href;
+  expect((await poll(location)).result).toMatchObject({
+    completed: 0,
+    pending: 1,
+  });
+  vi.mocked(authenticate.admin).mockResolvedValueOnce({
+    session: { shop: "other-shop.myshopify.com" },
+  } as Awaited<ReturnType<typeof authenticate.admin>>);
+  expect((await poll(location)).result).toBeNull();
+
+  mockOfflineAdmin(admin);
+  graphql
+    .mockResolvedValueOnce(devStore())
+    .mockResolvedValueOnce(customerAccess())
+    .mockResolvedValueOnce(createCustomer())
+    .mockResolvedValueOnce(createAddress());
+  expect(await processNextGenerationJob()).toBe(true);
+  expect(getGenerationJob(shop, runId)?.status).toBe("completed");
+  expect((await poll(location)).result).toMatchObject({
+    completed: 1,
+    total: 1,
+  });
 });
 
 test("blocks customer creation before writing when the SDK reports missing protected customer data access", async () => {
@@ -190,7 +245,7 @@ test("blocks customer creation before writing when the SDK reports missing prote
   expect(graphql).toHaveBeenCalledTimes(2);
   expect(graphql).toHaveBeenLastCalledWith(
     expect.stringContaining("query CustomerGenerationAccess"),
-    { tries: 1 },
+    { tries: 1, signal: expect.any(AbortSignal) },
   );
   expect(getCustomerRun(shop, runId)).toEqual([]);
 });
@@ -205,13 +260,21 @@ test("generates ten distinct customers and records their IDs without double subm
       : createAddress(),
   );
 
+  enqueueCustomerJob(shop, runId, { mode: "generate", count: 10 });
+  enqueueCustomerJob(shop, runId, { mode: "generate", count: 1 });
   await Promise.all([
-    generateCustomers(admin, shop, runId, 10),
-    generateCustomers(admin, shop, runId, 10),
+    generateCustomers(admin, shop, runId),
+    generateCustomers(admin, shop, runId),
   ]);
-  await generateCustomers(admin, shop, runId, 1);
+  await generateCustomers(admin, shop, runId);
+  // Drain this job before the other worker tests.
+  mockOfflineAdmin(admin);
+  graphql
+    .mockResolvedValueOnce(devStore())
+    .mockResolvedValueOnce(customerAccess());
+  await processNextGenerationJob();
 
-  expect(graphql).toHaveBeenCalledTimes(20);
+  expect(graphql).toHaveBeenCalledTimes(22);
   const inputs = graphql.mock.calls
     .filter(([query]) => String(query).includes("GenerateTestCustomer"))
     .map(([, options]) => options?.variables?.input);
@@ -252,7 +315,8 @@ test("retries only rejected addresses using the recorded customer in the same st
     )
     .mockResolvedValueOnce(createAddress());
 
-  await generateCustomers(admin, shop, runId, 1);
+  reserveCustomerRun(shop, runId, 1);
+  await generateCustomers(admin, shop, runId);
   expect(summarizeCustomerRun(shop, runId)).toMatchObject({ addressFailed: 1 });
   expect(getCustomerRun(shop, runId)[0].customerId).toBe(customerId);
 
@@ -266,6 +330,7 @@ test("retries only rejected addresses using the recorded customer in the same st
     expect.stringContaining("customerAddressCreate"),
     {
       tries: 1,
+      signal: expect.any(AbortSignal),
       variables: {
         customerId,
         address: {
@@ -295,8 +360,9 @@ test("records unknown writes separately and does not repeat them", async () => {
     .mockResolvedValueOnce(createCustomer())
     .mockRejectedValueOnce(new Error("connection closed before the response"));
 
-  await generateCustomers(admin, shop, runId, 3);
-  await generateCustomers(admin, shop, runId, 3);
+  reserveCustomerRun(shop, runId, 3);
+  await generateCustomers(admin, shop, runId);
+  await generateCustomers(admin, shop, runId);
   await retryCustomerAddresses(admin, shop, runId);
   expect(graphql).toHaveBeenCalledTimes(4);
   expect(summarizeCustomerRun(shop, runId)).toMatchObject({
@@ -305,4 +371,171 @@ test("records unknown writes separately and does not repeat them", async () => {
     createFailed: 1,
     createUnknown: 1,
   });
+});
+
+test("recovers a claimed job and reconciles an interrupted write without creating it twice", async () => {
+  const { admin, graphql } = mockAdmin();
+  const runId = randomUUID();
+  enqueueCustomerJob(shop, runId, { mode: "generate", count: 2 });
+  expect(claimGenerationJob()?.runId).toBe(runId);
+  expect(claimGenerationJob()).toBeUndefined();
+  const [interrupted] = getCustomerRun(shop, runId);
+  transitionCustomer(interrupted, "creating");
+  recoverRunningJobs();
+  expect(getGenerationJob(shop, runId)?.status).toBe("pending");
+
+  mockOfflineAdmin(admin);
+  const tag = `testdata-jp-${runId}-1`;
+  graphql
+    .mockResolvedValueOnce(devStore())
+    .mockResolvedValueOnce(customerAccess())
+    .mockResolvedValueOnce(
+      Response.json({
+        data: {
+          customers: {
+            nodes: [
+              {
+                id: customerId,
+                tags: [tag],
+                defaultEmailAddress: {
+                  emailAddress: `tdjp-${runId}-1@example.com`,
+                },
+                defaultAddress: null,
+              },
+            ],
+            pageInfo: { hasNextPage: false },
+          },
+        },
+      }),
+    )
+    .mockResolvedValueOnce(createAddress())
+    .mockResolvedValueOnce(createCustomer("gid://shopify/Customer/2"))
+    .mockResolvedValueOnce(createAddress());
+  await processNextGenerationJob();
+  const creates = graphql.mock.calls.filter(([query]) =>
+    String(query).includes("GenerateTestCustomer"),
+  );
+  expect(creates).toHaveLength(1);
+  expect(creates[0][1]?.variables?.input?.tags).toContain(
+    `testdata-jp-${runId}-2`,
+  );
+  expect(getGenerationJob(shop, runId)?.status).toBe("completed");
+  expect(getCustomerRun(shop, runId)[0].customerId).toBe(customerId);
+});
+
+test("a failed offline session leaves pending items untouched and supports an authenticated resume", async () => {
+  const { admin, graphql } = mockAdmin();
+  const runId = randomUUID();
+  enqueueCustomerJob(shop, runId, { mode: "generate", count: 1 });
+  mockOfflineAdmin(admin, "different-shop.myshopify.com");
+  await processNextGenerationJob();
+  expect(getGenerationJob(shop, runId)).toMatchObject({
+    status: "failed",
+    error: "session",
+  });
+  expect(getCustomerRun(shop, runId)[0].status).toBe("pending");
+  expect(graphql).not.toHaveBeenCalled();
+
+  enqueueCustomerJob(shop, runId, { mode: "resume" });
+  mockOfflineAdmin(admin);
+  graphql
+    .mockResolvedValueOnce(devStore())
+    .mockResolvedValueOnce(customerAccess())
+    .mockResolvedValueOnce(createCustomer())
+    .mockResolvedValueOnce(createAddress());
+  await processNextGenerationJob();
+  expect(getGenerationJob(shop, runId)).toMatchObject({
+    status: "completed",
+    error: null,
+  });
+});
+
+test("a missing search result leaves an ambiguous write untouched on retry", async () => {
+  const { admin, graphql } = mockAdmin();
+  const runId = randomUUID();
+  const emptySearch = () =>
+    Response.json({
+      data: { customers: { nodes: [], pageInfo: { hasNextPage: false } } },
+    });
+  enqueueCustomerJob(shop, runId, { mode: "generate", count: 1 });
+  mockOfflineAdmin(admin);
+  graphql
+    .mockResolvedValueOnce(devStore())
+    .mockResolvedValueOnce(customerAccess())
+    .mockRejectedValueOnce(new Error("disconnected"))
+    .mockResolvedValueOnce(emptySearch());
+  await processNextGenerationJob();
+  expect(getGenerationJob(shop, runId)?.status).toBe("failed");
+
+  enqueueCustomerJob(shop, runId, { mode: "reconcile" });
+  mockOfflineAdmin(admin);
+  graphql
+    .mockResolvedValueOnce(devStore())
+    .mockResolvedValueOnce(customerAccess())
+    .mockResolvedValueOnce(emptySearch());
+  await processNextGenerationJob();
+  expect(summarizeCustomerRun(shop, runId).createUnknown).toBe(1);
+  expect(
+    graphql.mock.calls.filter(([query]) =>
+      String(query).includes("GenerateTestCustomer"),
+    ),
+  ).toHaveLength(1);
+});
+
+test("resumes a throttled operation from its last confirmed checkpoint", async () => {
+  const { admin, graphql } = mockAdmin();
+  const runId = randomUUID();
+  enqueueCustomerJob(shop, runId, { mode: "generate", count: 1 });
+  mockOfflineAdmin(admin);
+  graphql
+    .mockResolvedValueOnce(devStore())
+    .mockResolvedValueOnce(customerAccess())
+    .mockResolvedValueOnce(createCustomer())
+    .mockRejectedValueOnce({
+      body: {
+        errors: { graphQLErrors: [{ extensions: { code: "THROTTLED" } }] },
+      },
+    });
+  await processNextGenerationJob();
+  expect(getGenerationJob(shop, runId)).toMatchObject({
+    status: "failed",
+    error: "throttled",
+  });
+  expect(getCustomerRun(shop, runId)[0]).toMatchObject({
+    status: "address_pending",
+    customerId,
+  });
+
+  enqueueCustomerJob(shop, runId, { mode: "resume" });
+  mockOfflineAdmin(admin);
+  graphql
+    .mockResolvedValueOnce(devStore())
+    .mockResolvedValueOnce(customerAccess())
+    .mockResolvedValueOnce(createAddress());
+  await processNextGenerationJob();
+  expect(getGenerationJob(shop, runId)?.status).toBe("completed");
+  expect(
+    graphql.mock.calls.filter(([query]) =>
+      String(query).includes("GenerateTestCustomer"),
+    ),
+  ).toHaveLength(1);
+});
+
+test("the worker rechecks the development store before any mutations", async () => {
+  const { admin, graphql } = mockAdmin();
+  const runId = randomUUID();
+  enqueueCustomerJob(shop, runId, { mode: "generate", count: 1 });
+  mockOfflineAdmin(admin);
+  graphql.mockResolvedValueOnce(
+    Response.json({
+      data: { shop: { plan: { partnerDevelopment: false } } },
+    }),
+  );
+  await processNextGenerationJob();
+  expect(getGenerationJob(shop, runId)).toMatchObject({
+    status: "failed",
+    error: "store_access",
+  });
+  expect(graphql).toHaveBeenCalledTimes(1);
+  expect(getCustomerRun(shop, runId)[0].status).toBe("pending");
 });

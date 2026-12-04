@@ -33,6 +33,87 @@ const createAddressMutation = `#graphql
   }
 `;
 
+const customerReconciliationQuery = `#graphql
+  query ReconcileTestCustomer($query: String!) {
+    customers(first: 2, query: $query) {
+      nodes {
+        id
+        tags
+        defaultEmailAddress { emailAddress }
+        defaultAddress { address1 city zip countryCodeV2 }
+      }
+      pageInfo { hasNextPage }
+    }
+  }
+`;
+
+const requestTimeoutMs = 15_000;
+
+const reconciliationResponse = v.object({
+  data: v.object({
+    customers: v.object({
+      nodes: v.array(
+        v.object({
+          id: v.pipe(
+            v.string(),
+            v.regex(/^gid:\/\/shopify\/Customer\/[0-9]+$/),
+          ),
+          tags: v.array(v.string()),
+          defaultEmailAddress: v.nullable(
+            v.object({ emailAddress: v.string() }),
+          ),
+          defaultAddress: v.nullable(
+            v.object({
+              address1: v.nullable(v.string()),
+              city: v.nullable(v.string()),
+              zip: v.nullable(v.string()),
+              countryCodeV2: v.nullable(v.string()),
+            }),
+          ),
+        }),
+      ),
+      pageInfo: v.object({ hasNextPage: v.boolean() }),
+    }),
+  }),
+  errors: v.optional(v.pipe(v.array(v.unknown()), v.empty())),
+});
+
+export async function findTestCustomer(
+  admin: AdminApiContext,
+  tag: string,
+  email: string,
+) {
+  try {
+    const response = await admin.graphql(customerReconciliationQuery, {
+      variables: { query: `tag:"${tag}" email:"${email}"` },
+      tries: 1,
+      signal: AbortSignal.timeout(requestTimeoutMs),
+    });
+    if (!response.ok) return;
+    const parsed = v.safeParse(reconciliationResponse, await response.json());
+    if (!parsed.success) return;
+    const { nodes, pageInfo } = parsed.output.data.customers;
+    const matches = nodes.filter(
+      (node) =>
+        node.tags.includes(tag) &&
+        node.defaultEmailAddress?.emailAddress === email,
+    );
+    if (pageInfo.hasNextPage || matches.length !== 1) return;
+
+    const { id, defaultAddress: address } = matches[0];
+    return {
+      id,
+      hasTestAddress:
+        address?.address1 === testCustomerAddress.address1 &&
+        address.city === testCustomerAddress.city &&
+        address.zip === testCustomerAddress.zip &&
+        address.countryCodeV2 === testCustomerAddress.countryCode,
+    };
+  } catch (error) {
+    if (error instanceof Response) throw error;
+  }
+}
+
 const resource = v.nullable(v.object({ id: v.pipe(v.string(), v.nonEmpty()) }));
 const mutationResponse = v.object({
   data: v.optional(v.record(v.string(), v.unknown())),
@@ -52,8 +133,20 @@ const deniedErrors = v.object({
   ),
 });
 const sdkQueryError = v.object({
-  body: v.object({ errors: v.object({ graphQLErrors: v.array(v.unknown()) }) }),
+  body: v.object({
+    data: v.optional(v.unknown()),
+    errors: v.object({ graphQLErrors: v.array(v.unknown()) }),
+  }),
 });
+const sdkHttpError = v.object({ response: v.object({ code: v.number() }) });
+
+function preserveAuthorizationFailure(error: unknown) {
+  if (error instanceof Response) throw error;
+  const http = v.safeParse(sdkHttpError, error);
+  if (http.success && [401, 403].includes(http.output.response.code)) {
+    throw new Response(null, { status: http.output.response.code });
+  }
+}
 const customerAccessResponse = v.object({
   data: v.object({
     customers: v.object({ pageInfo: v.object({ hasNextPage: v.boolean() }) }),
@@ -71,9 +164,23 @@ function isAccessDenied(body: unknown) {
   );
 }
 
+function wasThrottledBeforeExecution(errors: unknown) {
+  const parsed = v.safeParse(deniedErrors, { errors });
+  return (
+    parsed.success &&
+    parsed.output.errors.length > 0 &&
+    parsed.output.errors.every(
+      (error) => error.extensions?.code === "THROTTLED",
+    )
+  );
+}
+
 export async function checkCustomerGenerationAccess(admin: AdminApiContext) {
   try {
-    const response = await admin.graphql(customerAccessQuery, { tries: 1 });
+    const response = await admin.graphql(customerAccessQuery, {
+      tries: 1,
+      signal: AbortSignal.timeout(requestTimeoutMs),
+    });
     if (response.status === 403) return "denied";
     if (!response.ok) return "unknown";
 
@@ -102,10 +209,23 @@ async function writeCustomerResource(
   resultKey: "customer" | "address",
 ) {
   try {
-    const response = await admin.graphql(operation, { variables, tries: 1 });
+    const response = await admin.graphql(operation, {
+      variables,
+      tries: 1,
+      signal: AbortSignal.timeout(requestTimeoutMs),
+    });
+    if (response.status === 401 || response.status === 403) throw response;
+    if (response.status === 429) return { status: "throttled" } as const;
     if (!response.ok) return { status: "unknown" } as const;
 
     const result = v.safeParse(mutationResponse, await response.json());
+    if (
+      result.success &&
+      !result.output.data &&
+      wasThrottledBeforeExecution(result.output.errors)
+    ) {
+      return { status: "throttled" } as const;
+    }
     if (!result.success || result.output.errors?.length) {
       return { status: "unknown" } as const;
     }
@@ -120,8 +240,15 @@ async function writeCustomerResource(
     if (payload.output.userErrors.length)
       return { status: "rejected" } as const;
   } catch (error) {
-    // An SDK authorization response still needs to reach the embedded app.
-    if (error instanceof Response) throw error;
+    preserveAuthorizationFailure(error);
+    const sdk = v.safeParse(sdkQueryError, error);
+    if (
+      sdk.success &&
+      !sdk.output.body.data &&
+      wasThrottledBeforeExecution(sdk.output.body.errors.graphQLErrors)
+    ) {
+      return { status: "throttled" } as const;
+    }
   }
   return { status: "unknown" } as const;
 }

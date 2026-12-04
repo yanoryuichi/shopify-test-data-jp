@@ -15,6 +15,13 @@
       "when": 1796374948798,
       "tag": "0001_generated_customers",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796379820650,
+      "tag": "0002_generation_jobs",
+      "breakpoints": true
     }
   ]
 }

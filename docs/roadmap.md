@@ -67,7 +67,10 @@ MVPはWSL1のDebianで進める。コンテナが必要な場合はWSL2上のDoc
   - 開発ストアのShopify Flow「最近の実行」は、ユーザー確認時に空だった。ユーザーによると、TestData JP以外のインストール済みアプリはShopify ChatGPT MCP AppとFlowのみで、メール配信・顧客同期用アプリは未導入だった。
 - [x] 注文生成APIの仕様・制限・副作用の調査（[#14](https://github.com/yanoryuichi/shopify-test-data-jp/issues/14)）
   - Admin GraphQL `2026-07` のスキーマ検証と、開発ストアでのテスト注文1件の作成・照合・削除を実施した。開発ストア向けMVPでは `orderCreate` と `orderDelete` を採用する。件数は1ジョブ1〜5件、同一ストアで15秒以上の間隔とする。[調査結果](architecture.md#テスト注文の調査結果)に入力・権限・実機検証結果を記載した。メール配信、Flow・外部連携、売上レポートへの反映は未確認。
-- [ ] バックグラウンドジョブ管理、部分失敗、再起動時の回復処理（[#15](https://github.com/yanoryuichi/shopify-test-data-jp/issues/15)）
+- [x] バックグラウンドジョブ管理、部分失敗、再起動時の回復処理（[#15](https://github.com/yanoryuichi/shopify-test-data-jp/issues/15)、作業ブランチで実装）
+  - 顧客生成をSQLiteの永続キューと単一プロセスのワーカーに移し、生成画面から進捗と結果を確認できるようにした。顧客の件数は1〜10件のままとする。
+  - 結果不明の書き込みは、照合で確認できた結果だけを記録する。未送信の処理、明示的に拒否された住所登録、実行前と判定できたスロットリングは再試行できる。
+  - `test`（38件）・`lint`・`typecheck`・`build`・`git diff --check` が通過した。一時SQLiteでビルド済みサーバーを起動し、HTTPアクセスなしで中断ジョブを取得し、オフラインセッションがなければ停止することを確認した。実ストアとFly.ioでの動作は未検証。
 - [ ] 既存商品の選択、生成済み顧客に関連付けたテスト注文生成（[#16](https://github.com/yanoryuichi/shopify-test-data-jp/issues/16)）
 - [ ] 生成履歴・進捗表示（[#17](https://github.com/yanoryuichi/shopify-test-data-jp/issues/17)）
 - [ ] アプリ自身が生成したデータの削除と削除条件の確認（[#18](https://github.com/yanoryuichi/shopify-test-data-jp/issues/18)）

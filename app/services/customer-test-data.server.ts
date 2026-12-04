@@ -1,11 +1,19 @@
 import { fakerJA } from "@faker-js/faker";
 
+export function customerRunTag(runId: string, position: number) {
+  return `testdata-jp-${runId}-${position}`;
+}
+
+export function customerRunEmail(runId: string, position: number) {
+  return `tdjp-${runId}-${position}@example.com`;
+}
+
 export function makeTestCustomer(runId: string, position: number) {
   return {
     firstName: fakerJA.person.firstName(),
     lastName: fakerJA.person.lastName(),
-    email: `tdjp-${runId}-${position}@example.com`,
-    tags: ["testdata-jp", `testdata-jp-${runId}-${position}`],
+    email: customerRunEmail(runId, position),
+    tags: ["testdata-jp", customerRunTag(runId, position)],
   };
 }
 
