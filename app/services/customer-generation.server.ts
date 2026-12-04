@@ -1,0 +1,87 @@
+import type { AdminApiContext } from "@shopify/shopify-app-react-router/server";
+
+import {
+  getCustomerRun,
+  reserveCustomerRun,
+  transitionCustomer,
+} from "../db/generated-customers.server";
+import { makeTestCustomer } from "./customer-test-data.server";
+import {
+  createTestCustomer,
+  registerTestCustomerAddress,
+} from "./shopify/customer-write.server";
+
+type Customer = ReturnType<typeof getCustomerRun>[number];
+
+async function registerAddress(admin: AdminApiContext, row: Customer) {
+  if (!row.customerId) return;
+  const claimed = transitionCustomer(row, "addressing");
+  if (!claimed) return;
+
+  const result = await registerTestCustomerAddress(admin, row.customerId);
+  if (result.status === "created") {
+    transitionCustomer(claimed, "completed");
+  } else {
+    transitionCustomer(
+      claimed,
+      result.status === "rejected" ? "address_failed" : "address_unknown",
+    );
+  }
+}
+
+export async function generateCustomers(
+  admin: AdminApiContext,
+  shop: string,
+  runId: string,
+  count: number,
+) {
+  const rows = reserveCustomerRun(shop, runId, count);
+
+  for (const row of rows) {
+    const claimed = transitionCustomer(row, "creating");
+    if (!claimed) continue;
+
+    const result = await createTestCustomer(
+      admin,
+      makeTestCustomer(runId, row.position),
+    );
+    if (result.status === "unknown") continue;
+    if (result.status === "rejected") {
+      transitionCustomer(claimed, "create_failed");
+      continue;
+    }
+
+    const saved = transitionCustomer(claimed, "address_pending", result.id);
+    if (saved) await registerAddress(admin, saved);
+  }
+}
+
+export async function retryCustomerAddresses(
+  admin: AdminApiContext,
+  shop: string,
+  runId: string,
+) {
+  const rows = getCustomerRun(shop, runId);
+  for (const row of rows) {
+    if (row.status === "address_failed" || row.status === "address_pending") {
+      await registerAddress(admin, row);
+    }
+  }
+}
+
+export function summarizeCustomerRun(shop: string, runId: string) {
+  const statuses = getCustomerRun(shop, runId).map((row) => row.status);
+  const count = (...matches: Customer["status"][]) =>
+    statuses.filter((status) => matches.includes(status)).length;
+
+  return {
+    runId,
+    total: statuses.length,
+    completed: count("completed"),
+    addressFailed: count("address_failed", "address_pending"),
+    createFailed: count("create_failed"),
+    addressUnknown: count("addressing", "address_unknown"),
+    createUnknown: count("creating"),
+    pending: count("pending"),
+  };
+}
