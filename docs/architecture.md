@@ -100,18 +100,29 @@ Actionはジョブを登録して速やかに応答する。実行処理はDBか
 
 状態案: pending / running / completed / partial_failed / failed / cancelled。排他制御、処理途中での再起動、実行結果の不明なリクエストの照合、再試行上限、停止指示を設計する。作成APIの結果とDB記録の間には原子的なトランザクションを張れないため、識別タグなどで照合可能にする。
 
-## Shopify API（候補・未検証）
+## Shopify API
 
 Admin GraphQLと型生成は `2026-07`、Webhookは `2027-01`、SDKの配布設定は `AppDistribution.AppStore` を使用する。現段階のホーム画面はAdmin GraphQLでストアデータを操作しないため、追加のアクセススコープは要求しない。アプリ設定では `app/scopes_update` と `app/uninstalled` を購読する。公開方針や機能ごとのAPI要件は、関連する設計・実装時に確認する。
 
-| 用途 | Mutation候補 |
-|---|---|
-| 顧客生成・削除 | customerCreate / customerAddressCreate / customerDelete |
-| 注文生成・削除 | orderCreate / orderDelete |
-| 将来の下書き注文 | draftOrderCreate / draftOrderDelete |
-| 将来の商品生成 | productCreate / productDelete |
+| 用途 | Mutation | 方針 |
+|---|---|---|
+| 顧客生成 | customerCreate / customerAddressCreate | 採用済み |
+| 顧客削除 | customerDelete | 候補 |
+| 注文生成・削除 | orderCreate / orderDelete | 開発ストア向けMVPで採用（#14） |
+| 将来の下書き注文 | draftOrderCreate / draftOrderDelete | 候補 |
+| 将来の商品生成 | productCreate / productDelete | 候補 |
 
-開発ストアの注文作成制限（過去の調査では毎分5件）やGraphQLコスト制限は実装時に公式資料で再確認する。通知抑制、在庫挙動、testフラグ、過去日時、削除可否、保護対象顧客データの権限も実機検証する。アクセススコープは必要最小限とし、テンプレートのデモ用スコープ・メタオブジェクト・イベントはサンプル整理時に見直す。
+### テスト注文の調査結果
+
+開発ストア向けMVPでは、注文作成に `orderCreate`、注文削除に `orderDelete` を採用する。注文生成は #16、アプリが生成したデータの削除は #18 で実装する。
+
+- 作成には `orderCreate` を使用する。認証済みストアのオフライントークンと `write_orders` が必要。既存バリエーションは `productVariants` と `read_products` で照会する。顧客は同じストアでアプリが生成したとDBに記録されているIDを `customer.toAssociate.id` に渡す。明細には `variantId` と数量を指定する。既存の `write_customers` は顧客の読み取りも含む。注文と顧客を扱うため、スコープの取得に加えて、Dev Dashboardの保護対象顧客データの設定と実際のアクセスを確認する。初回検証では氏名・住所・メール・電話番号を注文入力や照会項目から省いた。[注文作成](https://shopify.dev/docs/api/admin-graphql/2026-07/mutations/orderCreate)・[顧客の関連付け](https://shopify.dev/docs/api/admin-graphql/2026-07/input-objects/OrderCreateCustomerInput)・[バリエーション照会](https://shopify.dev/docs/api/admin-graphql/2026-07/queries/productVariants)・[アクセススコープ](https://shopify.dev/docs/api/usage/access-scopes)・[保護対象顧客データ](https://shopify.dev/docs/apps/launch/protected-customer-data)
+- 検証時の入力は `test: true`、`financialStatus: PENDING`、`inventoryBehaviour: BYPASS`、`sendReceipt: false`、`sendFulfillmentReceipt: false`。決済取引、配送処理、支払いの確定操作は省く。過去の注文日時を表す `processedAt` は入力にある。検証時は日時を指定せず、単一バリエーションを数量1で関連付けた。[注文入力](https://shopify.dev/docs/api/admin-graphql/2026-07/input-objects/OrderCreateOrderInput)・[通知と在庫の設定](https://shopify.dev/docs/api/admin-graphql/2026-07/input-objects/OrderCreateOptionsInput)
+- 注文の作成・削除にはWebhookトピックがあり、Flowにも注文作成・削除のトリガーがある。検証前に関連するワークフロー、受注連携、出荷連携を確認する。作成時にテスト用の識別タグを付け、連携先がテスト注文やタグを除外できるか確認する。通知、在庫、取引、フルフィルメント、Flow・外部連携の実行履歴を検証する。Shopifyの案内ではテスト注文は売上レポートから除外され、注文エクスポートには含まれる。今回のAPI入力で作った注文についても確認する。[Webhookトピック](https://shopify.dev/docs/api/webhooks/2026-07)・[Flowの注文作成](https://help.shopify.com/en/manual/shopify-flow/reference/triggers/order-created)・[Flowの注文削除](https://help.shopify.com/en/manual/shopify-flow/reference/triggers/order-deleted)・[分析とエクスポート](https://help.shopify.com/en/manual/reports-and-analytics/discrepancies/sales-discrepancies)
+- 削除には `orderDelete` を使用する。アプリには `write_orders`、実行ユーザーには `delete_orders` 権限が必要。管理画面の案内では事前にアーカイブまたはキャンセルが必要。今回のAPI検証では作成したテスト注文を開いた状態から直接削除できた。削除は該当ストアでアプリが生成したと記録した注文IDだけを対象とし、返された `deletedId` が一致することを確認する。通常の注文スコープには作成から60日間の範囲制限があるため、60日を超える注文の照合・削除は別途検討する。[注文削除](https://shopify.dev/docs/api/admin-graphql/latest/mutations/orderdelete)・[管理画面の削除条件](https://help.shopify.com/en/manual/fulfillment/managing-orders/canceling-orders)・[注文スコープの範囲](https://shopify.dev/docs/api/usage/access-scopes#orders-permissions)
+- Shopifyの `orderCreate` 上限は、開発ストアと無料トライアル中のストアで毎分5件。開発ストア向けMVPでは1ジョブ1〜5件とし、同一ストアでは直列実行して作成リクエストを15秒以上空ける。初回の実機検証は1件とする。GraphQLのコスト制限は `extensions.cost.throttleStatus` を見て別途調整する。実行前のスロットリングと通信断などの結果不明を区別し、結果不明時はストアと実行ごとの識別タグで照合してから処理を判断する。[作成上限](https://shopify.dev/docs/api/admin-graphql/2026-07/mutations/orderCreate)・[GraphQLコスト制限](https://shopify.dev/docs/apps/build/apis/graphql-admin/rate-limits)
+
+Shopify AI Toolkitで `orderCreate`・`orderDelete`・`productVariants` をAdmin GraphQL `2026-07` のスキーマに照らして検証した。2026年12月4日に、開発ストアのTestData JPプレビューに `write_orders` と `read_products` を一時付与し、`shopify app execute` でテスト注文1件を作成・照合・削除した。生成済み顧客と既存バリエーション1点の関連付け、`test: true`、決済取引と出荷処理が0件、在庫数が作成前・作成後・削除後とも10であることを確認した。削除時は注文IDが一致し、削除後の再照会は `null` だった。通知設定は明示したが、実際のメール配信、Flow・外部連携の実行履歴、売上レポートへの反映は未確認。
 
 顧客生成には `write_customers` を使う。開発ストアでの受け入れ確認前に、Dev Dashboardで保護対象顧客データと氏名・メール・住所のアクセス設定を確認する。住所は `customerAddressCreate` で既定住所として登録する。[Shopifyの保護対象顧客データ要件](https://shopify.dev/docs/apps/launch/protected-customer-data)
 

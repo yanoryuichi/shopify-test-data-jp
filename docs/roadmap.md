@@ -65,7 +65,8 @@ MVPはWSL1のDebianで進める。コンテナが必要な場合はWSL2上のDoc
   - 開発ストアでの初回確認では、顧客が1件作成されたが結果表示は「顧客作成の結果不明」となった。読み取り照会で保護対象顧客データへのアクセス拒否を確認し、生成前にアクセスを照会するガードを追加した。
   - 保護対象顧客データの設定後、開発ストアで1件と10件の生成を実行し、画面にそれぞれ「住所まで登録済み 1件」「住所まで登録済み 10件」と表示された。計11件の顧客ID・識別タグ・既定住所をSQLiteとShopifyの読み取り照会で照合した。ユーザー報告では両実行とも完了まで数秒〜10秒程度。
   - 開発ストアのShopify Flow「最近の実行」は、ユーザー確認時に空だった。ユーザーによると、TestData JP以外のインストール済みアプリはShopify ChatGPT MCP AppとFlowのみで、メール配信・顧客同期用アプリは未導入だった。
-- [ ] 注文生成APIの仕様・制限・副作用の調査（[#14](https://github.com/yanoryuichi/shopify-test-data-jp/issues/14)）
+- [x] 注文生成APIの仕様・制限・副作用の調査（[#14](https://github.com/yanoryuichi/shopify-test-data-jp/issues/14)）
+  - Admin GraphQL `2026-07` のスキーマ検証と、開発ストアでのテスト注文1件の作成・照合・削除を実施した。開発ストア向けMVPでは `orderCreate` と `orderDelete` を採用する。件数は1ジョブ1〜5件、同一ストアで15秒以上の間隔とする。[調査結果](architecture.md#テスト注文の調査結果)に入力・権限・実機検証結果を記載した。メール配信、Flow・外部連携、売上レポートへの反映は未確認。
 - [ ] バックグラウンドジョブ管理、部分失敗、再起動時の回復処理（[#15](https://github.com/yanoryuichi/shopify-test-data-jp/issues/15)）
 - [ ] 既存商品の選択、生成済み顧客に関連付けたテスト注文生成（[#16](https://github.com/yanoryuichi/shopify-test-data-jp/issues/16)）
 - [ ] 生成履歴・進捗表示（[#17](https://github.com/yanoryuichi/shopify-test-data-jp/issues/17)）
