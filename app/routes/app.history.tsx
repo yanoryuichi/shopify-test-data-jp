@@ -48,6 +48,7 @@ const errors = {
   throttled: "Shopify APIの利用制限に達しました。",
   order_access: "注文生成に必要なアクセス権限を確認できませんでした。",
   missing_customer: "利用できる生成済み顧客がいません。",
+  selected_customer: "指定したテスト顧客を利用できませんでした。",
   missing_variant: "利用できる商品バリエーションがありません。",
 };
 

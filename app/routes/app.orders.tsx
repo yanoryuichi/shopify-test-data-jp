@@ -1,21 +1,22 @@
 import { randomUUID } from "node:crypto";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Form,
-  Link,
   data,
   redirect,
   useActionData,
+  useFetcher,
   useLoaderData,
   useNavigation,
   useRevalidator,
-  useSearchParams,
+  useSubmit,
   type LoaderFunctionArgs,
 } from "react-router";
 import * as v from "valibot";
 
 import { RunTargets } from "../components/run-targets";
 import { customerRunIdSchema } from "../customer-generation";
+import { getGeneratedCustomerIds } from "../db/generated-customers.server";
 import {
   enqueueOrderJob,
   getGenerationJob,
@@ -27,6 +28,7 @@ import {
 } from "../services/order-generation.server";
 import { authenticate } from "../shopify.server";
 import { developmentStoreAction } from "../store-write-action.server";
+import type { action as searchAction } from "./app.orders_.customers";
 
 export { headers } from "../app-page.server";
 export { AppPageErrorBoundary as ErrorBoundary } from "../components/app-page-error";
@@ -94,9 +96,23 @@ export const action = developmentStoreAction(
           { status: 400 },
         );
       }
+      const customerId = String(form?.get("customerId") ?? "") || undefined;
+      if (
+        customerId &&
+        !getGeneratedCustomerIds(session.shop).includes(customerId)
+      ) {
+        return Response.json(
+          {
+            message:
+              "指定したテスト顧客は利用できません。検索して選び直してください。",
+          },
+          { status: 400 },
+        );
+      }
       enqueueOrderJob(session.shop, id.output, {
         mode: intent,
         count: count.output,
+        customerId,
       });
     } else {
       enqueueOrderJob(session.shop, id.output, { mode: intent });
@@ -122,6 +138,8 @@ const jobMessages = {
     "注文・商品・顧客へのアクセス権限と、保護対象顧客データの設定を確認してください。",
   missing_customer:
     "利用できる生成済み顧客がいません。顧客生成画面でテスト顧客を作成してください。",
+  selected_customer:
+    "指定したテスト顧客を利用できないため、処理を停止しました。別の顧客を指定する場合は、新しく注文を生成してください。",
   missing_variant:
     "利用できる商品バリエーションがありません。Shopify管理画面で商品を用意してください。",
   processing: "処理を続行できませんでした。記録済みの進捗から再開できます。",
@@ -132,18 +150,43 @@ const jobMessages = {
 function OrderForm({
   shop,
   runId,
+  resultRunId,
   busy,
+  submitting,
+  message,
 }: {
   shop: string;
   runId: string;
+  resultRunId?: string;
   busy: boolean;
+  submitting: boolean;
+  message?: string;
 }) {
   const [count, setCount] = useState("1");
-  const [confirmedCount, setConfirmedCount] = useState<string | null>(null);
+  const [term, setTerm] = useState("");
+  const [customer, setCustomer] = useState<{
+    id: string;
+    label: string;
+  } | null>(null);
+  const search = useFetcher<typeof searchAction>();
+  const searching = search.state !== "idle";
+  const submit = useSubmit();
+  const modal = useRef<HTMLElementTagNameMap["s-modal"]>(null);
+  const found = search.data?.customers ?? [];
+  // Keep the chosen customer selectable after another search.
+  const options =
+    customer && !found.some(({ id }) => id === customer.id)
+      ? [customer, ...found]
+      : found;
+
+  // The dialog stays open on errors and closes once the run appears.
+  useEffect(() => {
+    if (resultRunId) modal.current?.hideOverlay?.();
+  }, [resultRunId]);
 
   return (
-    <s-section heading="生成条件">
-      {confirmedCount === null ? (
+    <>
+      <s-section heading="生成条件">
         <s-stack gap="base">
           <s-select
             label="生成件数"
@@ -157,39 +200,106 @@ function OrderForm({
               </s-option>
             ))}
           </s-select>
+          <s-text-field
+            label="テスト顧客の検索"
+            details="このアプリで生成した顧客を、氏名またはメールアドレスの一部で検索します。空欄の場合は新しい順に表示します。"
+            value={term}
+            disabled={busy}
+            onInput={(event) => setTerm(event.currentTarget.value)}
+          />
           <s-button
             type="button"
+            loading={searching}
+            disabled={busy || searching}
+            onClick={() =>
+              void search.submit(
+                { term },
+                { method: "post", action: "/app/orders/customers" },
+              )
+            }
+          >
+            顧客を検索
+          </s-button>
+          <div aria-live="polite">
+            {!searching && search.data?.message && (
+              <s-banner tone="critical">{search.data.message}</s-banner>
+            )}
+            {!searching && search.data && !search.data.message && (
+              <s-paragraph>
+                {found.length === 0
+                  ? "該当するテスト顧客がいません。"
+                  : search.data.truncated
+                    ? `該当する顧客のうち${found.length}人を表示しています。検索語で絞り込んでください。`
+                    : `${found.length}人が該当しました。`}
+              </s-paragraph>
+            )}
+          </div>
+          <s-select
+            label="注文するテスト顧客"
+            value={customer?.id ?? "auto"}
             disabled={busy}
-            onClick={() => setConfirmedCount(count)}
+            onChange={(event) => {
+              const id = event.currentTarget.value;
+              setCustomer(options.find((option) => option.id === id) ?? null);
+            }}
+          >
+            <s-option value="auto">指定しない（自動で選択）</s-option>
+            {options.map(({ id, label }) => (
+              <s-option key={id} value={id}>
+                {label}
+              </s-option>
+            ))}
+          </s-select>
+          <s-button
+            commandFor="confirm-orders"
+            command="--show"
+            disabled={busy}
           >
             内容を確認
           </s-button>
         </s-stack>
-      ) : (
-        <Form method="post">
-          <input type="hidden" name="intent" value="generate" />
-          <input type="hidden" name="runId" value={runId} />
-          <input type="hidden" name="count" value={confirmedCount} />
-          <s-stack gap="base">
-            <s-paragraph>対象ストア {shop}</s-paragraph>
-            <s-paragraph>
-              生成済み顧客と既存の商品バリエーションを使い、1注文につき商品1点のテスト注文を
-              {confirmedCount}件作成します。
-            </s-paragraph>
-            <s-button variant="primary" type="submit" disabled={busy}>
-              注文を生成
-            </s-button>
-            <s-button
-              type="button"
-              disabled={busy}
-              onClick={() => setConfirmedCount(null)}
-            >
-              件数を変更
-            </s-button>
-          </s-stack>
-        </Form>
-      )}
-    </s-section>
+      </s-section>
+      <s-modal ref={modal} id="confirm-orders" heading="注文の生成内容を確認">
+        <s-stack gap="base">
+          {message && <s-banner tone="critical">{message}</s-banner>}
+          <s-paragraph>対象ストア {shop}</s-paragraph>
+          <s-paragraph>生成件数 {count}件</s-paragraph>
+          <s-paragraph>
+            テスト顧客{" "}
+            {customer?.label ?? "指定なし（生成済み顧客から自動で1人を選択）"}
+          </s-paragraph>
+          <s-paragraph>
+            既存の商品バリエーションを使い、1注文につき商品1点のテスト注文を作成します。
+          </s-paragraph>
+        </s-stack>
+        <s-button
+          slot="primary-action"
+          variant="primary"
+          loading={submitting}
+          disabled={busy}
+          onClick={() =>
+            void submit(
+              {
+                intent: "generate",
+                runId,
+                count,
+                customerId: customer?.id ?? "",
+              },
+              { method: "post" },
+            )
+          }
+        >
+          注文を生成
+        </s-button>
+        <s-button
+          slot="secondary-actions"
+          commandFor="confirm-orders"
+          command="--hide"
+        >
+          閉じる
+        </s-button>
+      </s-modal>
+    </>
   );
 }
 
@@ -198,12 +308,9 @@ export default function Orders() {
     useLoaderData<typeof loader>();
   const message = useActionData<{ message: string }>()?.message;
   const navigation = useNavigation();
-  const [searchParams] = useSearchParams();
   const { state: revalidationState, revalidate } = useRevalidator();
   const active = job?.status === "pending" || job?.status === "running";
   const busy = active || navigation.state !== "idle";
-  const newOrderParams = new URLSearchParams(searchParams);
-  newOrderParams.delete("runId");
 
   useEffect(() => {
     if (!active || revalidationState !== "idle" || navigation.state !== "idle")
@@ -214,7 +321,14 @@ export default function Orders() {
 
   return (
     <s-page heading="注文生成">
-      {!result && <OrderForm shop={shop} runId={runId} busy={busy} />}
+      <OrderForm
+        shop={shop}
+        runId={runId}
+        resultRunId={result?.runId}
+        busy={busy}
+        submitting={navigation.state !== "idle"}
+        message={message}
+      />
       <div aria-live="polite">
         {job?.status === "pending" && <s-paragraph>実行待ちです。</s-paragraph>}
         {job?.status === "running" && <s-paragraph>処理中です。</s-paragraph>}
@@ -271,13 +385,6 @@ export default function Orders() {
                   {job?.error ? "処理を再開" : "Shopifyで実行結果を照合"}
                 </s-button>
               </Form>
-            )}
-            {!active && (
-              <s-paragraph>
-                <Link to={{ search: newOrderParams.toString() }}>
-                  別の注文を作成
-                </Link>
-              </s-paragraph>
             )}
           </s-section>
         )}

@@ -20,6 +20,7 @@ import {
   getOrderRun,
   transitionOrder,
 } from "../app/db/generated-orders.server";
+import { recordDeletion } from "../app/db/generated-data-cleanup.server";
 import {
   claimGenerationJob,
   enqueueCustomerJob,
@@ -30,6 +31,7 @@ import {
 } from "../app/db/generation-jobs.server";
 import History, { loader as historyLoader } from "../app/routes/app.history";
 import Orders, { action, loader } from "../app/routes/app.orders";
+import { action as searchCustomers } from "../app/routes/app.orders_.customers";
 import { processNextGenerationJob } from "../app/services/generation-worker.server";
 import { authenticate, unauthenticated } from "../app/shopify.server";
 
@@ -181,13 +183,115 @@ test("validates counts and scopes submissions and results to the authenticated s
   }
   const resultMarkup = await renderOrders(`?host=shopify-test&runId=${runId}`);
   expect(resultMarkup).toContain("作成済み");
-  expect(resultMarkup).not.toContain("内容を確認");
-  expect(resultMarkup).toMatch(
-    /href="\/app\/orders\?host=shopify-test"[^>]*>別の注文を作成/,
-  );
+  expect(resultMarkup).toContain("内容を確認");
   const formMarkup = await renderOrders("?host=shopify-test");
-  expect(formMarkup).toMatch(/<s-button [^>]*type="button"[^>]*>内容を確認/);
+  expect(formMarkup).toMatch(/<s-button [^>]*command="--show"[^>]*>内容を確認/);
   expect(formMarkup).not.toContain("実行結果");
+});
+
+test("searches only available generated customers of the signed-in store", async () => {
+  const store = setup("customer-search");
+  const runId = randomUUID();
+  const ids = [1, 2, 3].map((n) => `gid://shopify/Customer/${100 + n}`);
+  reserveCustomerRun(store.shop, runId, 3).forEach((row, index) => {
+    const saved = transitionCustomer(row, "completed", ids[index]);
+    if (index === 2) {
+      const target = { position: saved.position, id: ids[index] };
+      recordDeletion(store.shop, saved.runId, "customers", target, "deleted");
+    }
+  });
+  const node = (id: string, firstName: string, email: string) => ({
+    id,
+    firstName,
+    lastName: "山田",
+    displayName: `${firstName} 山田`,
+    defaultEmailAddress: { emailAddress: email },
+  });
+  const search = async (term: string, target = store) => {
+    target.authenticate();
+    const request = new Request("https://test.example/app/orders/customers", {
+      method: "POST",
+      body: new URLSearchParams({ term }),
+    });
+    return (await searchCustomers({ request } as ActionFunctionArgs)).data;
+  };
+  const respond = () =>
+    store.graphql.mockResolvedValueOnce(
+      response({
+        nodes: [
+          node(ids[0], "太郎", "taro@example.com"),
+          node(ids[1], "花子", "hanako@example.com"),
+        ],
+      }),
+    );
+
+  respond();
+  expect((await search("山田太郎")).customers).toEqual([
+    { id: ids[0], label: "太郎 山田（taro@example.com）" },
+  ]);
+  expect(store.graphql.mock.calls[0][1]?.variables?.ids).toEqual(
+    ids.slice(0, 2),
+  );
+  respond();
+  expect((await search("HANAKO@")).customers).toMatchObject([{ id: ids[1] }]);
+  const other = setup("other-customer-search");
+  expect((await search("", other)).customers).toEqual([]);
+  expect(other.graphql).not.toHaveBeenCalled();
+  store.graphql.mockRejectedValueOnce(new Error("network"));
+  expect((await search("")).message).toContain("検索できませんでした");
+});
+
+test("uses the chosen customer and never substitutes another", async () => {
+  const store = setup("chosen-customer");
+  const [first, second] = reserveCustomerRun(store.shop, randomUUID(), 2);
+  const chosen = "gid://shopify/Customer/202";
+  transitionCustomer(first, "completed", "gid://shopify/Customer/201");
+  transitionCustomer(second, "completed", chosen);
+
+  const runId = randomUUID();
+  const submit = (id: string, customer: string) => {
+    store.authenticate();
+    store.graphql.mockResolvedValueOnce(devStore());
+    const url = new URL("https://test.example/app/orders");
+    const request = new Request(url, {
+      method: "POST",
+      body: new URLSearchParams({
+        intent: "generate",
+        count: "1",
+        runId: id,
+        customerId: customer,
+      }),
+    });
+    return action({ request, url } as ActionFunctionArgs);
+  };
+  expect((await submit(runId, "gid://shopify/Customer/999")).status).toBe(400);
+  expect(getOrderRun(store.shop, runId)).toEqual([]);
+  expect((await submit(runId, chosen)).status).toBe(303);
+  store.graphql
+    .mockResolvedValueOnce(devStore())
+    .mockResolvedValueOnce(input())
+    .mockResolvedValueOnce(response({ nodes: [{ id: chosen }] }))
+    .mockResolvedValueOnce(created());
+  await store.runWorker();
+  expect(store.graphql.mock.lastCall?.[1]?.variables?.order.customer).toEqual({
+    toAssociate: { id: chosen },
+  });
+
+  const missingRun = randomUUID();
+  await submit(missingRun, chosen);
+  store.graphql.mockClear();
+  store.graphql
+    .mockResolvedValueOnce(devStore())
+    .mockResolvedValueOnce(input())
+    .mockResolvedValueOnce(response({ nodes: [null] }));
+  await store.runWorker();
+  expect(getGenerationJob(store.shop, missingRun)).toMatchObject({
+    status: "failed",
+    error: "selected_customer",
+    customerId: chosen,
+  });
+  expect(store.graphql).toHaveBeenCalledTimes(3);
+  expect(store.graphql.mock.lastCall?.[1]?.variables?.ids).toEqual([chosen]);
 });
 
 test.each([
