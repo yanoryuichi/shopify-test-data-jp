@@ -276,6 +276,7 @@ export default function Customers() {
           )}
           {useAlias && (
             <s-banner tone="warning">
+              ご自身が管理している、またはテスト利用の許可を得ているメールアドレスのみ指定してください。
               Shopify
               Flowや外部アプリの設定によっては、指定した受信先にメールが届く可能性があります。入力したアドレスは、処理の再開や照合が不要になるまでアプリに一時保存します。
             </s-banner>
