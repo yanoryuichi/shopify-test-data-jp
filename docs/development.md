@@ -75,7 +75,7 @@ Fly.ioの `personal` 組織にある `testdata-jp-mvp` を使用する。構成�
 
 ### MVPの開発環境とDocker
 
-Shopifyアプリの開発とCodexの実行は、引き続きWSL1のDebianで行う。MVPの実装中は起動・認証・Webhookなどの基本動作を確認する。複数プロセスからのSQLiteへの書き込みなど、並行動作の検証はMVP終盤に、その構成が必要になった時点で行う。
+Shopifyアプリの開発とコーディングエージェントの実行は、引き続きWSL1のDebianで行う。MVPの実装中は起動・認証・Webhookなどの基本動作を確認する。複数プロセスからのSQLiteへの書き込みなど、並行動作の検証はMVP終盤に、その構成が必要になった時点で行う。
 
 コンテナが必要になったら、WSL2上のDocker EngineにWSL1のDocker CLIから `DOCKER_HOST` を指定して接続する構成を試す。接続にはSSHを使える。この環境での接続は未検証。bind mountのパスはDocker Engineが動くホストを基準に解決される。開発ディレクトリのbind mountやボリュームを使った開発・検証が必要になった段階で、開発環境をWSL2に移す。[Dockerのリモート接続](https://docs.docker.com/engine/security/protect-access/)・[bind mountの仕様](https://docs.docker.com/engine/storage/bind-mounts/)
 
@@ -109,23 +109,25 @@ git diff
 
 ### GitHub Issuesによるタスク管理
 
-個別の開発タスクはGitHub Issuesで管理する。Codex CLIはGitHub CLI（`gh`）でIssueの本文と関連コメントを確認してから実装に着手する。Issueと既存の設計資料に矛盾がある場合は、ユーザーに確認する。
+個別の開発タスクはGitHub Issuesで管理する。コーディングエージェントはGitHub CLI（`gh`）でIssueの本文と関連コメントを確認してから実装に着手する。Issueと既存の設計資料に矛盾がある場合は、ユーザーに確認する。
 
 Issueには背景・目的、作業内容、完了条件、対象外、参照資料などを記載する。
 
 #### PR中心の開発フロー
 
-1. ChatGPTがユーザーと仕様を検討し、承認を得てIssueを作成する。
-2. Codex CLIが承認済みの管理項目を補完し、作業ブランチで実装・テストする。ユーザーの承認を得てコミットし、作業ブランチをpushする。
-3. ChatGPTが承認を得て `develop` 向けのPRを作成する。対応するLabelを付け、本文に `Closes #番号`、変更内容、テスト結果を記載する。PR作成前のChatGPTによる差分レビューやローカルのdiffの貼り付けは原則不要。
-4. ChatGPTがPRのheadをレビューし、指摘をPRに記録する。Codex CLIは `gh` でレビュー本文、インラインレビューコメント、通常コメントを取得し、同じブランチで修正・テストする。ユーザーの承認を得て追加コミットをpushし、ChatGPTが同じPRの最新headを再レビューする。
+1. AIチャットサービスがユーザーと仕様を検討し、承認を得てIssueを作成する。
+2. コーディングエージェントが承認済みの管理項目を補完し、作業ブランチで実装・テストする。Issueの全タスクと必要な検証が完了したら、ユーザーにコミット・pushの承認を求める。承認を得てコミットし、作業ブランチをpushする。push完了後、ユーザーに「Issue #XX は完了しました。PR作成可能です。」と伝える（`XX` は対象のIssue番号）。作業・検証・承認待ちなどが残っている場合は、この通知をせず残項目を伝える。
+3. PRの作成者が承認を得て `develop` 向けのPRを作成する。作成者はユーザー、コーディングエージェント、AIチャットサービスのいずれでもよい。対応するLabelを付け、本文に `Closes #番号`、変更内容、テスト結果を記載する。PR作成前のAIチャットサービスによる差分レビューやローカルのdiffの貼り付けは原則不要。
+4. AIチャットサービスがPRのheadをレビューし、指摘をPRに記録する。コーディングエージェントは `gh` でレビュー本文、インラインレビューコメント、通常コメントを取得し、同じブランチで修正・テストする。ユーザーの承認を得て追加コミットをpushし、AIチャットサービスが同じPRの最新headを再レビューする。
 5. ユーザーが必要に応じてPRをレビューし、最終的なSquash mergeを判断する。関連IssueのStatusをPR作成後とマージ後に取得し、それぞれ `In review`、`Done` への自動遷移を確認する。マージ後はIssueのStateも確認する。
+
+手順2の通知は実装完了とPR作成準備を示すもので、Issueの完了ではない。通知の時点ではStatusを `Done` にせず、手順5のとおりPR作成後とマージ後に自動遷移を確認する。通知をきっかけにコミット、push、PR作成、Issueのクローズを自動実行しない。ユーザー、コーディングエージェント、AIチャットサービスの定義は [AGENTS.md](../AGENTS.md#github-issuesによるタスク管理) を参照する。
 
 調査のみの場合は、ブランチやPRを作らずに、ユーザーの承認を得てIssueへ結果を投稿し、ユーザーの確認をもって完了できる。GitHub上の変更とコミット・pushの承認ルールはこの場合も適用する。
 
 #### Issue Type・Label・ブランチ名
 
-Issue Typeを正式なタスク分類とする。ChatGPTのGitHubプラグインとの互換性のため、Issueには対応するLabelを併用する。PRの分類にも同じLabelを使う。
+Issue Typeを正式なタスク分類とする。AIチャットサービスのGitHub連携（ChatGPTのGitHubプラグインなど）との互換性のため、Issueには対応するLabelを併用する。PRの分類にも同じLabelを使う。
 
 | Issue Type | Label | ブランチのプレフィックス | 用途 |
 |---|---|---|---|
@@ -148,12 +150,12 @@ Issue Typeを正式なタスク分類とする。ChatGPTのGitHubプラグイン
 
 依存関係をOrderより優先し、Statusと着手条件も確認する。Order、Priority、Effortは全6 TypeとType未設定のIssueにPin済み。Start dateとTarget dateは当面使用しない。
 
-#### ChatGPTで作成したIssueの補完
+#### AIチャットサービスで作成したIssueの補完
 
-1. ChatGPTはIssueを作成するときに分類用のLabelを設定する。ユーザーと決めたType・Orderなどの管理値は本文にも記載する。
-2. Codex CLIは本文、関連コメント、Type、Label、既存のフィールド値を確認する。Typeと分類用Labelの片方が未設定なら、対応表に従って承認済みの範囲で補完する。両方が設定済みで不一致ならユーザーに確認する。
+1. AIチャットサービスはIssueを作成するときに分類用のLabelを設定する。ユーザーと決めたType・Orderなどの管理値は本文にも記載する。
+2. コーディングエージェントは本文、関連コメント、Type、Label、既存のフィールド値を確認する。Typeと分類用Labelの片方が未設定なら、対応表に従って承認済みの範囲で補完する。両方が設定済みで不一致ならユーザーに確認する。
 3. 順序と依存関係を確認し、承認されたOrderを設定する。Priority・Effortを設定する場合もユーザーの指示に従う。
-4. APIで再取得し、指定値と既存の管理情報を照合する。プラグインがType・Fieldsに対応した後も、TypeとLabelの同期方針を維持する。
+4. APIで再取得し、指定値と既存の管理情報を照合する。GitHub連携がType・Fieldsに対応した後も、TypeとLabelの同期方針を維持する。
 
 #### `gh api` によるType・Fieldsの確認と変更
 
@@ -231,9 +233,14 @@ Issue #20ではType DocsとOrder 5を設定した後に、Priorityだけを送�
 
 基本の遷移は `Backlog` → `Todo` → `In progress` → `In review` → `Done` とする。レビューで修正が必要になったら `In progress` に戻す。保留時は `Backlog` に戻し、理由をIssueにコメントする。着手可能になったら `Todo` に移す。PRを伴わない調査はユーザーが結果を確認した時点で完了とする。
 
+コーディングエージェントは、ユーザーとのやり取りに応じて次のようにStatusを扱う。
+
+- `Backlog` のIssueの確認を求められた場合: 本文・コメント、依存関係、保留理由、設計資料との矛盾を調べて着手可能か判断する。着手可能なら `Todo` への変更を提案し、ユーザーの承認を得てから変更する。着手できない場合は理由を伝える。
+- `Backlog` または `Todo` のIssueの開始を依頼された場合: 開始の依頼をStatus変更の指示とみなし、「Issue #XX のStatusを `In progress` にします」と通知してから変更し、作業に着手する。`Backlog` のIssueで依存関係や未確定事項が残っている場合は、変更せずにユーザーに確認する。
+
 GitHubは担当者の割り当てやPRの関連付けなどでStatusを自動更新することがある。`Done`、`Not planned`、`Duplicate` はIssueをクローズする。Issueの作成・編集・コメント投稿・Status変更・クローズ、コミット、push、PR作成、マージはユーザーの指示に従って行う。[GitHub公式のIssue Statusesガイド](https://docs.github.com/en/issues/tracking-your-work-with-issues/learning-about-issues/about-issue-statuses)
 
-ChatGPTのGitHubプラグインのIssue作成・更新ツールでは現在Statusを直接指定できない。StatusはCodex CLIの `gh api` またはGitHubのウェブ画面で変更する。プラグインが対応したら、同じ運用のままChatGPTでも直接操作できる。
+ChatGPTのGitHubプラグインのIssue作成・更新ツールでは現在Statusを直接指定できない。AIチャットサービスのGitHub連携でStatusを指定できない場合は、コーディングエージェントの `gh api` またはGitHubのウェブ画面で変更する。GitHub連携が対応したら、同じ運用のままAIチャットサービスでも直接操作できる。
 
 #### `gh api` によるStatus確認と変更
 
@@ -364,7 +371,7 @@ const exampleEmail = "testdata-1@example.com";
 - https://shopify.dev/docs/apps/build/ai-toolkit
 - https://github.com/Shopify/shopify-app-template-react-router
 
-公式テンプレートのAGENTS.mdにあるShopify AI Toolkit利用指示を維持する。Codex CLIを中心に開発し、CLAUDE.mdは `@AGENTS.md` の参照を維持する。エージェントホストへのツール導入はユーザーの事前承認を得る。認証情報はコミットしない。
+公式テンプレートのAGENTS.mdにあるShopify AI Toolkit利用指示を維持する。コーディングエージェント（現在はCodex CLIが中心）で開発し、CLAUDE.mdは `@AGENTS.md` の参照を維持する。エージェントホストへのツール導入はユーザーの事前承認を得る。認証情報はコミットしない。
 
 ## ドキュメント管理
 

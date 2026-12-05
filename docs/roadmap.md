@@ -25,6 +25,7 @@ MVPはWSL1のDebianで進める。コンテナが必要な場合はWSL2上のDoc
 - [x] プライベートView `Development Board` でStatus別の列とOrder昇順の表示を確認（[作成手順](development.md#development-boardの作成手順)）
 - [x] 既存16件のTypeとLabelの一致、#5〜#19のOrder 10〜150、#3の `closed` / `Done` 維持を確認
 - [x] Issue Types・Issue Fieldsの運用を文書化して `develop` に反映（[#20](https://github.com/yanoryuichi/shopify-test-data-jp/issues/20)、[PR #21](https://github.com/yanoryuichi/shopify-test-data-jp/pull/21)）
+- [ ] コーディングエージェント共通のPR作成準備完了の通知ルールと、`Backlog` / `Todo` からのStatus変更ルールを文書化（[#47](https://github.com/yanoryuichi/shopify-test-data-jp/issues/47)、作業ブランチ `docs/47-pr-ready-notification`、PR作成・マージ待ち）
 - [x] DrizzleとShopify公式セッションストレージの互換性調査と、WSL1での `better-sqlite3` の基本動作確認（[#5](https://github.com/yanoryuichi/shopify-test-data-jp/issues/5)）
 - [x] 公式テンプレートのPrismaセッション保存を、Shopify公式のDrizzleアダプターと `better-sqlite3` に切り替える（[#6](https://github.com/yanoryuichi/shopify-test-data-jp/issues/6)）
 - [x] 開発ストアで起動・認証・サンプル商品生成、ローカルでスコープ更新・アンインストールWebhookの回帰確認
