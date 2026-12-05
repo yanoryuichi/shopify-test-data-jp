@@ -8,8 +8,14 @@ import type { ActionFunctionArgs } from "react-router";
 import { afterAll, expect, test, vi } from "vitest";
 import * as v from "valibot";
 
-import { customerCountSchema } from "../app/customer-generation";
 import {
+  customerBaseEmailSchema,
+  customerCountSchema,
+  customerRunEmail,
+} from "../app/customer-generation";
+import { recordDeletion } from "../app/db/generated-data-cleanup.server";
+import {
+  getCustomerBaseEmail,
   getCustomerRun,
   reserveCustomerRun,
   transitionCustomer,
@@ -538,4 +544,191 @@ test("the worker rechecks the development store before any mutations", async () 
   });
   expect(graphql).toHaveBeenCalledTimes(1);
   expect(getCustomerRun(shop, runId)[0].status).toBe("pending");
+});
+
+test("accepts only plain base addresses on supported domains", () => {
+  expect(v.parse(customerBaseEmailSchema, " Foo.Bar@Gmail.com ")).toBe(
+    "foo.bar@gmail.com",
+  );
+  for (const domain of [
+    "outlook.com",
+    "outlook.jp",
+    "hotmail.com",
+    "hotmail.co.jp",
+    "live.jp",
+    "live.com",
+    "msn.com",
+  ]) {
+    const email = `foo_bar@${domain}`;
+    expect(v.parse(customerBaseEmailSchema, email)).toBe(email);
+  }
+  for (const input of [
+    null,
+    "",
+    "foo",
+    "foo+bar@gmail.com",
+    "foo@example.com",
+    "foo@outlook.co.jp",
+    "foo@gmail.com.example",
+    '"foo"@gmail.com',
+    ".foo@gmail.com",
+    "foo..bar@gmail.com",
+    "foo@bar@gmail.com",
+    `${"a".repeat(49)}@gmail.com`,
+  ]) {
+    expect(v.safeParse(customerBaseEmailSchema, input).success).toBe(false);
+  }
+});
+
+test("builds distinct aliases per run within the local part limit", () => {
+  const first = customerRunEmail(randomUUID(), 1, "foo@gmail.com");
+  expect(first).toMatch(/^foo\+tdjp[0-9a-f]{8}-1@gmail\.com$/);
+  expect(customerRunEmail(randomUUID(), 1, "foo@gmail.com")).not.toBe(first);
+  const longest = customerRunEmail(
+    randomUUID(),
+    10,
+    `${"a".repeat(48)}@gmail.com`,
+  );
+  expect(longest.split("@")[0]).toHaveLength(64);
+});
+
+test("rejects an invalid alias address at the route without reserving a run", async () => {
+  const { admin, graphql } = mockAdmin();
+  const runId = randomUUID();
+  vi.mocked(authenticate.admin).mockResolvedValue({
+    admin,
+    session: { shop },
+  } as Awaited<ReturnType<typeof authenticate.admin>>);
+  graphql.mockResolvedValueOnce(devStore());
+  const url = new URL("/app/customers", "https://app.example");
+  const request = new Request(url, {
+    method: "POST",
+    body: new URLSearchParams({
+      intent: "generate",
+      runId,
+      count: "1",
+      emailSource: "alias",
+      baseEmail: "foo@example.com",
+    }),
+  });
+  const response = await action({
+    request,
+    url,
+    context: {},
+    params: {},
+  } as ActionFunctionArgs);
+  expect(response.status).toBe(400);
+  expect(getCustomerRun(shop, runId)).toEqual([]);
+});
+
+test("keeps the base address only while a retry or reconciliation can need it", async () => {
+  const { admin, graphql } = mockAdmin();
+  const runId = randomUUID();
+  const baseEmail = "foo@gmail.com";
+  vi.mocked(authenticate.admin).mockResolvedValue({
+    admin,
+    session: { shop },
+  } as Awaited<ReturnType<typeof authenticate.admin>>);
+  graphql
+    .mockResolvedValueOnce(devStore())
+    .mockResolvedValueOnce(customerAccess());
+  const url = new URL("/app/customers", "https://app.example");
+  const response = await action({
+    request: new Request(url, {
+      method: "POST",
+      body: new URLSearchParams({
+        intent: "generate",
+        runId,
+        count: "1",
+        emailSource: "alias",
+        baseEmail,
+      }),
+    }),
+    url,
+    context: {},
+    params: {},
+  } as ActionFunctionArgs);
+  expect(response.status).toBe(303);
+  expect(response.headers.get("Location")).not.toContain("foo");
+
+  const email = customerRunEmail(runId, 1, baseEmail);
+  mockOfflineAdmin(admin);
+  graphql
+    .mockResolvedValueOnce(devStore())
+    .mockResolvedValueOnce(customerAccess())
+    .mockRejectedValueOnce(new Error("disconnected"))
+    .mockResolvedValueOnce(
+      Response.json({
+        data: { customers: { nodes: [], pageInfo: { hasNextPage: false } } },
+      }),
+    );
+  await processNextGenerationJob();
+  expect(getCustomerBaseEmail(shop, runId)).toBe(baseEmail);
+
+  enqueueCustomerJob(shop, runId, { mode: "reconcile" });
+  mockOfflineAdmin(admin);
+  graphql
+    .mockResolvedValueOnce(devStore())
+    .mockResolvedValueOnce(customerAccess())
+    .mockResolvedValueOnce(
+      Response.json({
+        data: {
+          customers: {
+            nodes: [
+              {
+                id: customerId,
+                tags: [`testdata-jp-${runId}-1`],
+                defaultEmailAddress: { emailAddress: email },
+                defaultAddress: null,
+              },
+            ],
+            pageInfo: { hasNextPage: false },
+          },
+        },
+      }),
+    );
+  await processNextGenerationJob();
+  const create = graphql.mock.calls.find(([query]) =>
+    String(query).includes("GenerateTestCustomer"),
+  );
+  expect(create?.[1]?.variables?.input?.email).toBe(email);
+  // The address registration is still outstanding.
+  expect(getCustomerBaseEmail(shop, runId)).toBe(baseEmail);
+
+  enqueueCustomerJob(shop, runId, { mode: "retry-addresses" });
+  mockOfflineAdmin(admin);
+  graphql
+    .mockResolvedValueOnce(devStore())
+    .mockResolvedValueOnce(customerAccess())
+    .mockResolvedValueOnce(createAddress());
+  await processNextGenerationJob();
+  expect(getGenerationJob(shop, runId)?.status).toBe("completed");
+  expect(getCustomerBaseEmail(shop, runId)).toBeNull();
+});
+
+test("clears the base address when the unfinished customer is deleted", () => {
+  const runId = randomUUID();
+  enqueueCustomerJob(shop, runId, {
+    mode: "generate",
+    count: 1,
+    baseEmail: "foo@outlook.com",
+  });
+  const [row] = getCustomerRun(shop, runId);
+  transitionCustomer(row, "address_failed", customerId);
+  recordDeletion(
+    shop,
+    runId,
+    "customers",
+    { position: 1, id: customerId },
+    "rejected",
+  );
+  expect(getCustomerBaseEmail(shop, runId)).toBe("foo@outlook.com");
+  recordDeletion(
+    shop,
+    runId,
+    "customers",
+    { position: 1, id: customerId },
+    "deleted",
+  );
+  expect(getCustomerBaseEmail(shop, runId)).toBeNull();
 });

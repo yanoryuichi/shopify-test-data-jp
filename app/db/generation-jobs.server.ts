@@ -2,6 +2,7 @@ import { and, asc, eq, notInArray } from "drizzle-orm";
 
 import db from "../db.server";
 import {
+  clearUnneededBaseEmail,
   getCustomerRun,
   isAvailableCustomer,
   reserveCustomerRun,
@@ -13,7 +14,7 @@ import {
 
 export type GenerationJob = typeof jobs.$inferSelect;
 type Request =
-  | { mode: "generate"; count: number }
+  | { mode: "generate"; count: number; baseEmail?: string }
   | { mode: "retry-addresses" | "reconcile" | "resume" };
 
 function jobKey(shop: string, runId: string) {
@@ -46,11 +47,13 @@ export function enqueueCustomerJob(
 
       const rows = getCustomerRun(shop, runId);
       let mode: GenerationJob["mode"];
+      let baseEmail: string | undefined;
       switch (request.mode) {
         case "generate":
           if (existing || rows.length) return;
           reserveCustomerRun(shop, runId, request.count);
           mode = "generate";
+          baseEmail = request.baseEmail;
           break;
         case "resume":
           if (!existing?.error) return;
@@ -90,7 +93,7 @@ export function enqueueCustomerJob(
         queuedAt: new Date(),
       };
       tx.insert(jobs)
-        .values({ shop, runId, kind: "customers", ...queued })
+        .values({ shop, runId, kind: "customers", baseEmail, ...queued })
         .onConflictDoUpdate({ target: [jobs.shop, jobs.runId], set: queued })
         .run();
     },
@@ -204,4 +207,5 @@ export function finishGenerationJob(
     .set({ status, error })
     .where(and(jobKey(job.shop, job.runId), eq(jobs.status, "running")))
     .run();
+  if (job.kind === "customers") clearUnneededBaseEmail(job.shop, job.runId);
 }

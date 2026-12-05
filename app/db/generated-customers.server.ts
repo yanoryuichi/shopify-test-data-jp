@@ -12,6 +12,7 @@ import {
 import db from "../db.server";
 import {
   generatedCustomerTable as customers,
+  generationJobTable as jobs,
   unavailableDeletionStatuses,
 } from "./schema";
 
@@ -35,7 +36,9 @@ export function getGeneratedCustomerIds(shop: string) {
         isNotNull(customers.customerId),
         or(
           isNull(customers.deletionStatus),
-          notInArray(customers.deletionStatus, [...unavailableDeletionStatuses]),
+          notInArray(customers.deletionStatus, [
+            ...unavailableDeletionStatuses,
+          ]),
         ),
       ),
     )
@@ -107,4 +110,28 @@ export function transitionCustomer(
     )
     .returning()
     .get();
+}
+
+export function getCustomerBaseEmail(shop: string, runId: string) {
+  return db
+    .select({ baseEmail: jobs.baseEmail })
+    .from(jobs)
+    .where(and(eq(jobs.shop, shop), eq(jobs.runId, runId)))
+    .get()?.baseEmail;
+}
+
+// Unfinished rows keep the address: creation and reconciliation search by it.
+export function clearUnneededBaseEmail(shop: string, runId: string) {
+  const needed = getCustomerRun(shop, runId).some(
+    (row) =>
+      row.status !== "completed" &&
+      row.status !== "create_failed" &&
+      row.deletionStatus !== "deleted" &&
+      row.deletionStatus !== "absent",
+  );
+  if (needed) return;
+  db.update(jobs)
+    .set({ baseEmail: null })
+    .where(and(eq(jobs.shop, shop), eq(jobs.runId, runId)))
+    .run();
 }

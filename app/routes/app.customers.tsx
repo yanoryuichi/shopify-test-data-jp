@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Form,
   data,
@@ -8,13 +8,19 @@ import {
   useLoaderData,
   useNavigation,
   useRevalidator,
+  useSubmit,
   type LoaderFunctionArgs,
 } from "react-router";
 import * as v from "valibot";
 
 import { RunTargets } from "../components/run-targets";
 import {
+  aliasEmailDomains,
+  baseEmailMessage,
+  customerBaseEmailSchema,
   customerCountSchema,
+  customerEmailSourceSchema,
+  customerRunEmail,
   customerRunIdSchema,
   maxCustomerCount,
 } from "../customer-generation";
@@ -57,7 +63,8 @@ export async function loader({ request }: LoaderFunctionArgs) {
       shop: session.shop,
       runId: randomUUID(),
       result: result?.total ? result : null,
-      job,
+      // Keep the stored base address out of the page data.
+      job: job ? { status: job.status, error: job.error } : null,
       targets,
     },
     { headers: { "Cache-Control": "private, no-store" } },
@@ -90,6 +97,22 @@ export const action = developmentStoreAction(
       );
     }
 
+    const emailSource = v.safeParse(
+      customerEmailSourceSchema,
+      form?.get("emailSource") ?? "example",
+    );
+    const baseEmail = v.safeParse(
+      customerBaseEmailSchema,
+      form?.get("baseEmail"),
+    );
+    if (
+      intent === "generate" &&
+      (!emailSource.success ||
+        (emailSource.output === "alias" && !baseEmail.success))
+    ) {
+      return Response.json({ message: baseEmailMessage }, { status: 400 });
+    }
+
     const access = await checkCustomerGenerationAccess(admin);
     if (access === "denied") {
       return Response.json(
@@ -112,6 +135,10 @@ export const action = developmentStoreAction(
         enqueueCustomerJob(session.shop, runId.output, {
           mode: intent,
           count: count.output,
+          baseEmail:
+            emailSource.output === "alias" && baseEmail.success
+              ? baseEmail.output
+              : undefined,
         });
       }
     } else {
@@ -149,10 +176,24 @@ export default function Customers() {
   const navigation = useNavigation();
   const { state: revalidationState, revalidate } = useRevalidator();
   const [count, setCount] = useState(String(maxCustomerCount));
-  const [confirmedCount, setConfirmedCount] = useState<string | null>(null);
+  const [emailSource, setEmailSource] = useState("example");
+  const [email, setEmail] = useState("");
+  const submit = useSubmit();
+  const modal = useRef<HTMLElementTagNameMap["s-modal"]>(null);
+  const useAlias = emailSource === "alias";
+  const parsedEmail = v.safeParse(customerBaseEmailSchema, email);
+  const baseEmail = useAlias && parsedEmail.success ? parsedEmail.output : "";
+  const validEmail = !useAlias || parsedEmail.success;
+  const submitting = navigation.state !== "idle";
   const active = job?.status === "pending" || job?.status === "running";
   const busy = active || navigation.state !== "idle";
   const message = actionData?.message;
+  const resultRunId = result?.runId;
+
+  // The dialog stays open on errors and closes once the run appears.
+  useEffect(() => {
+    if (resultRunId) modal.current?.hideOverlay?.();
+  }, [resultRunId]);
 
   useEffect(() => {
     if (!active || revalidationState !== "idle" || navigation.state !== "idle")
@@ -164,48 +205,105 @@ export default function Customers() {
   return (
     <s-page heading="顧客生成">
       <s-section heading="生成条件">
-        {confirmedCount === null ? (
-          <s-stack gap="base">
-            <s-select
-              label="生成件数"
-              value={count}
-              onChange={(event) => setCount(event.currentTarget.value)}
+        <s-stack gap="base">
+          <s-select
+            label="生成件数"
+            value={count}
+            onChange={(event) => setCount(event.currentTarget.value)}
+            disabled={busy}
+          >
+            {Array.from(
+              { length: maxCustomerCount },
+              (_, index) => index + 1,
+            ).map((value) => (
+              <s-option key={value} value={String(value)}>
+                {value}件
+              </s-option>
+            ))}
+          </s-select>
+          <s-select
+            label="メールアドレス"
+            value={emailSource}
+            onChange={(event) => setEmailSource(event.currentTarget.value)}
+            disabled={busy}
+          >
+            <s-option value="example">example.com（既定）</s-option>
+            <s-option value="alias">
+              Gmail・Outlook.com（Hotmail・Liveなど）の別名
+            </s-option>
+          </s-select>
+          {useAlias && (
+            <s-email-field
+              label="受信先のメールアドレス"
+              details={`対応ドメイン: ${aliasEmailDomains.join("、")}。「+」付きの宛先で受信できることを事前に確認してください。`}
+              value={email}
+              error={email && !validEmail ? baseEmailMessage : undefined}
+              onInput={(event) => setEmail(event.currentTarget.value)}
               disabled={busy}
-            >
-              {Array.from(
-                { length: maxCustomerCount },
-                (_, index) => index + 1,
-              ).map((value) => (
-                <s-option key={value} value={String(value)}>
-                  {value}件
-                </s-option>
-              ))}
-            </s-select>
-            <s-button disabled={busy} onClick={() => setConfirmedCount(count)}>
-              内容を確認
-            </s-button>
-          </s-stack>
-        ) : (
-          <Form method="post" onSubmit={() => setConfirmedCount(null)}>
-            <input type="hidden" name="intent" value="generate" />
-            <input type="hidden" name="runId" value={runId} />
-            <input type="hidden" name="count" value={confirmedCount} />
-            <s-stack gap="base">
-              <s-paragraph>対象ストア {shop}</s-paragraph>
-              <s-paragraph>
-                日本語の氏名、テスト住所、example.comのメールアドレスを持つ顧客を
-                {confirmedCount}件作成します。
-              </s-paragraph>
-              <s-button variant="primary" type="submit" disabled={busy}>
-                顧客を生成
-              </s-button>
-              <s-button onClick={() => setConfirmedCount(null)} disabled={busy}>
-                件数を変更
-              </s-button>
-            </s-stack>
-          </Form>
-        )}
+            />
+          )}
+          <s-button
+            commandFor="confirm-customers"
+            command="--show"
+            disabled={busy || !validEmail}
+          >
+            内容を確認
+          </s-button>
+        </s-stack>
       </s-section>
+      <s-modal
+        ref={modal}
+        id="confirm-customers"
+        heading="顧客の生成内容を確認"
+      >
+        <s-stack gap="base">
+          {message && <s-banner tone="critical">{message}</s-banner>}
+          <s-paragraph>対象ストア {shop}</s-paragraph>
+          <s-paragraph>
+            日本語の氏名とテスト住所を持つ顧客を{count}件作成します。
+          </s-paragraph>
+          {validEmail && (
+            <>
+              <s-paragraph>生成するメールアドレスの例</s-paragraph>
+              <s-unordered-list>
+                {[...new Set([1, Number(count)])].map((position) => (
+                  <s-list-item key={position}>
+                    {customerRunEmail(runId, position, baseEmail)}
+                  </s-list-item>
+                ))}
+              </s-unordered-list>
+            </>
+          )}
+          {useAlias && (
+            <s-banner tone="warning">
+              ご自身が管理している、またはテスト利用の許可を得ているメールアドレスのみ指定してください。
+              Shopify
+              Flowや外部アプリの設定によっては、指定した受信先にメールが届く可能性があります。入力したアドレスは、処理の再開や照合が不要になるまでアプリに一時保存します。
+            </s-banner>
+          )}
+        </s-stack>
+        <s-button
+          slot="primary-action"
+          variant="primary"
+          loading={submitting}
+          disabled={busy || !validEmail}
+          onClick={() =>
+            void submit(
+              { intent: "generate", runId, count, emailSource, baseEmail },
+              { method: "post" },
+            )
+          }
+        >
+          顧客を生成
+        </s-button>
+        <s-button
+          slot="secondary-actions"
+          commandFor="confirm-customers"
+          command="--hide"
+        >
+          閉じる
+        </s-button>
+      </s-modal>
       <div aria-live="polite">
         {job?.status === "pending" && <s-paragraph>実行待ちです。</s-paragraph>}
         {job?.status === "running" && <s-paragraph>処理中です。</s-paragraph>}

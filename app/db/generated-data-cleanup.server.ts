@@ -1,7 +1,10 @@
 import { and, eq } from "drizzle-orm";
 
 import db from "../db.server";
-import { getCustomerRun } from "./generated-customers.server";
+import {
+  clearUnneededBaseEmail,
+  getCustomerRun,
+} from "./generated-customers.server";
 import { getOrderRun } from "./generated-orders.server";
 import {
   generatedCustomerTable as customers,
@@ -58,4 +61,5 @@ export function recordDeletion(
       ),
     )
     .run();
+  if (kind === "customers") clearUnneededBaseEmail(shop, runId);
 }
