@@ -133,11 +133,13 @@ test("rejects another shop's run and a changed confirmation before Shopify data 
   expect(confirmed).toBeTruthy();
   const markup = await owned.render();
   expect(markup).toContain(owned.shop);
-  expect(markup).toContain("1件目（ID 1）");
+  expect(markup).toContain("1件目 ID 1");
   expect(markup).toContain("1件の削除を実行");
   expect((await foreign.load()).data.details).toBeNull();
   expect((await foreign.submit(confirmed)).status).toBe(409);
   expect(foreign.graphql).toHaveBeenCalledTimes(1);
+  // Showing the page reads labels; count only the rejected submission.
+  owned.graphql.mockClear();
   expect((await owned.submit("0".repeat(64))).status).toBe(409);
   expect(owned.graphql).toHaveBeenCalledTimes(1);
 });

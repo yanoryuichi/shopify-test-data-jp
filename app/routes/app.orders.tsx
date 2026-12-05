@@ -14,11 +14,13 @@ import {
 } from "react-router";
 import * as v from "valibot";
 
+import { RunTargets } from "../components/run-targets";
 import { customerRunIdSchema } from "../customer-generation";
 import {
   enqueueOrderJob,
   getGenerationJob,
 } from "../db/generation-jobs.server";
+import { getRunTargets } from "../services/generated-targets.server";
 import {
   getRecentOrderErrors,
   summarizeOrderRun,
@@ -33,14 +35,24 @@ const orderCounts = ["1", "2", "3", "4", "5"] as const;
 const countSchema = v.pipe(v.picklist(orderCounts), v.transform(Number));
 
 export async function loader({ request }: LoaderFunctionArgs) {
-  const { session } = await authenticate.admin(request);
+  const { admin, session } = await authenticate.admin(request);
   const id = v.safeParse(
     customerRunIdSchema,
     new URL(request.url).searchParams.get("runId"),
   );
   const job = id.success ? getGenerationJob(session.shop, id.output) : null;
+  const [targets = []] =
+    job?.kind === "orders"
+      ? await getRunTargets(
+          admin,
+          session.shop,
+          [{ runId: job.runId, kind: "orders" }],
+          { readLabels: job.status !== "pending" && job.status !== "running" },
+        )
+      : [];
   return data(
     {
+      targets,
       shop: session.shop,
       runId: randomUUID(),
       job:
@@ -182,7 +194,7 @@ function OrderForm({
 }
 
 export default function Orders() {
-  const { shop, runId, job, result, recentErrors } =
+  const { shop, runId, job, result, recentErrors, targets } =
     useLoaderData<typeof loader>();
   const message = useActionData<{ message: string }>()?.message;
   const navigation = useNavigation();
@@ -222,6 +234,12 @@ export default function Orders() {
               </s-list-item>
               <s-list-item>未処理 {result.pending}件</s-list-item>
             </s-unordered-list>
+            {targets.length > 0 && (
+              <>
+                <s-paragraph>作成した注文</s-paragraph>
+                <RunTargets targets={targets} />
+              </>
+            )}
             {result.failed > 0 && (
               <s-banner tone="critical">
                 Shopifyが注文の作成を拒否しました。

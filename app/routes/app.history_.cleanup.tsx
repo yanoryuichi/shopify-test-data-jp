@@ -17,6 +17,7 @@ import {
   cleanGeneratedData,
   getCleanupPlan,
 } from "../services/generated-data-cleanup.server";
+import { getRunTargets } from "../services/generated-targets.server";
 import { authenticate } from "../shopify.server";
 import { developmentStoreAction } from "../store-write-action.server";
 
@@ -30,7 +31,7 @@ const targetSchema = v.object({
 const confirmationSchema = v.pipe(v.string(), v.regex(/^[0-9a-f]{64}$/));
 
 export async function loader({ request }: LoaderFunctionArgs) {
-  const { session } = await authenticate.admin(request);
+  const { admin, session } = await authenticate.admin(request);
   const url = new URL(request.url);
   const target = v.safeParse(
     targetSchema,
@@ -54,6 +55,9 @@ export async function loader({ request }: LoaderFunctionArgs) {
   if (!rows.length)
     return data({ back, details: null }, { status: 404, headers });
   const plan = getCleanupPlan(shop, runId, kind);
+  const [targets] = await getRunTargets(admin, shop, [{ runId, kind }], {
+    readLabels: job?.status !== "pending" && job?.status !== "running",
+  });
   return data(
     {
       back,
@@ -61,11 +65,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
         shop,
         kind,
         runId,
-        rows: rows.map(({ id, position, deletionStatus }) => ({
-          id,
-          position,
-          deletionStatus,
-        })),
+        rows: targets,
         confirmation: plan?.confirmation,
         count: plan?.rows.length ?? 0,
       },
@@ -138,9 +138,9 @@ export default function Cleanup() {
                 対象 {details.kind === "orders" ? "テスト注文" : "テスト顧客"}
               </s-paragraph>
               <s-unordered-list>
-                {details.rows.map(({ id, position, deletionStatus }) => (
+                {details.rows.map(({ label, position, deletionStatus }) => (
                   <s-list-item key={position}>
-                    {position}件目（ID {id.split("/").at(-1)}）{" "}
+                    {position}件目 {label}{" "}
                     {deletionStatus
                       ? deletionMessages[deletionStatus]
                       : "未処理"}
