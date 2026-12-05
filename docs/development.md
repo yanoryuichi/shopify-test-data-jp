@@ -34,11 +34,36 @@ npm run dev:wsl
 
 ### SQLiteの初期化と復旧
 
-開発時の保存先は `data/app.sqlite`、Dockerでは `/data/app.sqlite`。別のファイルを使う場合は、初期化と起動の両方に同じ `SQLITE_DB_PATH` を設定する。Shopify CLIからの開発起動とDockerの `docker-start` はアプリの起動前に `npm run setup` を実行する。ビルド済みのアプリを `npm run start` で直接起動する場合は、先に `npm run setup` を実行する。
+開発時の保存先は `data/app.sqlite`、Dockerでは `/data/app.sqlite`。別のファイルを使う場合は、初期化と起動の両方に同じ `SQLITE_DB_PATH` を設定する。Shopify CLIからの開発起動とDockerコンテナはアプリの起動前に `npm run setup` を実行する。ビルド済みのアプリを `npm run start` で直接起動する場合は、先に `npm run setup` を実行する。
 
 スキーマ変更時は `npm run db:generate -- --name <変更名>` で `drizzle/` のマイグレーションを生成し、SQLとスナップショットを確認する。`npm run setup` は未適用のマイグレーションを実行する。Dockerでデータを永続化する場合は `/data` に書き込み可能なボリュームをマウントする。
 
 新規開発環境では、初回認証で新しいDBにセッションを作る。初期化に失敗して保存すべきデータがない場合は、アプリを停止し、別のファイルを `SQLITE_DB_PATH` に指定して初期化した後、管理画面でアプリを開く。保持すべきデータがある場合は、アプリとDBに接続する処理を停止し、整合性のあるバックアップを別のパスに復元する。そのファイルにマイグレーションを適用して起動と認証を確認し、切り戻しに備えて元ファイルを保管する。DBとバックアップはトークンを含むためアクセスを制限する。
+
+## Fly.io MVP検証環境
+
+Fly.ioの `personal` 組織にある `testdata-jp-mvp` を使用する。構成は東京リージョン（`nrt`）、共有CPU・512MBのMachine 1台、1GBのVolume。アプリ名を変更する場合は `fly.toml` のアプリ名と `shopify.app.flyio.toml` のアプリURL・認証リダイレクトURLを合わせる。既存のShopifyアプリ登録と開発ストアを共用する。24時間稼働の参考見積もりは30日で約5米ドル。自動停止を有効にするためCPU・RAMは稼働時間に応じて課金される。Volume、停止中のルートファイルシステム、通信量は別途料金に反映される。実際の請求は組織のプランと使用量による。[Fly.ioの料金](https://docs.fly.io/about/pricing)
+
+### 初回デプロイとShopify設定
+
+対象組織、アプリ名、料金、変更するShopify設定を提示し、承認された操作を実行する。
+
+1. `fly apps create testdata-jp-mvp --org personal` でアプリを作成する。`fly.toml` のマウント設定により、初回デプロイで東京に `app_data` を作成する。
+2. [Fly.ioの `testdata-jp-mvp` のSecrets画面](https://fly.io/apps/testdata-jp-mvp/secrets)を開く。既存のTestData JPのClient IDを `SHOPIFY_API_KEY`、Client secretを `SHOPIFY_API_SECRET`、`https://testdata-jp-mvp.fly.dev` を `SHOPIFY_APP_URL` として登録する。認証情報はShopify Dev Dashboardの **Settings → Credentials** で確認する。稼働中のアプリで更新した場合は、Secrets画面で **Deploy Secrets** を選択して反映する。Shopifyのスコープはアプリ設定から管理する。[Shopifyの認証情報](https://shopify.dev/docs/apps/build/authentication-authorization/manage-credentials)・[Fly.ioのSecrets画面](https://community.fly.io/t/press-this-button-and-deploy-secrets-from-ui/26286)
+3. リポジトリのルートで `fly deploy --remote-only --ha=false` を実行する。`fly status` と `fly volumes list` でMachine 1台と `/data` 用のVolumeを確認し、`curl -fsS https://testdata-jp-mvp.fly.dev/healthz` で起動を確認する。各起動でマイグレーションが完了してからHTTPサーバーが起動する。
+4. Shopify CLIで `shopify app config validate --config flyio` を実行し、対象のアプリ名と設定を確認する。`shopify app deploy --config flyio` で既存アプリにFly.io向け設定をリリースする。この操作はShopify側のURLとWebhook設定を更新する。スコープ・Webhook設定を変更する場合は、ローカル用の `shopify.app.toml` にも必要な変更を反映する。
+5. ローカル開発サーバーを停止し、開発ストアのDev Consoleまたは `shopify app dev clean` でローカルのプレビューを解除する。承認された開発ストアの管理画面からアプリを開き、初回認証が通ることを確認する。開発に戻るときは `npm run dev` または `npm run dev:wsl` でプレビューを起動する。[開発プレビューの解除](https://shopify.dev/docs/apps/build/cli-for-apps/test-apps-locally)
+
+### 検証と復旧
+
+- 生成した顧客・注文は生成した環境で削除する。Fly.ioの確認時は、生成・履歴表示・削除を済ませてからローカルに戻る。Webhookは承認された開発ストアの操作で確認する。
+- 無通信で停止した後、管理画面を開いて自動起動し、再起動前の履歴が残ることを確認する。回復の確認時は、許可されたテストデータの生成中に `fly machine stop <Machine ID>` を実行し、再アクセス後に処理が回復することとShopify上で重複がないことを照合する。書き込み結果が不明だった対象の扱いは既存の回復処理に従う。
+- バックアップ復元は実トークンを入れていない検証用DBで一度行う。`better-sqlite3` の `Database#backup` で検証用DBをバックアップし、別パスにコピーして `SQLITE_DB_PATH` を指定する。`npm run setup` と `PRAGMA integrity_check` を実行し、投入したセッション・生成履歴のテストレコードを読み出せることを確認する。
+- MVP開発中は定期バックアップを設定しない。DBを失った場合は新規DBを初期化して再認証する。Shopifyに生成済みデータが残っている場合は、対象を確認して管理画面から片付ける。起動時のマイグレーションが失敗した場合は、ログと `SQLITE_DB_PATH` を確認し、移行を修正して再デプロイする。新規DBでの再開を選ぶ場合は `/data` 内の別パスを指定する。
+
+### GitHub Actionsからのデプロイ
+
+アプリ単位のFlyデプロイトークンを期限付きで発行し、GitHub Actionsのシークレット `FLY_API_TOKEN` に登録する。ワークフローが `develop` に入った後、Actionsの **Deploy to Fly.io** を `develop` から手動起動する。実行後にMachine数、ヘルスチェック、アプリの動作を確認する。Shopify側のアプリ設定を変更するときは別途リリースする。[Fly.ioのGitHub Actions連携](https://docs.fly.io/launch/continuous-deployment-with-github-actions)
 
 ### WSL1のトンネル問題
 

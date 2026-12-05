@@ -1,6 +1,9 @@
 FROM node:26-alpine AS build
 WORKDIR /app
 
+# better-sqlite3 can fall back to a native build on Alpine.
+RUN apk add --no-cache build-base python3
+
 COPY package.json package-lock.json ./
 RUN npm ci
 
@@ -12,6 +15,8 @@ FROM node:26-alpine
 WORKDIR /app
 
 ENV NODE_ENV=production \
+    HOST=0.0.0.0 \
+    PORT=3000 \
     SQLITE_DB_PATH=/data/app.sqlite
 
 COPY --from=build /app/package.json ./
@@ -22,4 +27,4 @@ COPY --from=build /app/scripts/migrate.mjs ./scripts/
 COPY --from=build /app/app/db/sqlite.server.mjs ./app/db/
 
 EXPOSE 3000
-CMD ["npm", "run", "docker-start"]
+CMD ["sh", "-c", "npm run setup && exec ./node_modules/.bin/react-router-serve ./build/server/index.js"]
