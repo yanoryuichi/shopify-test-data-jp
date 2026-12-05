@@ -90,11 +90,18 @@ MVPはWSL1のDebianで進める。コンテナが必要な場合はWSL2上のDoc
 
 Fly.ioへのデプロイ環境の構築は [#19](https://github.com/yanoryuichi/shopify-test-data-jp/issues/19) で管理する。
 
+MVP開発中は同じShopifyアプリ登録と開発ストアを使い、Fly.ioでの確認時だけ開発プレビューを切り替える。Fly Machineは自動停止・起動を有効にする。定期バックアップは行わず、検証用DBで復元を一度確認する。初回デプロイとGitHub Actionsからの更新は手動で実行する。[運用手順](development.md#flyio-mvp検証環境)
+
+作業ブランチでDocker、Fly.io、Shopify用のデプロイ設定と手動ワークフローを追加した。`fly config validate`、一時SQLiteでの起動・再起動・バックアップ復元を確認済み。Fly.ioのリモートビルドが成功し、`nrt` にMachine 1台と1GBのVolumeを作成した。`/healthz` はHTTP 200を返し、Fly.ioのヘルスチェックも通過した。ユーザーが `shopify.app.flyio.toml` の検証を通過させ、既存アプリのバージョン `testdata-jp-2` をリリースした。開発ストアの管理画面から初回アクセスするとHTTP 401を返した。Fly.ioのSecrets画面でシークレットを登録・反映した後、TestData JPの表示と、顧客および注文の生成・削除をユーザーが確認した。同じMachineが自動停止した後、管理画面からアプリを開くと再起動し、生成・削除履歴が残っていた。
+
+- 顧客10件の生成リクエストを受けた2秒後にMachineに停止シグナルが送られた。再起動後、同じ履歴は住所登録済み10件、失敗・未処理0件だった。ユーザーがFly.io版で10件を削除し、Shopifyに今回のテスト顧客が残っていないことを確認した。停止時点のジョブ状態は未確認。中断した顧客・注文の書き込みを二重送信せずに照合する挙動は、模擬応答を使う既存テストで確認済み。
+- Shopify CLIで `app/scopes_update` のサンプルを送信し、Fly.ioのハンドラーが受信してHTTP 200を返したことを確認した。実際の権限変更を起点とする購読からの配信と、GitHub Actionsからのデプロイは未検証。
+
 - [ ] Fly.ioの最新料金とリージョン・サイズ確認
-- [ ] Dockerfile、fly.toml、Fly Volume、シークレット管理
+- [x] Dockerfile、fly.toml、Fly Volume、シークレット管理
 - [ ] DBマイグレーション・バックアップ・復元手順
-- [ ] 単一MachineでWebとジョブ処理を起動し、自動停止設定を確認
-- [ ] Shopify側のデプロイ用URL・Webhook設定を開発用設定と区別
+- [x] 単一MachineでWebとジョブ処理を起動し、自動停止設定を確認
+- [x] Shopify側のデプロイ用URL・Webhook設定を開発用設定と区別
 - [ ] デプロイ手順の整備
 - [ ] デプロイ先での動作確認
 

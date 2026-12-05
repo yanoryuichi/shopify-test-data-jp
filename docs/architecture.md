@@ -154,15 +154,15 @@ WSL1 DebianのNode.js `26.14.0` で、一時DBと架空セッションを使っ�
 
 MVPの実装中は単一プロセスでSQLiteを利用する構成を検証する。複数プロセスから同じDBに書き込む構成が必要になった段階で、WAL、`busy_timeout`、短いトランザクションを含めてロック競合を確認する。[MVPの開発環境とDocker](development.md#mvpの開発環境とdocker)
 
-## ホスティング（未構築）
+## ホスティング（MVP検証中）
 
-Fly.io東京リージョン（nrt）、共有CPU、512MBから開始し必要に応じて1GBに増量する案。Machineは1台、Fly Volume 1GBを `/data` にマウントし、SQLiteを `/data/app.sqlite` に保存する案とする。Webとジョブ処理が同じDBにアクセスする。
+Fly.io東京リージョン（`nrt`）で共有CPU・512MBのMachineを1台使用する。Fly Volume 1GBを `/data` にマウントし、SQLiteを `/data/app.sqlite` に保存する。Webとジョブ処理が同じDBにアクセスする。
 
 - HTTPSと公開URLはFly.ioの提供機能を利用。
-- ジョブ実行中の停止を防ぐため、自動停止は初期段階では無効にする。
+- MVP開発中はHTTP通信がないときに自動停止し、次のリクエストで起動する。途中で止まったジョブは次回起動時に回復する。停止・起動を挟む生成で、重複が発生しないことを検証する。
 - Machine数が1台であることをデプロイ時に確認する。Volumeを複数Machineで共有できない。
 - マイグレーションはVolumeをマウントしたMachine内で実行する。release_commandにはVolumeがないことに注意。
 - シークレットはFly Secretsで管理し、Gitに保存しない。
-- DBバックアップと復元手順を検証する。単一Machineの障害・デプロイ停止を許容する初期構成であり、高可用性は保証しない。
+- MVP開発中は定期バックアップを設定せず、検証用DBでバックアップと復元を一度確認する。DBを失った場合は新規DBを作成し、Shopifyで再認証する。単一Machineの障害やデプロイ中の停止は許容する。
 
-過去の概算予算は月額4〜7米ドル程度（小規模MachineとVolumeを想定）。契約前にリージョン別最新料金、通信費、バックアップ料金を確認する。
+運用と料金の前提は[Fly.io MVP検証環境](development.md#flyio-mvp検証環境)を参照。
