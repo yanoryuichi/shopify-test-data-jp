@@ -105,7 +105,8 @@ export function enqueueOrderJob(
   shop: string,
   runId: string,
   request:
-    { mode: "generate"; count: number } | { mode: "resume" | "reconcile" },
+    | { mode: "generate"; count: number; customerId?: string }
+    | { mode: "resume" | "reconcile" },
 ) {
   db.transaction(
     (tx) => {
@@ -118,7 +119,14 @@ export function enqueueOrderJob(
       if (request.mode === "generate") {
         if (existing) return;
         tx.insert(jobs)
-          .values({ shop, runId, kind: "orders", mode: "generate", ...queued })
+          .values({
+            shop,
+            runId,
+            kind: "orders",
+            mode: "generate",
+            customerId: request.customerId,
+            ...queued,
+          })
           .run();
         tx.insert(orders)
           .values(

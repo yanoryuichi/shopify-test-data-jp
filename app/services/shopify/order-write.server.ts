@@ -25,6 +25,20 @@ const generatedCustomerQuery = `#graphql
   }
 `;
 
+const customerSearchQuery = `#graphql
+  query OrderCustomerSearch($ids: [ID!]!) {
+    nodes(ids: $ids) {
+      ... on Customer {
+        id
+        firstName
+        lastName
+        displayName
+        defaultEmailAddress { emailAddress }
+      }
+    }
+  }
+`;
+
 const createOrderMutation = `#graphql
   mutation GenerateTestOrder($order: OrderCreateOrderInput!, $options: OrderCreateOptionsInput!) {
     orderCreate(order: $order, options: $options) {
@@ -58,6 +72,24 @@ const inputResponse = v.object({
 const customerResponse = v.object({
   errors,
   data: v.object({ nodes: v.array(v.nullable(v.object({ id }))) }),
+});
+const customerSearchResponse = v.object({
+  errors,
+  data: v.object({
+    nodes: v.array(
+      v.nullable(
+        v.object({
+          id,
+          firstName: v.nullable(v.string()),
+          lastName: v.nullable(v.string()),
+          displayName: v.string(),
+          defaultEmailAddress: v.nullable(
+            v.object({ emailAddress: v.nullable(v.string()) }),
+          ),
+        }),
+      ),
+    ),
+  }),
 });
 const reconciliationResponse = v.object({
   errors,
@@ -184,6 +216,57 @@ export async function findAvailableGeneratedCustomer(
     const match = batch.find((id) => available.has(id));
     if (match) return match;
   }
+}
+
+export const customerSearchLimit = 20;
+
+const normalize = (value: string) =>
+  value.normalize("NFKC").toLowerCase().replace(/\s/g, "");
+
+/**
+ * Matches names and email addresses among the given customers only. Shopify is
+ * queried by ID, so customers the app did not generate can never be returned.
+ */
+export async function searchGeneratedCustomers(
+  admin: AdminApiContext,
+  ids: string[],
+  term: string,
+) {
+  const needle = normalize(term);
+  const matches: { id: string; label: string }[] = [];
+  for (
+    let offset = 0;
+    offset < ids.length && matches.length <= customerSearchLimit;
+    offset += 100
+  ) {
+    const { data } = await read(
+      admin,
+      customerSearchQuery,
+      customerSearchResponse,
+      { ids: ids.slice(offset, offset + 100) },
+    );
+    for (const node of data.nodes) {
+      if (!node) continue;
+      const { firstName, lastName, displayName } = node;
+      const email = node.defaultEmailAddress?.emailAddress;
+      const candidates = [
+        displayName,
+        `${lastName ?? ""}${firstName ?? ""}`,
+        `${firstName ?? ""}${lastName ?? ""}`,
+        email ?? "",
+      ];
+      if (!candidates.some((value) => normalize(value).includes(needle)))
+        continue;
+      matches.push({
+        id: node.id,
+        label: email ? `${displayName}（${email}）` : displayName,
+      });
+    }
+  }
+  return {
+    customers: matches.slice(0, customerSearchLimit),
+    truncated: matches.length > customerSearchLimit,
+  };
 }
 
 export function createTestOrder(

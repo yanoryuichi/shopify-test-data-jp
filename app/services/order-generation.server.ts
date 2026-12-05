@@ -110,9 +110,18 @@ export async function processOrderJob(
     const variantId = await getOrderGenerationVariant(admin);
     if (!variantId) return finishOrderJob(job, "missing_variant");
 
-    const ids = getGeneratedCustomerIds(job.shop);
+    const generated = getGeneratedCustomerIds(job.shop);
+    // A chosen customer is never replaced with another one.
+    const ids = job.customerId
+      ? generated.filter((id) => id === job.customerId)
+      : generated;
     const customerId = await findAvailableGeneratedCustomer(admin, ids);
-    if (!customerId) return finishOrderJob(job, "missing_customer");
+    if (!customerId) {
+      return finishOrderJob(
+        job,
+        job.customerId ? "selected_customer" : "missing_customer",
+      );
+    }
 
     for (const row of pending) {
       const lastAttempt = getLastOrderAttempt(job.shop);

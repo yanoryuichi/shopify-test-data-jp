@@ -92,12 +92,15 @@ export const generationJobTable = sqliteTable(
         "throttled",
         "order_access",
         "missing_customer",
+        "selected_customer",
         "missing_variant",
       ],
     }),
     queuedAt: integer({ mode: "timestamp_ms" }).notNull(),
     // User-specified address for aliases. Cleared once no retry can need it.
     baseEmail: text(),
+    // Customer chosen for an order run. Empty when the worker picks one.
+    customerId: text(),
   },
   (table) => [
     primaryKey({ columns: [table.shop, table.runId] }),
