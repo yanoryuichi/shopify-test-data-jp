@@ -179,14 +179,14 @@ test("uses only the authenticated shop and rejects out-of-range counts at the ro
     response.headers.get("Location")!,
     "https://app.example",
   ).href;
-  expect((await poll(location)).result).toMatchObject({
+  expect((await poll(location)).data.result).toMatchObject({
     completed: 0,
     pending: 1,
   });
   vi.mocked(authenticate.admin).mockResolvedValueOnce({
     session: { shop: "other-shop.myshopify.com" },
   } as Awaited<ReturnType<typeof authenticate.admin>>);
-  expect((await poll(location)).result).toBeNull();
+  expect((await poll(location)).data.result).toBeNull();
 
   mockOfflineAdmin(admin);
   graphql
@@ -196,7 +196,7 @@ test("uses only the authenticated shop and rejects out-of-range counts at the ro
     .mockResolvedValueOnce(createAddress());
   expect(await processNextGenerationJob()).toBe(true);
   expect(getGenerationJob(shop, runId)?.status).toBe("completed");
-  expect((await poll(location)).result).toMatchObject({
+  expect((await poll(location)).data.result).toMatchObject({
     completed: 1,
     total: 1,
   });

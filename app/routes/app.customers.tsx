@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { useEffect, useState } from "react";
 import {
   Form,
+  data,
   redirect,
   useActionData,
   useLoaderData,
@@ -11,6 +12,7 @@ import {
 } from "react-router";
 import * as v from "valibot";
 
+import { RunTargets } from "../components/run-targets";
 import {
   customerCountSchema,
   customerRunIdSchema,
@@ -22,6 +24,7 @@ import {
   type GenerationJob,
 } from "../db/generation-jobs.server";
 import { summarizeCustomerRun } from "../services/customer-generation.server";
+import { getRunTargets } from "../services/generated-targets.server";
 import { checkCustomerGenerationAccess } from "../services/shopify/customer-write.server";
 import { authenticate } from "../shopify.server";
 import { developmentStoreAction } from "../store-write-action.server";
@@ -30,7 +33,7 @@ export { headers } from "../app-page.server";
 export { AppPageErrorBoundary as ErrorBoundary } from "../components/app-page-error";
 
 export async function loader({ request }: LoaderFunctionArgs) {
-  const { session } = await authenticate.admin(request);
+  const { admin, session } = await authenticate.admin(request);
   const requestedRunId = v.safeParse(
     customerRunIdSchema,
     new URL(request.url).searchParams.get("runId"),
@@ -41,12 +44,24 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const job = result?.total
     ? getGenerationJob(session.shop, result.runId)
     : null;
-  return {
-    shop: session.shop,
-    runId: randomUUID(),
-    result: result?.total ? result : null,
-    job,
-  };
+  const [targets = []] = result?.total
+    ? await getRunTargets(
+        admin,
+        session.shop,
+        [{ runId: result.runId, kind: "customers" }],
+        { readLabels: job?.status !== "pending" && job?.status !== "running" },
+      )
+    : [];
+  return data(
+    {
+      shop: session.shop,
+      runId: randomUUID(),
+      result: result?.total ? result : null,
+      job,
+      targets,
+    },
+    { headers: { "Cache-Control": "private, no-store" } },
+  );
 }
 
 export const action = developmentStoreAction(
@@ -129,7 +144,7 @@ const jobMessages: Partial<
 };
 
 export default function Customers() {
-  const { shop, runId, result, job } = useLoaderData<typeof loader>();
+  const { shop, runId, result, job, targets } = useLoaderData<typeof loader>();
   const actionData = useActionData<{ message: string }>();
   const navigation = useNavigation();
   const { state: revalidationState, revalidate } = useRevalidator();
@@ -220,6 +235,12 @@ export default function Customers() {
               </s-list-item>
               <s-list-item>未処理 {result.pending}件</s-list-item>
             </s-unordered-list>
+            {targets.length > 0 && (
+              <>
+                <s-paragraph>作成した顧客</s-paragraph>
+                <RunTargets targets={targets} />
+              </>
+            )}
             {!busy && job?.error && (
               <Form method="post">
                 <input type="hidden" name="intent" value="resume" />

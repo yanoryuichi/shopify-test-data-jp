@@ -9,6 +9,8 @@ import {
   type LoaderFunctionArgs,
 } from "react-router";
 
+import { RunTargets } from "../components/run-targets";
+import { getRunTargets } from "../services/generated-targets.server";
 import { getGenerationHistory } from "../services/generation-history.server";
 import { authenticate } from "../shopify.server";
 
@@ -16,10 +18,18 @@ export { headers } from "../app-page.server";
 export { AppPageErrorBoundary as ErrorBoundary } from "../components/app-page-error";
 
 export async function loader({ request }: LoaderFunctionArgs) {
-  const { session } = await authenticate.admin(request);
-  return data(getGenerationHistory(session.shop), {
-    headers: { "Cache-Control": "private, no-store" },
+  const { admin, session } = await authenticate.admin(request);
+  const history = getGenerationHistory(session.shop);
+  // Avoid repeated lookups while the page is polling an active job.
+  const targets = await getRunTargets(admin, session.shop, history, {
+    readLabels: !history.some(
+      ({ status }) => status === "pending" || status === "running",
+    ),
   });
+  return data(
+    history.map((run, index) => ({ ...run, targets: targets[index] })),
+    { headers: { "Cache-Control": "private, no-store" } },
+  );
 }
 
 const statuses = {
@@ -80,6 +90,7 @@ export default function History() {
                 最新の実行受付（日本時間）
               </s-table-header>
               <s-table-header listSlot="labeled">生成条件</s-table-header>
+              <s-table-header listSlot="labeled">注文番号・顧客</s-table-header>
               <s-table-header listSlot="secondary">状態</s-table-header>
               <s-table-header listSlot="labeled">進捗・結果</s-table-header>
               <s-table-header listSlot="labeled">エラー概要</s-table-header>
@@ -116,6 +127,13 @@ export default function History() {
                       {isCustomer
                         ? "日本語の氏名・テスト住所"
                         : "テスト注文・商品1点／注文"}
+                    </s-table-cell>
+                    <s-table-cell>
+                      {run.targets.length > 0 ? (
+                        <RunTargets targets={run.targets} />
+                      ) : (
+                        "—"
+                      )}
                     </s-table-cell>
                     <s-table-cell>{statuses[run.status]}</s-table-cell>
                     <s-table-cell>
