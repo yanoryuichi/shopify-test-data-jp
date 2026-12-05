@@ -1,15 +1,13 @@
 import type { AdminApiContext } from "@shopify/shopify-app-react-router/server";
 
+import { customerRunEmail } from "../customer-generation";
 import {
+  getCustomerBaseEmail,
   getCustomerRun,
   isAvailableCustomer,
   transitionCustomer,
 } from "../db/generated-customers.server";
-import {
-  customerRunEmail,
-  customerRunTag,
-  makeTestCustomer,
-} from "./customer-test-data.server";
+import { customerRunTag, makeTestCustomer } from "./customer-test-data.server";
 import {
   createTestCustomer,
   findTestCustomer,
@@ -45,6 +43,7 @@ export async function generateCustomers(
   shop: string,
   runId: string,
 ) {
+  const baseEmail = getCustomerBaseEmail(shop, runId);
   for (const row of getCustomerRun(shop, runId)) {
     if (row.status === "address_pending") {
       await registerAddress(admin, row);
@@ -56,7 +55,7 @@ export async function generateCustomers(
 
     const result = await createTestCustomer(
       admin,
-      makeTestCustomer(runId, row.position),
+      makeTestCustomer(runId, row.position, baseEmail),
     );
     if (result.status === "throttled") {
       transitionCustomer(claimed, "pending");
@@ -78,6 +77,7 @@ export async function reconcileCustomerRun(
   shop: string,
   runId: string,
 ) {
+  const baseEmail = getCustomerBaseEmail(shop, runId);
   for (const row of getCustomerRun(shop, runId)) {
     if (!isAvailableCustomer(row)) continue;
     if (
@@ -90,7 +90,7 @@ export async function reconcileCustomerRun(
     const match = await findTestCustomer(
       admin,
       customerRunTag(runId, row.position),
-      customerRunEmail(runId, row.position),
+      customerRunEmail(runId, row.position, baseEmail),
     );
     if (!match) continue;
     if (row.status === "creating") {

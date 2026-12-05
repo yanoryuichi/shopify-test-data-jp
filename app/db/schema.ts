@@ -96,6 +96,8 @@ export const generationJobTable = sqliteTable(
       ],
     }),
     queuedAt: integer({ mode: "timestamp_ms" }).notNull(),
+    // User-specified address for aliases. Cleared once no retry can need it.
+    baseEmail: text(),
   },
   (table) => [
     primaryKey({ columns: [table.shop, table.runId] }),
