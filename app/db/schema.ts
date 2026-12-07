@@ -7,6 +7,8 @@ import {
   text,
 } from "drizzle-orm/sqlite-core";
 
+export type OrderLineItem = { variantId: string; quantity: number };
+
 const deletionFields = () => ({
   deletionStatus: text({
     enum: ["deleted", "absent", "blocked", "rejected", "unknown"],
@@ -105,6 +107,9 @@ export const generationJobTable = sqliteTable(
     baseEmailErased: integer({ mode: "boolean" }).notNull().default(false),
     // Customer chosen for an order run. Empty when the worker picks one.
     customerId: text(),
+    // Variants and quantities copied from a source order. Empty for the
+    // default single-variant orders. The source order itself is not stored.
+    lineItems: text({ mode: "json" }).$type<OrderLineItem[]>(),
   },
   (table) => [
     primaryKey({ columns: [table.shop, table.runId] }),

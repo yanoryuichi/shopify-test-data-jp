@@ -109,8 +109,11 @@ export async function processOrderJob(
     );
     if (job.mode === "reconcile" || !pending.length) return finishOrderJob(job);
 
+    // Also confirms the scopes, so it runs for copied line items as well.
     const variantId = await getOrderGenerationVariant(admin);
-    if (!variantId) return finishOrderJob(job, "missing_variant");
+    const lineItems =
+      job.lineItems ?? (variantId ? [{ variantId, quantity: 1 }] : []);
+    if (!lineItems.length) return finishOrderJob(job, "missing_variant");
 
     const generated = getGeneratedCustomerIds(job.shop);
     // A chosen customer is never replaced with another one.
@@ -139,7 +142,7 @@ export async function processOrderJob(
       const result = await createTestOrder(
         admin,
         customerId,
-        variantId,
+        lineItems,
         orderTag(row),
       );
       switch (result.status) {
