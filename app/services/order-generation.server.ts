@@ -11,6 +11,7 @@ import {
 import {
   finishGenerationJob,
   type GenerationJob,
+  isGenerationJobRunning,
 } from "../db/generation-jobs.server";
 import {
   createTestOrder,
@@ -60,6 +61,7 @@ function orderTag(row: ReturnType<typeof getOrderRun>[number]) {
 
 async function reconcileOrderRun(admin: AdminApiContext, job: GenerationJob) {
   for (const row of getOrderRun(job.shop, job.runId)) {
+    if (!isGenerationJobRunning(job.shop, job.runId)) return;
     if (row.status !== "creating") continue;
     const id = await findTestOrder(admin, [
       orderTag(row),
@@ -130,6 +132,8 @@ export async function processOrderJob(
         : 0;
       if (wait > 0) await setTimeout(wait);
 
+      // Stopped while waiting or by an earlier order: the stop stays.
+      if (!isGenerationJobRunning(job.shop, job.runId)) return;
       const claimed = transitionOrder(row, "creating");
       if (!claimed) continue;
       const result = await createTestOrder(

@@ -35,6 +35,12 @@ export function hasRunningGenerationJob(shop: string) {
     .get();
 }
 
+// A worker checks this before each write, so a job stopped meanwhile (for
+// example by the uninstall webhook) sends no further requests.
+export function isGenerationJobRunning(shop: string, runId: string) {
+  return getGenerationJob(shop, runId)?.status === "running";
+}
+
 export function enqueueCustomerJob(
   shop: string,
   runId: string,

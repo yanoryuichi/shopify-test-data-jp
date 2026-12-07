@@ -255,3 +255,48 @@ test("still registers addresses of an erased run without searching by email", as
     "creating",
   ]);
 });
+
+test("sends no further customer request once the job is stopped by an uninstall", async () => {
+  const shop = newShop();
+  const runId = aliasRun(shop);
+  const { admin, graphql } = mockAdmin();
+  vi.mocked(unauthenticated.admin).mockResolvedValueOnce({
+    admin,
+    session: { shop, isOnline: false },
+  } as Awaited<ReturnType<typeof unauthenticated.admin>>);
+  graphql
+    .mockResolvedValueOnce(
+      Response.json({
+        data: { shop: { plan: { partnerDevelopment: true } } },
+      }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        data: { customers: { pageInfo: { hasNextPage: false } } },
+      }),
+    )
+    .mockImplementationOnce(async () => {
+      // The webhook arrives while the first customer is being created.
+      await uninstall(shop, new Date().toISOString());
+      return Response.json({
+        data: {
+          customerCreate: { customer: { id: customerId }, userErrors: [] },
+        },
+      });
+    });
+  await processNextGenerationJob();
+
+  // Neither the address of the first customer nor the second customer.
+  expect(graphql).toHaveBeenCalledTimes(3);
+  expect(getGenerationJob(shop, runId)).toMatchObject({
+    status: "failed",
+    error: "uninstalled",
+    baseEmail: null,
+    baseEmailErased: true,
+  });
+  // The customer already sent keeps its recorded ID.
+  expect(getCustomerRun(shop, runId)).toMatchObject([
+    { status: "address_pending", customerId },
+    { status: "pending", customerId: null },
+  ]);
+});

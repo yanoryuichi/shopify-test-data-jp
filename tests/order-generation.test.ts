@@ -28,6 +28,7 @@ import {
   finishGenerationJob,
   getGenerationJob,
   recoverRunningJobs,
+  stopUninstalledShopJobs,
 } from "../app/db/generation-jobs.server";
 import History, { loader as historyLoader } from "../app/routes/app.history";
 import Orders, { action, loader } from "../app/routes/app.orders";
@@ -532,4 +533,36 @@ test("history shows consistent customer and order counts only for the signed-in 
   expect(populated).toContain("一部失敗");
   expect(populated).toContain("Shopifyの認証を確認できませんでした。");
   expect(await renderHistory(empty)).toContain("生成履歴はまだありません");
+});
+
+test("sends no further order once the job is stopped by an uninstall", async () => {
+  vi.setSystemTime(new Date("2026-12-05T00:00:00Z"));
+  try {
+    const store = setup("uninstalled-orders");
+    const runId = store.queue(2);
+    store.seedCustomer();
+    store.graphql
+      .mockResolvedValueOnce(devStore())
+      .mockResolvedValueOnce(input())
+      .mockResolvedValueOnce(availableCustomer())
+      .mockImplementationOnce(async () => {
+        // The webhook arrives while the first order is being created.
+        stopUninstalledShopJobs(store.shop, new Date());
+        return created();
+      });
+    await store.runWorker();
+
+    expect(store.graphql).toHaveBeenCalledTimes(4);
+    expect(getGenerationJob(store.shop, runId)).toMatchObject({
+      status: "failed",
+      error: "uninstalled",
+    });
+    // The order already sent keeps its recorded ID.
+    expect(getOrderRun(store.shop, runId)).toMatchObject([
+      { status: "completed", orderId },
+      { status: "pending", orderId: null },
+    ]);
+  } finally {
+    vi.useRealTimers();
+  }
 });

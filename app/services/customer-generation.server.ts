@@ -20,8 +20,17 @@ type Customer = ReturnType<typeof getCustomerRun>[number];
 
 export class CustomerGenerationThrottled extends Error {}
 
-async function registerAddress(admin: AdminApiContext, row: Customer) {
-  if (!row.customerId || !isAvailableCustomer(row)) return;
+// Whether the job may send the next request. Callers outside the worker
+// have no running job to check.
+type IsActive = () => boolean;
+const always: IsActive = () => true;
+
+async function registerAddress(
+  admin: AdminApiContext,
+  row: Customer,
+  isActive: IsActive,
+) {
+  if (!row.customerId || !isAvailableCustomer(row) || !isActive()) return;
   const claimed = transitionCustomer(row, "addressing");
   if (!claimed) return;
 
@@ -44,13 +53,15 @@ export async function generateCustomers(
   admin: AdminApiContext,
   shop: string,
   runId: string,
+  isActive = always,
 ) {
   const baseEmail = getCustomerBaseEmail(shop, runId);
   // Without the erased address, creation would fall back to example.com.
   const erased = isBaseEmailErased(shop, runId);
   for (const row of getCustomerRun(shop, runId)) {
+    if (!isActive()) return;
     if (row.status === "address_pending") {
-      await registerAddress(admin, row);
+      await registerAddress(admin, row, isActive);
       continue;
     }
     if (row.status !== "pending" || erased) continue;
@@ -72,7 +83,7 @@ export async function generateCustomers(
     }
 
     const saved = transitionCustomer(claimed, "address_pending", result.id);
-    if (saved) await registerAddress(admin, saved);
+    if (saved) await registerAddress(admin, saved, isActive);
   }
 }
 
@@ -80,11 +91,13 @@ export async function reconcileCustomerRun(
   admin: AdminApiContext,
   shop: string,
   runId: string,
+  isActive = always,
 ) {
   // The search needs the address used at creation.
   if (isBaseEmailErased(shop, runId)) return;
   const baseEmail = getCustomerBaseEmail(shop, runId);
   for (const row of getCustomerRun(shop, runId)) {
+    if (!isActive()) return;
     if (!isAvailableCustomer(row)) continue;
     if (
       row.status !== "creating" &&
@@ -115,11 +128,12 @@ export async function retryCustomerAddresses(
   admin: AdminApiContext,
   shop: string,
   runId: string,
+  isActive = always,
 ) {
   const rows = getCustomerRun(shop, runId);
   for (const row of rows) {
     if (row.status === "address_failed" || row.status === "address_pending") {
-      await registerAddress(admin, row);
+      await registerAddress(admin, row, isActive);
     }
   }
 }

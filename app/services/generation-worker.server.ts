@@ -1,6 +1,7 @@
 import {
   claimGenerationJob,
   finishGenerationJob,
+  isGenerationJobRunning,
   recoverRunningJobs,
 } from "../db/generation-jobs.server";
 import { unauthenticated } from "../shopify.server";
@@ -47,15 +48,16 @@ export async function processNextGenerationJob() {
       return true;
     }
 
+    const isActive = () => isGenerationJobRunning(shop, runId);
     // Resolve writes interrupted by a previous process before continuing.
-    await reconcileCustomerRun(admin, shop, runId);
+    await reconcileCustomerRun(admin, shop, runId, isActive);
     if (job.mode === "generate") {
-      await generateCustomers(admin, shop, runId);
+      await generateCustomers(admin, shop, runId, isActive);
     } else if (job.mode === "retry-addresses") {
-      await retryCustomerAddresses(admin, shop, runId);
+      await retryCustomerAddresses(admin, shop, runId, isActive);
     }
     if (job.mode !== "reconcile") {
-      await reconcileCustomerRun(admin, shop, runId);
+      await reconcileCustomerRun(admin, shop, runId, isActive);
     }
 
     const result = summarizeCustomerRun(shop, runId);
