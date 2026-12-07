@@ -65,7 +65,11 @@ export async function processNextGenerationJob() {
         : result.completed || result.addressFailed || result.addressUnknown
           ? "partial_failed"
           : "failed";
-    finishGenerationJob(job, status);
+    finishGenerationJob(
+      job,
+      status,
+      result.emailErased ? "email_erased" : null,
+    );
   } catch (error) {
     const authFailure =
       error instanceof Response && [401, 403].includes(error.status);

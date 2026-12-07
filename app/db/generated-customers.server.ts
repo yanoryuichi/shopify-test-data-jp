@@ -112,6 +112,25 @@ export function transitionCustomer(
     .get();
 }
 
+// Rows that still create or search customers by the run's address.
+export function needsBaseEmail(rows: Customer[]) {
+  return rows.some(
+    (row) =>
+      isAvailableCustomer(row) &&
+      ["pending", "creating", "addressing", "address_unknown"].includes(
+        row.status,
+      ),
+  );
+}
+
+export function isBaseEmailErased(shop: string, runId: string) {
+  return !!db
+    .select({ erased: jobs.baseEmailErased })
+    .from(jobs)
+    .where(and(eq(jobs.shop, shop), eq(jobs.runId, runId)))
+    .get()?.erased;
+}
+
 export function getCustomerBaseEmail(shop: string, runId: string) {
   return db
     .select({ baseEmail: jobs.baseEmail })

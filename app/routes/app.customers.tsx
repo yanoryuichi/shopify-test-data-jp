@@ -168,6 +168,9 @@ const jobMessages: Partial<
   processing: "処理を続行できませんでした。記録済みの進捗から再開できます。",
   throttled:
     "Shopify APIの利用制限に達しました。しばらく待ってから処理を再開してください。",
+  uninstalled: "アプリのアンインストールにより処理を停止しました。",
+  email_erased:
+    "アンインストール時に受信先メールアドレスを消去したため、未作成・結果不明の顧客は処理を再開・照合できません。",
 };
 
 export default function Customers() {
@@ -313,6 +316,9 @@ export default function Customers() {
             {jobMessages[job.error] ?? jobMessages.processing}
           </s-banner>
         )}
+        {result?.emailErased && job?.error !== "email_erased" && (
+          <s-banner tone="warning">{jobMessages.email_erased}</s-banner>
+        )}
         {result && (
           <s-section
             heading={`${active ? "進捗" : "実行結果"}（${result.total}件）`}
@@ -339,20 +345,22 @@ export default function Customers() {
                 <RunTargets targets={targets} />
               </>
             )}
-            {!busy && job?.error && (
+            {!busy && job?.error && !result.emailErased && (
               <Form method="post">
                 <input type="hidden" name="intent" value="resume" />
                 <input type="hidden" name="runId" value={result.runId} />
                 <s-button type="submit">処理を再開</s-button>
               </Form>
             )}
-            {!busy && !job?.error && result.retryableAddresses && (
-              <Form method="post">
-                <input type="hidden" name="intent" value="retry-addresses" />
-                <input type="hidden" name="runId" value={result.runId} />
-                <s-button type="submit">住所登録を再試行</s-button>
-              </Form>
-            )}
+            {!busy &&
+              (!job?.error || result.emailErased) &&
+              result.retryableAddresses && (
+                <Form method="post">
+                  <input type="hidden" name="intent" value="retry-addresses" />
+                  <input type="hidden" name="runId" value={result.runId} />
+                  <s-button type="submit">住所登録を再試行</s-button>
+                </Form>
+              )}
             {!busy && !job?.error && result.reconcilable && (
               <Form method="post">
                 <input type="hidden" name="intent" value="reconcile" />

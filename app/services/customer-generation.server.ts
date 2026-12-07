@@ -5,6 +5,8 @@ import {
   getCustomerBaseEmail,
   getCustomerRun,
   isAvailableCustomer,
+  isBaseEmailErased,
+  needsBaseEmail,
   transitionCustomer,
 } from "../db/generated-customers.server";
 import { customerRunTag, makeTestCustomer } from "./customer-test-data.server";
@@ -44,12 +46,14 @@ export async function generateCustomers(
   runId: string,
 ) {
   const baseEmail = getCustomerBaseEmail(shop, runId);
+  // Without the erased address, creation would fall back to example.com.
+  const erased = isBaseEmailErased(shop, runId);
   for (const row of getCustomerRun(shop, runId)) {
     if (row.status === "address_pending") {
       await registerAddress(admin, row);
       continue;
     }
-    if (row.status !== "pending") continue;
+    if (row.status !== "pending" || erased) continue;
     const claimed = transitionCustomer(row, "creating");
     if (!claimed) continue;
 
@@ -77,6 +81,8 @@ export async function reconcileCustomerRun(
   shop: string,
   runId: string,
 ) {
+  // The search needs the address used at creation.
+  if (isBaseEmailErased(shop, runId)) return;
   const baseEmail = getCustomerBaseEmail(shop, runId);
   for (const row of getCustomerRun(shop, runId)) {
     if (!isAvailableCustomer(row)) continue;
@@ -120,6 +126,7 @@ export async function retryCustomerAddresses(
 
 export function summarizeCustomerRun(shop: string, runId: string) {
   const rows = getCustomerRun(shop, runId);
+  const erased = isBaseEmailErased(shop, runId);
   const statuses = rows.map((row) => row.status);
   const count = (...matches: Customer["status"][]) =>
     statuses.filter((status) => matches.includes(status)).length;
@@ -134,11 +141,15 @@ export function summarizeCustomerRun(shop: string, runId: string) {
         isAvailableCustomer(row) &&
         ["address_failed", "address_pending"].includes(row.status),
     ),
-    reconcilable: rows.some(
-      (row) =>
-        isAvailableCustomer(row) &&
-        ["creating", "addressing", "address_unknown"].includes(row.status),
-    ),
+    // Unfinished rows that cannot continue without the erased address.
+    emailErased: erased && needsBaseEmail(rows),
+    reconcilable:
+      !erased &&
+      rows.some(
+        (row) =>
+          isAvailableCustomer(row) &&
+          ["creating", "addressing", "address_unknown"].includes(row.status),
+      ),
     createFailed: count("create_failed"),
     addressUnknown: count("addressing", "address_unknown"),
     createUnknown: count("creating"),
