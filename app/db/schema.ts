@@ -94,11 +94,15 @@ export const generationJobTable = sqliteTable(
         "missing_customer",
         "selected_customer",
         "missing_variant",
+        "uninstalled",
+        "email_erased",
       ],
     }),
     queuedAt: integer({ mode: "timestamp_ms" }).notNull(),
     // User-specified address for aliases. Cleared once no retry can need it.
     baseEmail: text(),
+    // Set when the uninstall webhook erased the address before it was done.
+    baseEmailErased: integer({ mode: "boolean" }).notNull().default(false),
     // Customer chosen for an order run. Empty when the worker picks one.
     customerId: text(),
   },

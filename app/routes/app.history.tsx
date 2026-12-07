@@ -50,6 +50,8 @@ const errors = {
   missing_customer: "利用できる生成済み顧客がいません。",
   selected_customer: "指定したテスト顧客を利用できませんでした。",
   missing_variant: "利用できる商品バリエーションがありません。",
+  uninstalled: "アプリのアンインストールにより停止しました。",
+  email_erased: "受信先メールアドレスを消去したため、再開できません。",
 };
 
 const dateFormat = new Intl.DateTimeFormat("ja-JP", {

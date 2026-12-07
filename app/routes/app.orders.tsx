@@ -20,6 +20,7 @@ import { getGeneratedCustomerIds } from "../db/generated-customers.server";
 import {
   enqueueOrderJob,
   getGenerationJob,
+  type GenerationJob,
 } from "../db/generation-jobs.server";
 import { getRunTargets } from "../services/generated-targets.server";
 import {
@@ -129,7 +130,9 @@ export const action = developmentStoreAction(
   },
 );
 
-const jobMessages = {
+const jobMessages: Partial<
+  Record<NonNullable<GenerationJob["error"]>, string>
+> = {
   session:
     "Shopifyの認証を確認できませんでした。アプリを開き直してから再開してください。",
   store_access: "開発ストアであることを確認できず、処理を停止しました。",
@@ -145,6 +148,7 @@ const jobMessages = {
   processing: "処理を続行できませんでした。記録済みの進捗から再開できます。",
   throttled:
     "Shopify APIの利用制限に達しました。しばらく待ってから再開してください。",
+  uninstalled: "アプリのアンインストールにより処理を停止しました。",
 };
 
 function OrderForm({
@@ -334,7 +338,9 @@ export default function Orders() {
         {job?.status === "running" && <s-paragraph>処理中です。</s-paragraph>}
         {message && <s-banner tone="critical">{message}</s-banner>}
         {job?.error && (
-          <s-banner tone="critical">{jobMessages[job.error]}</s-banner>
+          <s-banner tone="critical">
+            {jobMessages[job.error] ?? jobMessages.processing}
+          </s-banner>
         )}
         {result && (
           <s-section

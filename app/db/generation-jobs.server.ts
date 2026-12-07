@@ -1,13 +1,15 @@
-import { and, asc, eq, notInArray } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, lte, notInArray } from "drizzle-orm";
 
 import db from "../db.server";
 import {
   clearUnneededBaseEmail,
   getCustomerRun,
   isAvailableCustomer,
+  needsBaseEmail,
   reserveCustomerRun,
 } from "./generated-customers.server";
 import {
+  generatedCustomerTable as customers,
   generatedOrderTable as orders,
   generationJobTable as jobs,
 } from "./schema";
@@ -31,6 +33,12 @@ export function hasRunningGenerationJob(shop: string) {
     .from(jobs)
     .where(and(eq(jobs.shop, shop), eq(jobs.status, "running")))
     .get();
+}
+
+// A worker checks this before each write, so a job stopped meanwhile (for
+// example by the uninstall webhook) sends no further requests.
+export function isGenerationJobRunning(shop: string, runId: string) {
+  return getGenerationJob(shop, runId)?.status === "running";
 }
 
 export function enqueueCustomerJob(
@@ -57,6 +65,7 @@ export function enqueueCustomerJob(
           break;
         case "resume":
           if (!existing?.error) return;
+          if (existing.baseEmailErased && needsBaseEmail(rows)) return;
           mode = existing.mode;
           break;
         case "retry-addresses":
@@ -72,6 +81,7 @@ export function enqueueCustomerJob(
           mode = request.mode;
           break;
         case "reconcile":
+          if (existing?.baseEmailErased) return;
           if (
             !rows.some(
               (row) =>
@@ -170,6 +180,46 @@ export function enqueueOrderJob(
           mode: request.mode === "resume" ? existing.mode : "reconcile",
         })
         .where(jobKey(shop, runId))
+        .run();
+    },
+    { behavior: "immediate" },
+  );
+}
+
+// Runs at every delivery of app/uninstalled. Shopify may redeliver it after a
+// reinstall, so only data from before the uninstall is touched.
+export function stopUninstalledShopJobs(shop: string, uninstalledAt: Date) {
+  db.transaction(
+    (tx) => {
+      const earlierRuns = tx
+        .select({ runId: customers.runId })
+        .from(customers)
+        .where(
+          and(
+            eq(customers.shop, shop),
+            lte(customers.createdAt, uninstalledAt),
+          ),
+        );
+      tx.update(jobs)
+        .set({ baseEmail: null, baseEmailErased: true })
+        .where(
+          and(
+            eq(jobs.shop, shop),
+            isNotNull(jobs.baseEmail),
+            inArray(jobs.runId, earlierRuns),
+          ),
+        )
+        .run();
+      // A worker still holding a stopped job cannot finish it as it was.
+      tx.update(jobs)
+        .set({ status: "failed", error: "uninstalled" })
+        .where(
+          and(
+            eq(jobs.shop, shop),
+            inArray(jobs.status, ["pending", "running"]),
+            lte(jobs.queuedAt, uninstalledAt),
+          ),
+        )
         .run();
     },
     { behavior: "immediate" },

@@ -1,0 +1,1 @@
+ALTER TABLE `generation_job` ADD `baseEmailErased` integer DEFAULT false NOT NULL;
