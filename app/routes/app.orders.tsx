@@ -22,14 +22,21 @@ import {
   getGenerationJob,
   type GenerationJob,
 } from "../db/generation-jobs.server";
+import type { OrderLineItem } from "../db/schema";
 import { getRunTargets } from "../services/generated-targets.server";
 import {
   getRecentOrderErrors,
   summarizeOrderRun,
 } from "../services/order-generation.server";
+import {
+  getSourceOrder,
+  sourceOrderIdSchema,
+  type SourceOrder,
+} from "../services/shopify/source-order.server";
 import { authenticate } from "../shopify.server";
 import { developmentStoreAction } from "../store-write-action.server";
 import type { action as searchAction } from "./app.orders_.customers";
+import type { action as sourceSearchAction } from "./app.orders_.source";
 
 export { headers } from "../app-page.server";
 export { AppPageErrorBoundary as ErrorBoundary } from "../components/app-page-error";
@@ -76,7 +83,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
 }
 
 export const action = developmentStoreAction(
-  async ({ request }, { session }) => {
+  async ({ request }, { admin, session }) => {
     const form = await request.formData().catch(() => null);
     const id = v.safeParse(customerRunIdSchema, form?.get("runId"));
     const intent = form?.get("intent");
@@ -110,10 +117,44 @@ export const action = developmentStoreAction(
           { status: 400 },
         );
       }
+      const source = form?.get("sourceOrderId");
+      let lineItems: OrderLineItem[] | undefined;
+      if (source) {
+        // The line items are read again here, never taken from the client.
+        const sourceId = v.safeParse(sourceOrderIdSchema, source);
+        let order: SourceOrder | null = null;
+        try {
+          if (sourceId.success)
+            order = await getSourceOrder(admin, sourceId.output);
+        } catch (error) {
+          if (error instanceof Response && error.status !== 403) throw error;
+          return Response.json(
+            {
+              message:
+                "複製元の注文を取得できませんでした。時間をおいて再度お試しください。",
+            },
+            { status: 503 },
+          );
+        }
+        if (!order?.items.length) {
+          return Response.json(
+            {
+              message:
+                "複製元の注文に複製できる明細がありません。注文番号を検索し直してください。",
+            },
+            { status: 400 },
+          );
+        }
+        lineItems = order.items.map(({ variantId, quantity }) => ({
+          variantId,
+          quantity,
+        }));
+      }
       enqueueOrderJob(session.shop, id.output, {
         mode: intent,
         count: count.output,
         customerId,
+        lineItems,
       });
     } else {
       enqueueOrderJob(session.shop, id.output, { mode: intent });
@@ -151,6 +192,57 @@ const jobMessages: Partial<
   uninstalled: "アプリのアンインストールにより処理を停止しました。",
 };
 
+const formatPrice = (amount: string, currency: string) =>
+  new Intl.NumberFormat("ja-JP", { style: "currency", currency }).format(
+    Number(amount),
+  );
+
+function SourceOrderSummary({ order }: { order: SourceOrder }) {
+  const { giftCards, missingVariants } = order.excluded;
+  return (
+    <s-stack gap="small-200">
+      <s-paragraph>
+        複製元 {order.name}
+        {order.test ? "（テスト注文）" : "（通常注文）"}
+      </s-paragraph>
+      {order.items.length > 0 && (
+        <>
+          <s-unordered-list>
+            {order.items.map((item, index) => (
+              <s-list-item key={index}>
+                {item.label} × {item.quantity}（単価{" "}
+                {formatPrice(item.unitPrice, order.currencyCode)}）
+              </s-list-item>
+            ))}
+          </s-unordered-list>
+          <s-paragraph>
+            商品小計 {formatPrice(order.subtotal, order.currencyCode)}
+            （現在の商品価格。税・送料・割引を含みません）
+          </s-paragraph>
+        </>
+      )}
+      {(giftCards > 0 || missingVariants > 0) && (
+        <s-banner tone="warning">
+          次の明細は複製しません。
+          {giftCards > 0 && ` ギフトカード ${giftCards}件。`}
+          {missingVariants > 0 &&
+            ` 商品バリエーションが存在しない明細（削除された商品、カスタム明細など） ${missingVariants}件。`}
+        </s-banner>
+      )}
+      {order.tooMany && (
+        <s-banner tone="critical">
+          明細が100件を超える注文は複製できません。
+        </s-banner>
+      )}
+      {!order.tooMany && order.items.length === 0 && (
+        <s-banner tone="critical">
+          この注文には複製できる明細がありません。
+        </s-banner>
+      )}
+    </s-stack>
+  );
+}
+
 function OrderForm({
   shop,
   runId,
@@ -167,6 +259,16 @@ function OrderForm({
   message?: string;
 }) {
   const [count, setCount] = useState("1");
+  const [mode, setMode] = useState<"default" | "duplicate">("default");
+  const [orderNumber, setOrderNumber] = useState("");
+  const sourceSearch = useFetcher<typeof sourceSearchAction>();
+  const sourceSearching = sourceSearch.state !== "idle";
+  // The latest successful search is the source; a failed one clears it.
+  const sourceOrder =
+    mode === "duplicate" && !sourceSearching
+      ? (sourceSearch.data?.order ?? null)
+      : null;
+  const ready = mode === "default" || !!sourceOrder?.items.length;
   const [term, setTerm] = useState("");
   const [customer, setCustomer] = useState<{
     id: string;
@@ -204,6 +306,54 @@ function OrderForm({
               </s-option>
             ))}
           </s-select>
+          <s-select
+            label="商品構成"
+            value={mode}
+            disabled={busy}
+            onChange={(event) =>
+              setMode(
+                event.currentTarget.value === "duplicate"
+                  ? "duplicate"
+                  : "default",
+              )
+            }
+          >
+            <s-option value="default">既存の商品1点（自動で選択）</s-option>
+            <s-option value="duplicate">注文番号から複製</s-option>
+          </s-select>
+          {mode === "duplicate" && (
+            <>
+              <s-text-field
+                label="複製元の注文番号"
+                details="このストアの通常注文・テスト注文を検索します。作成から60日以内の注文が対象です。商品バリエーションと数量だけを引き継ぎ、顧客情報・配送先・割引・送料・決済や配送の状態は複製しません。"
+                placeholder="#1001"
+                value={orderNumber}
+                disabled={busy}
+                onInput={(event) => setOrderNumber(event.currentTarget.value)}
+              />
+              <s-button
+                type="button"
+                loading={sourceSearching}
+                disabled={busy || sourceSearching}
+                onClick={() =>
+                  void sourceSearch.submit(
+                    { orderNumber },
+                    { method: "post", action: "/app/orders/source" },
+                  )
+                }
+              >
+                注文を検索
+              </s-button>
+              <div aria-live="polite">
+                {!sourceSearching && sourceSearch.data?.message && (
+                  <s-banner tone="critical">
+                    {sourceSearch.data.message}
+                  </s-banner>
+                )}
+                {sourceOrder && <SourceOrderSummary order={sourceOrder} />}
+              </div>
+            </>
+          )}
           <s-text-field
             label="テスト顧客の検索"
             details="このアプリで生成した顧客を、氏名またはメールアドレスの一部で検索します。空欄の場合は新しい順に表示します。"
@@ -257,7 +407,7 @@ function OrderForm({
           <s-button
             commandFor="confirm-orders"
             command="--show"
-            disabled={busy}
+            disabled={busy || !ready}
           >
             内容を確認
           </s-button>
@@ -272,15 +422,24 @@ function OrderForm({
             テスト顧客{" "}
             {customer?.label ?? "指定なし（生成済み顧客から自動で1人を選択）"}
           </s-paragraph>
-          <s-paragraph>
-            既存の商品バリエーションを使い、1注文につき商品1点のテスト注文を作成します。
-          </s-paragraph>
+          {mode === "duplicate" && sourceOrder ? (
+            <>
+              <SourceOrderSummary order={sourceOrder} />
+              <s-paragraph>
+                各注文に、複製元の商品バリエーションと数量を現在の商品価格で設定したテスト注文を作成します。元注文の顧客情報・配送先・割引・送料・決済や配送の状態は複製しません。
+              </s-paragraph>
+            </>
+          ) : (
+            <s-paragraph>
+              既存の商品バリエーションを使い、1注文につき商品1点のテスト注文を作成します。
+            </s-paragraph>
+          )}
         </s-stack>
         <s-button
           slot="primary-action"
           variant="primary"
           loading={submitting}
-          disabled={busy}
+          disabled={busy || !ready}
           onClick={() =>
             void submit(
               {
@@ -288,6 +447,7 @@ function OrderForm({
                 runId,
                 count,
                 customerId: customer?.id ?? "",
+                sourceOrderId: sourceOrder?.id ?? "",
               },
               { method: "post" },
             )

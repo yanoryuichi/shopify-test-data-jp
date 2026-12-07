@@ -131,6 +131,10 @@ Admin GraphQLと型生成は `2026-07`、Webhookは `2027-01`、SDKの配布設�
 
 指定した顧客IDは、Actionでストアの利用可能な生成済み顧客であることを確認してから `generation_job.customerId` に保存する。ワーカーは実行と再開のたびに記録とShopifyの存在を確認し、利用できなければ `selected_customer` で停止する。注文処理日時 `processedAt` は省略する。Shopify上の作成日時 `createdAt` は `orderCreate` の入力に含まれない。
 
+注文番号からの複製（#40）は、読み取り専用のAction（`/app/orders/source`）で認証済みストアの注文を `orders(query: "name:...")` で検索し、注文番号が完全一致する1件だけを返す。`#` を省略した入力は `#` 付きと入力どおりの両方で検索する。入力は英数字・ハイフン・アンダースコアに限り、検索式に引用符などを渡さない。照会するのは注文ID・注文番号・`test`、明細の数量・`isGiftCard`・バリエーションのID・表示名・現在の価格と、ストアの通貨に限る。元注文の顧客、住所、割引、送料、取引は照会しない。明細は `lineItems(first: 100)` で読み、続きがある注文は複製不可とする。[注文の検索条件](https://shopify.dev/docs/api/admin-graphql/2026-07/queries/orders)・[注文作成の明細](https://shopify.dev/docs/api/admin-graphql/2026-07/input-objects/OrderCreateLineItemInput)
+
+生成Actionはクライアントから複製元の注文IDだけを受け取り、認証済みストアで注文を再取得して明細を組み立てる。複製するバリエーションIDと数量を `generation_job.lineItems`（JSON）に保存し、再開時も同じ明細を使う。複製元の注文ID・注文番号・価格は保存しない。ワーカーは `lineItems` があればそれを、なければ従来どおり先頭のバリエーション1点を数量1で使う。`orderCreate` の明細には `variantId` と `quantity` だけを渡し、`priceSet` を省略してバリエーションの価格を使う。バリエーションが実行までに削除された場合は、Shopifyの拒否として作成失敗に記録する。生成履歴の生成条件には複製した実行を区別して表示する。
+
 Shopifyが注文作成を拒否した場合は、取得できたエラーコードと既知の入力項目名を実行結果に表示する。MVPでは実行直後にShopifyの理由も対象ストアの認証済み画面に表示する。理由の本文はプロセスのメモリに最大10分保持し、DBやログには残さない。
 
 注文生成では、入力欄を表示したまま、同じページの実行ID付きのURLで進捗と結果を表示する。

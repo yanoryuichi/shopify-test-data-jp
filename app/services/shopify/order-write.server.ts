@@ -1,6 +1,7 @@
 import type { AdminApiContext } from "@shopify/shopify-app-react-router/server";
 import * as v from "valibot";
 
+import type { OrderLineItem } from "../../db/schema";
 import {
   isAccessDenied,
   preserveAuthorizationFailure,
@@ -157,7 +158,7 @@ export function getOrderRejection(errors: unknown[]) {
   return null;
 }
 
-async function read<TSchema extends v.GenericSchema>(
+export async function read<TSchema extends v.GenericSchema>(
   admin: AdminApiContext,
   query: string,
   schema: TSchema,
@@ -272,7 +273,7 @@ export async function searchGeneratedCustomers(
 export function createTestOrder(
   admin: AdminApiContext,
   customerId: string,
-  variantId: string,
+  lineItems: OrderLineItem[],
   tag: string,
 ) {
   return writeShopifyResource(
@@ -281,7 +282,11 @@ export function createTestOrder(
     {
       order: {
         customer: { toAssociate: { id: customerId } },
-        lineItems: [{ variantId, quantity: 1 }],
+        // priceSet is omitted so that the price comes from the variant.
+        lineItems: lineItems.map(({ variantId, quantity }) => ({
+          variantId,
+          quantity,
+        })),
         tags: ["testdata-jp", tag],
         test: true,
         financialStatus: "PENDING",

@@ -33,6 +33,8 @@ import {
 import History, { loader as historyLoader } from "../app/routes/app.history";
 import Orders, { action, loader } from "../app/routes/app.orders";
 import { action as searchCustomers } from "../app/routes/app.orders_.customers";
+import { action as searchSourceOrders } from "../app/routes/app.orders_.source";
+import { getGenerationHistory } from "../app/services/generation-history.server";
 import { processNextGenerationJob } from "../app/services/generation-worker.server";
 import { authenticate, unauthenticated } from "../app/shopify.server";
 
@@ -565,4 +567,213 @@ test("sends no further order once the job is stopped by an uninstall", async () 
   } finally {
     vi.useRealTimers();
   }
+});
+
+const sourceOrderId = "gid://shopify/Order/900";
+const sourceOrder = (name = "#1001") => ({
+  id: sourceOrderId,
+  name,
+  test: false,
+  lineItems: {
+    nodes: [
+      {
+        quantity: 2,
+        isGiftCard: false,
+        variant: {
+          id: "gid://shopify/ProductVariant/11",
+          displayName: "Tシャツ - M",
+          price: "1500.00",
+        },
+      },
+      {
+        quantity: 1,
+        isGiftCard: false,
+        variant: {
+          id: "gid://shopify/ProductVariant/12",
+          displayName: "靴下",
+          price: "300.00",
+        },
+      },
+      { quantity: 1, isGiftCard: true, variant: null },
+      { quantity: 3, isGiftCard: false, variant: null },
+    ],
+    pageInfo: { hasNextPage: false },
+  },
+});
+const shopCurrency = { currencyCode: "JPY" };
+
+test("finds a source order by exact number in the signed-in store only", async () => {
+  const store = setup("source-search");
+  const find = async (orderNumber: string) => {
+    store.authenticate();
+    const request = new Request("https://test.example/app/orders/source", {
+      method: "POST",
+      body: new URLSearchParams({ orderNumber }),
+    });
+    const result = await searchSourceOrders({ request } as ActionFunctionArgs);
+    return { status: result.init?.status ?? 200, ...result.data };
+  };
+
+  expect(await find('1001" OR tag:x')).toMatchObject({ status: 400 });
+  expect(store.graphql).not.toHaveBeenCalled();
+
+  store.graphql.mockResolvedValueOnce(
+    response({
+      shop: shopCurrency,
+      orders: { nodes: [sourceOrder("#10010"), sourceOrder()] },
+    }),
+  );
+  const found = await find("1001");
+  const [operation, options] = store.graphql.mock.lastCall!;
+  expect(options?.variables).toEqual({
+    query: 'name:"#1001" OR name:"1001"',
+  });
+  // Nothing about the original buyer, delivery or payment is requested.
+  expect(String(operation)).not.toMatch(
+    /customer|address|discount|shipping|transaction|email|phone/i,
+  );
+  expect(found.order).toEqual({
+    id: sourceOrderId,
+    name: "#1001",
+    test: false,
+    currencyCode: "JPY",
+    items: [
+      {
+        variantId: "gid://shopify/ProductVariant/11",
+        quantity: 2,
+        label: "Tシャツ - M",
+        unitPrice: "1500.00",
+      },
+      {
+        variantId: "gid://shopify/ProductVariant/12",
+        quantity: 1,
+        label: "靴下",
+        unitPrice: "300.00",
+      },
+    ],
+    excluded: { giftCards: 1, missingVariants: 1 },
+    tooMany: false,
+    subtotal: "3300",
+  });
+
+  store.graphql.mockResolvedValueOnce(
+    response({ shop: shopCurrency, orders: { nodes: [] } }),
+  );
+  expect(await find("#2000")).toMatchObject({ status: 404, order: null });
+  expect(store.graphql.mock.lastCall?.[1]?.variables).toEqual({
+    query: 'name:"#2000"',
+  });
+
+  store.graphql.mockRejectedValueOnce(new Error("network"));
+  expect(await find("#1001")).toMatchObject({ status: 503, order: null });
+});
+
+test("copies the source line items read again on the server", async () => {
+  const store = setup("duplicate-orders");
+  const runId = randomUUID();
+  const submit = (
+    id: string,
+    extra: Record<string, string>,
+    ...responses: Response[]
+  ) => {
+    store.authenticate();
+    store.graphql.mockResolvedValueOnce(devStore());
+    for (const result of responses) store.graphql.mockResolvedValueOnce(result);
+    const url = new URL("https://test.example/app/orders");
+    const request = new Request(url, {
+      method: "POST",
+      body: new URLSearchParams({
+        intent: "generate",
+        count: "2",
+        runId: id,
+        ...extra,
+      }),
+    });
+    return action({ request, url } as ActionFunctionArgs);
+  };
+
+  const invalidRun = randomUUID();
+  expect((await submit(invalidRun, { sourceOrderId: "1001" })).status).toBe(
+    400,
+  );
+  expect(getGenerationJob(store.shop, invalidRun)).toBeUndefined();
+
+  // Every line item is gone: nothing could be copied.
+  const emptyRun = randomUUID();
+  const empty = await submit(
+    emptyRun,
+    { sourceOrderId },
+    response({
+      shop: shopCurrency,
+      order: {
+        ...sourceOrder(),
+        lineItems: {
+          nodes: [{ quantity: 1, isGiftCard: false, variant: null }],
+          pageInfo: { hasNextPage: false },
+        },
+      },
+    }),
+  );
+  expect(empty.status).toBe(400);
+  expect(getGenerationJob(store.shop, emptyRun)).toBeUndefined();
+
+  const accepted = await submit(
+    runId,
+    {
+      sourceOrderId,
+      // Line items from the client are never used.
+      lineItems: JSON.stringify([{ variantId: "x", quantity: 99 }]),
+    },
+    response({ shop: shopCurrency, order: sourceOrder() }),
+  );
+  expect(accepted.status).toBe(303);
+  expect(store.graphql.mock.lastCall?.[1]?.variables).toEqual({
+    id: sourceOrderId,
+  });
+  const copied = [
+    { variantId: "gid://shopify/ProductVariant/11", quantity: 2 },
+    { variantId: "gid://shopify/ProductVariant/12", quantity: 1 },
+  ];
+  expect(getGenerationJob(store.shop, runId)?.lineItems).toEqual(copied);
+
+  // Earlier tests may leave jobs of other stores queued ahead of this one.
+  for (let job; (job = claimGenerationJob([store.shop]));)
+    finishGenerationJob(job, "failed");
+  store.seedCustomer();
+  store.graphql.mockClear();
+  store.graphql
+    .mockResolvedValueOnce(devStore())
+    .mockResolvedValueOnce(input())
+    .mockResolvedValueOnce(availableCustomer())
+    .mockResolvedValueOnce(created())
+    .mockResolvedValueOnce(
+      response({
+        orderCreate: { order: { id: "gid://shopify/Order/2" }, userErrors: [] },
+      }),
+    );
+  await store.runWorker();
+  expect(getGenerationJob(store.shop, runId)?.status).toBe("completed");
+  const orders = store.graphql.mock.calls
+    .filter(([operation]) => String(operation).includes("GenerateTestOrder"))
+    .map(([, options]) => options?.variables?.order);
+  expect(orders).toHaveLength(2);
+  for (const order of orders) {
+    expect(order).toEqual({
+      customer: { toAssociate: { id: customerId } },
+      lineItems: copied,
+      tags: ["testdata-jp", expect.stringMatching(/^tdjp-/)],
+      test: true,
+      financialStatus: "PENDING",
+    });
+  }
+
+  const history = getGenerationHistory(store.shop);
+  expect(history.find((run) => run.runId === runId)).toMatchObject({
+    duplicated: true,
+    completed: 2,
+  });
+  const plainRun = store.queue();
+  expect(
+    getGenerationHistory(store.shop).find((run) => run.runId === plainRun),
+  ).toMatchObject({ duplicated: false });
 });

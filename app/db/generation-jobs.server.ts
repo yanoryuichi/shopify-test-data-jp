@@ -12,6 +12,7 @@ import {
   generatedCustomerTable as customers,
   generatedOrderTable as orders,
   generationJobTable as jobs,
+  type OrderLineItem,
 } from "./schema";
 
 export type GenerationJob = typeof jobs.$inferSelect;
@@ -115,7 +116,12 @@ export function enqueueOrderJob(
   shop: string,
   runId: string,
   request:
-    | { mode: "generate"; count: number; customerId?: string }
+    | {
+        mode: "generate";
+        count: number;
+        customerId?: string;
+        lineItems?: OrderLineItem[];
+      }
     | { mode: "resume" | "reconcile" },
 ) {
   db.transaction(
@@ -135,6 +141,7 @@ export function enqueueOrderJob(
             kind: "orders",
             mode: "generate",
             customerId: request.customerId,
+            lineItems: request.lineItems,
             ...queued,
           })
           .run();

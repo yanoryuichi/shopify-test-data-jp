@@ -129,7 +129,9 @@ export default function History() {
                       <br />
                       {isCustomer
                         ? "日本語の氏名・テスト住所"
-                        : "テスト注文・商品1点／注文"}
+                        : run.duplicated
+                          ? "テスト注文・注文番号から複製"
+                          : "テスト注文・商品1点／注文"}
                     </s-table-cell>
                     <s-table-cell>
                       {run.targets.length > 0 ? (
