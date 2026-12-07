@@ -16,6 +16,7 @@ import * as v from "valibot";
 
 import { RunTargets } from "../components/run-targets";
 import { customerRunIdSchema } from "../customer-generation";
+import { currentSourceSearch } from "../order-duplication";
 import { getGeneratedCustomerIds } from "../db/generated-customers.server";
 import {
   enqueueOrderJob,
@@ -263,11 +264,16 @@ function OrderForm({
   const [orderNumber, setOrderNumber] = useState("");
   const sourceSearch = useFetcher<typeof sourceSearchAction>();
   const sourceSearching = sourceSearch.state !== "idle";
-  // The latest successful search is the source; a failed one clears it.
+  const [searchedNumber, setSearchedNumber] = useState<string | null>(null);
+  // Only a search for the number now in the field counts; a failed one clears it.
+  const sourceResult = currentSourceSearch(
+    sourceSearch.data,
+    searchedNumber,
+    orderNumber,
+    sourceSearching,
+  );
   const sourceOrder =
-    mode === "duplicate" && !sourceSearching
-      ? (sourceSearch.data?.order ?? null)
-      : null;
+    mode === "duplicate" ? (sourceResult?.order ?? null) : null;
   const ready = mode === "default" || !!sourceOrder?.items.length;
   const [term, setTerm] = useState("");
   const [customer, setCustomer] = useState<{
@@ -335,20 +341,19 @@ function OrderForm({
                 type="button"
                 loading={sourceSearching}
                 disabled={busy || sourceSearching}
-                onClick={() =>
+                onClick={() => {
+                  setSearchedNumber(orderNumber.trim());
                   void sourceSearch.submit(
                     { orderNumber },
                     { method: "post", action: "/app/orders/source" },
-                  )
-                }
+                  );
+                }}
               >
                 注文を検索
               </s-button>
               <div aria-live="polite">
-                {!sourceSearching && sourceSearch.data?.message && (
-                  <s-banner tone="critical">
-                    {sourceSearch.data.message}
-                  </s-banner>
+                {sourceResult?.message && (
+                  <s-banner tone="critical">{sourceResult.message}</s-banner>
                 )}
                 {sourceOrder && <SourceOrderSummary order={sourceOrder} />}
               </div>

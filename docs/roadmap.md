@@ -133,7 +133,8 @@ MVP開発中は同じShopifyアプリ登録と開発ストアを使い、Fly.io�
 
 - [x] 注文番号からのテスト注文の複製（[#40](https://github.com/yanoryuichi/shopify-test-data-jp/issues/40)、作業ブランチで実装・開発ストアで動作確認済み）
   - 注文生成画面で商品構成に「注文番号から複製」を選び、同じストアの注文を注文番号で検索して、商品バリエーションと注文時の数量を引き継いだテスト注文を作成する。仕様は[要件定義](requirements.md#注文)、設計は[アーキテクチャ](architecture.md#テスト注文の調査結果)に記載した。
-  - `test`（72件、`--pool=threads` で実行）・`lint`・`typecheck`・`build`・`git diff --check` が通過した。照会はAdmin GraphQL `2026-07` のスキーマ、画面の部品はPolarisの型で検証した。マイグレーション `0009_job_line_items` を追加した。
+  - `test`（73件、`--pool=threads` で実行）・`lint`・`typecheck`・`build`・`git diff --check` が通過した。照会はAdmin GraphQL `2026-07` のスキーマ、画面の部品はPolarisの型で検証した。マイグレーション `0009_job_line_items` を追加した。
+  - PRレビューを受け、検索後・検索中に注文番号を変更した場合は、再検索が成功するまで以前の結果を複製元にしないようにした。
   - 開発サーバーでユーザーがブラウザから複製を実行し、問題がないことを確認した。
   - Fly.ioでの動作、60日より前の注文の検索、明細が100件を超える注文、ギフトカードを含む注文の複製は未検証。
 
