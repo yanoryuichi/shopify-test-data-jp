@@ -184,11 +184,11 @@ Typeだけの更新は `PATCH` に `type` の名前を送る。Issue #5では `-
 
 フィールド値の `PATCH` では、送信する配列が既存値を置き換える挙動をIssue #20で確認した。既存値のあるIssueでは、直前のGETで取得した値から更新後の全フィールドを組み立てる。維持対象の値も含めて送信できることを確認し、更新対象だけの配列や空配列による上書きを避ける。名前と型で定義を照合して `field_id` を取得し、Number型は数値、単一選択は選択肢名を文字列で送る。Type・Fieldsの更新リクエストにはStatus、State、本文、Labelを含めず、更新後のGETでこれらと他のフィールド値を照合する。
 
-以下の例はIssue #20のフィールド値を全置換する。対象・操作の承認を得て実行する。Order・Priority・Effort以外の値がある場合は、保持する値を送信配列に含めるか、更新を中断する。この例は全ページの取得に失敗した場合や、3項目以外の値が見つかった場合に、書き込み前に停止する。
+以下の例はIssue #20のフィールド値を全置換する。対象・操作の承認を得て実行する。Order・Priority・Effort以外の値がある場合は、保持する値を送信配列に含めるか、更新を中断する。この例は全ページの取得に失敗した場合や、3項目以外の値が見つかった場合に、書き込み前に停止する。全ページの値の集計には `jq` コマンドを使う。`gh api` の `--slurp` は `--jq`・`--template` と併用できないため、`--slurp` の出力をパイプで `jq` に渡す。`pipefail` により、`gh api` の失敗もパイプラインの失敗として扱う。
 
 ```bash
 (
-  set -e
+  set -eo pipefail
   order_id=$(gh api "${headers[@]}" user/issue-fields \
     --jq '.[] | select(.name == "Order" and .data_type == "number") | .id')
   priority_id=$(gh api "${headers[@]}" user/issue-fields \
@@ -199,8 +199,8 @@ Typeだけの更新は `PATCH` に `type` の名前を送る。Issue #5では `-
     [[ "$field_id" =~ ^[0-9]+$ ]] || exit 1
   done
   unexpected_fields=$(gh api "${headers[@]}" --paginate --slurp \
-    "$issue_path/issue-field-values" \
-    --jq "[.[][] | select(.issue_field_id != $order_id and .issue_field_id != $priority_id and .issue_field_id != $effort_id)] | length") || exit 1
+    "$issue_path/issue-field-values" |
+    jq "[.[][] | select(.issue_field_id != $order_id and .issue_field_id != $priority_id and .issue_field_id != $effort_id)] | length") || exit 1
   if [[ "$unexpected_fields" != 0 ]]; then
     printf '%s\n' '保持対象のフィールド値があるため更新を中断します。' >&2
     exit 1
@@ -218,6 +218,8 @@ JSON
 Issue #20ではType DocsとOrder 5を設定した後に、Priorityだけを送るとOrderが外れることを再取得で確認した。全3フィールドをJSONで送信し、Order 5、Priority High、Effort Lowを確認した。Type Docs、Label `docs`、本文、コメント、`open` / `Backlog` も照合した。フィールド値専用エンドポイントの `POST` と `PUT` による書き込みは未検証。[フィールド値の追加・置換](https://docs.github.com/en/rest/issues/issue-field-values?apiVersion=2026-03-10#add-issue-field-values-to-an-issue)・[GitHub CLIのgh apiリファレンス](https://cli.github.com/manual/gh_api)
 
 既存16件（#3、#5〜#19）ではTypeとLabelの一致を確認した。#5〜#19のOrderは10〜150を10刻みで設定し、#3のOrderと `closed` / `Done` を維持した。全16件についてState、Status、Priority、Effort、本文、コメント、Labelの維持を再取得で確認した。
+
+2026年12月9日に [Issue #60](https://github.com/yanoryuichi/shopify-test-data-jp/issues/60) で、`--slurp` と `--jq` の併用がGitHub CLI 2.98.0で `the --slurp option is not supported with --jq or --template` となり、終了コード1で停止することを確認した。`| jq` に渡す修正後の手順では、#60のOrder以外の値を0件と判定した。存在しないIssueを指定した場合は、書き込み前に終了コード1で停止した。この場合は `pipefail` がなくても `jq` のエラーで停止したため、`pipefail` 単独の効果は未検証。#60には既存値がOrderだけだったため、Order 215だけを送信してOrder 215を同じ値で上書きした。更新後のGETでOrder 215、Type Docs、Label `docs`、本文、コメント0件、`open` / `In progress` の維持を確認した。Type・Priority・Effortの更新は行っていない。
 
 #### Issue Statusesの運用
 
