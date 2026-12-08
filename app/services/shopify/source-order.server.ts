@@ -5,11 +5,13 @@ import type { OrderLineItem } from "../../db/schema";
 import { read } from "./order-write.server";
 
 // Customer, address, discount, shipping and payment fields are never selected.
+// Additional details are copied as they are, so the new orders resemble it.
 const sourceFragment = `#graphql
   fragment DuplicateSource on Order {
     id
     name
     test
+    customAttributes { key value }
     lineItems(first: 100) {
       nodes {
         quantity
@@ -45,6 +47,9 @@ const order = v.object({
   id,
   name: v.string(),
   test: v.boolean(),
+  customAttributes: v.array(
+    v.object({ key: v.string(), value: v.nullable(v.string()) }),
+  ),
   lineItems: v.object({
     nodes: v.array(
       v.object({
@@ -83,7 +88,7 @@ export const sourceOrderIdSchema = v.pipe(
 export type SourceOrder = ReturnType<typeof toSourceOrder>;
 
 function toSourceOrder(
-  { id, name, test, lineItems }: v.InferOutput<typeof order>,
+  { id, name, test, customAttributes, lineItems }: v.InferOutput<typeof order>,
   currencyCode: string,
 ) {
   const items: (OrderLineItem & {
@@ -111,6 +116,10 @@ function toSourceOrder(
     name,
     test,
     currencyCode,
+    attributes: customAttributes.map(({ key, value }) => ({
+      key,
+      value: value ?? "",
+    })),
     items: tooMany ? [] : items,
     excluded: { giftCards, missingVariants },
     tooMany,

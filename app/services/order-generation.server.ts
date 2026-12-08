@@ -12,13 +12,18 @@ import {
   finishGenerationJob,
   type GenerationJob,
   isGenerationJobRunning,
+  saveRestoreAddress,
 } from "../db/generation-jobs.server";
+import { makeTestShippingAddress } from "./order-shipping-address.server";
 import {
   createTestOrder,
   findAvailableGeneratedCustomer,
   findTestOrder,
+  getCustomerShippingAddress,
   getOrderGenerationVariant,
+  getDefaultAddressId,
   getOrderRejection,
+  restoreDefaultAddress,
 } from "./shopify/order-write.server";
 
 const orderAttemptIntervalMs = 15_000;
@@ -102,18 +107,50 @@ export async function processOrderJob(
   admin: AdminApiContext,
   job: GenerationJob,
 ) {
+  // Shopify makes each order's shipping address the customer's default one,
+  // so generated addresses would replace it. It is set back before finishing.
+  let restore = job.shippingAddress === "generated" ? job.restoreAddress : null;
+  // True when there is nothing left to restore. Never throws, so that the
+  // job is finished whatever happens here.
+  const restoreAddress = async () => {
+    if (!restore?.addressId || restore.restored) return true;
+    // A job stopped meanwhile, for example by an uninstall, sends nothing.
+    if (!isGenerationJobRunning(job.shop, job.runId)) return false;
+    try {
+      if (
+        !(await restoreDefaultAddress(
+          admin,
+          restore.customerId,
+          restore.addressId,
+        ))
+      )
+        return false;
+    } catch {
+      return false;
+    }
+    restore = { ...restore, restored: true };
+    saveRestoreAddress(job, restore);
+    return true;
+  };
+  const finish = async (error: GenerationJob["error"] = null) => {
+    if (!(await restoreAddress()) && !error) error = "address_restore";
+    finishOrderJob(job, error);
+  };
+
   try {
     await reconcileOrderRun(admin, job);
     const pending = getOrderRun(job.shop, job.runId).filter(
       (row) => row.status === "pending",
     );
-    if (job.mode === "reconcile" || !pending.length) return finishOrderJob(job);
+    if (job.mode === "reconcile" || !pending.length) return await finish();
+    // The copied details are gone: the rest cannot be made like the others.
+    if (job.customAttributesErased) return await finish("uninstalled");
 
     // Also confirms the scopes, so it runs for copied line items as well.
     const variantId = await getOrderGenerationVariant(admin);
     const lineItems =
       job.lineItems ?? (variantId ? [{ variantId, quantity: 1 }] : []);
-    if (!lineItems.length) return finishOrderJob(job, "missing_variant");
+    if (!lineItems.length) return await finish("missing_variant");
 
     const generated = getGeneratedCustomerIds(job.shop);
     // A chosen customer is never replaced with another one.
@@ -122,10 +159,27 @@ export async function processOrderJob(
       : generated;
     const customerId = await findAvailableGeneratedCustomer(admin, ids);
     if (!customerId) {
-      return finishOrderJob(
-        job,
+      return await finish(
         job.customerId ? "selected_customer" : "missing_customer",
       );
+    }
+    const customerAddress =
+      job.shippingAddress === "customer"
+        ? await getCustomerShippingAddress(admin, customerId)
+        : null;
+    if (job.shippingAddress === "customer" && !customerAddress)
+      return await finish("customer_address");
+    // Read before the first order only, so a resumed run keeps the original.
+    if (job.shippingAddress === "generated") {
+      restore =
+        restore?.customerId === customerId
+          ? { ...restore, restored: false }
+          : {
+              customerId,
+              addressId: await getDefaultAddressId(admin, customerId),
+              restored: false,
+            };
+      saveRestoreAddress(job, restore);
     }
 
     for (const row of pending) {
@@ -139,13 +193,18 @@ export async function processOrderJob(
       if (!isGenerationJobRunning(job.shop, job.runId)) return;
       const claimed = transitionOrder(row, "creating");
       if (!claimed) continue;
-      const result = await createTestOrder(
-        admin,
+      const result = await createTestOrder(admin, {
         customerId,
         lineItems,
-        orderTag(row),
-        job.processedAt ?? undefined,
-      );
+        tag: orderTag(row),
+        processedAt: job.processedAt,
+        customAttributes: job.customAttributes,
+        shippingAddress:
+          job.shippingAddress === "generated"
+            ? makeTestShippingAddress()
+            : customerAddress,
+        shippingLine: job.shippingLine,
+      });
       switch (result.status) {
         case "created":
           transitionOrder(claimed, "completed", result.id);
@@ -161,15 +220,19 @@ export async function processOrderJob(
           break;
         case "throttled":
           transitionOrder(claimed, "pending");
-          return finishOrderJob(job, "throttled");
+          return await finish("throttled");
       }
     }
 
     await reconcileOrderRun(admin, job);
-    finishOrderJob(job);
+    await finish();
   } catch (error) {
     const access =
       error instanceof Response && [401, 403].includes(error.status);
+    // Without access no write can succeed. Otherwise the address is set back
+    // if possible; the job keeps the original error either way, and a failed
+    // restore stays visible through the saved state.
+    if (!access) await restoreAddress();
     finishOrderJob(job, access ? "order_access" : "processing");
   }
 }

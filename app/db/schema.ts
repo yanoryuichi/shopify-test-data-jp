@@ -8,6 +8,21 @@ import {
 } from "drizzle-orm/sqlite-core";
 
 export type OrderLineItem = { variantId: string; quantity: number };
+export type OrderAttribute = { key: string; value: string };
+export type OrderShippingLine = {
+  title: string;
+  amount: string;
+  currencyCode: string;
+};
+export const orderShippingAddresses = ["customer", "generated"] as const;
+export type OrderRestoreAddress = {
+  customerId: string;
+  // Empty when the customer had no default address to restore.
+  addressId: string | null;
+  // False while orders may have replaced the default address. Missing in
+  // runs recorded before it was added.
+  restored?: boolean;
+};
 
 const deletionFields = () => ({
   deletionStatus: text({
@@ -95,6 +110,8 @@ export const generationJobTable = sqliteTable(
         "order_access",
         "missing_customer",
         "selected_customer",
+        "customer_address",
+        "address_restore",
         "missing_variant",
         "uninstalled",
         "email_erased",
@@ -113,6 +130,19 @@ export const generationJobTable = sqliteTable(
     // Processed date given to every order of the run. Empty for the current
     // time at creation.
     processedAt: integer({ mode: "timestamp_ms" }),
+    // Additional details copied from a source order, given to every order.
+    customAttributes: text({ mode: "json" }).$type<OrderAttribute[]>(),
+    // Set when the uninstall webhook erased the copied additional details.
+    customAttributesErased: integer({ mode: "boolean" })
+      .notNull()
+      .default(false),
+    // Shipping address source for every order. Empty for no address.
+    shippingAddress: text({ enum: orderShippingAddresses }),
+    // Shipping method read from the store's delivery settings at submission.
+    shippingLine: text({ mode: "json" }).$type<OrderShippingLine>(),
+    // Default address of the customer before generated addresses replaced
+    // it, read once so that a resumed run restores the same one.
+    restoreAddress: text({ mode: "json" }).$type<OrderRestoreAddress>(),
   },
   (table) => [
     primaryKey({ columns: [table.shop, table.runId] }),

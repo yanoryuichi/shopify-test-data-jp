@@ -1,7 +1,12 @@
 import type { AdminApiContext } from "@shopify/shopify-app-react-router/server";
 import * as v from "valibot";
 
-import type { OrderLineItem } from "../../db/schema";
+import type {
+  OrderAttribute,
+  OrderLineItem,
+  OrderShippingLine,
+} from "../../db/schema";
+import type { ShippingAddressInput } from "../order-shipping-address.server";
 import {
   isAccessDenied,
   preserveAuthorizationFailure,
@@ -36,6 +41,31 @@ const customerSearchQuery = `#graphql
         displayName
         defaultEmailAddress { emailAddress }
       }
+    }
+  }
+`;
+
+const customerAddressQuery = `#graphql
+  query OrderShippingCustomer($id: ID!) {
+    customer(id: $id) {
+      firstName
+      lastName
+      defaultAddress { address1 address2 city provinceCode zip countryCodeV2 }
+    }
+  }
+`;
+
+const defaultAddressQuery = `#graphql
+  query OrderCustomerDefaultAddress($id: ID!) {
+    customer(id: $id) { defaultAddress { id } }
+  }
+`;
+
+const restoreDefaultAddressMutation = `#graphql
+  mutation RestoreTestCustomerDefaultAddress($customerId: ID!, $addressId: ID!) {
+    customerUpdateDefaultAddress(customerId: $customerId, addressId: $addressId) {
+      customer { defaultAddress { id } }
+      userErrors { field message }
     }
   }
 `;
@@ -92,6 +122,49 @@ const customerSearchResponse = v.object({
     ),
   }),
 });
+const text = v.nullable(v.string());
+const customerAddressResponse = v.object({
+  errors,
+  data: v.object({
+    customer: v.nullable(
+      v.object({
+        firstName: text,
+        lastName: text,
+        defaultAddress: v.nullable(
+          v.object({
+            address1: text,
+            address2: text,
+            city: text,
+            provinceCode: text,
+            zip: text,
+            countryCodeV2: v.nullable(v.string()),
+          }),
+        ),
+      }),
+    ),
+  }),
+});
+const defaultAddressResponse = v.object({
+  errors,
+  data: v.object({
+    customer: v.nullable(
+      v.object({ defaultAddress: v.nullable(v.object({ id })) }),
+    ),
+  }),
+});
+const restoreResponse = v.object({
+  errors,
+  data: v.object({
+    customerUpdateDefaultAddress: v.nullable(
+      v.object({
+        customer: v.nullable(
+          v.object({ defaultAddress: v.nullable(v.object({ id })) }),
+        ),
+        userErrors: v.array(v.unknown()),
+      }),
+    ),
+  }),
+});
 const reconciliationResponse = v.object({
   errors,
   data: v.object({
@@ -144,6 +217,31 @@ const orderFieldNames = new Set([
   "transactions",
   "processedAt",
   "processed_at",
+  "customAttributes",
+  "custom_attributes",
+  "note_attributes",
+  "key",
+  "value",
+  "shippingLines",
+  "shipping_lines",
+  "title",
+  "priceSet",
+  "price_set",
+  "shopMoney",
+  "amount",
+  "currencyCode",
+  "firstName",
+  "first_name",
+  "lastName",
+  "last_name",
+  "address1",
+  "address2",
+  "city",
+  "provinceCode",
+  "province_code",
+  "zip",
+  "countryCode",
+  "country_code",
 ]);
 
 export function getOrderRejection(errors: unknown[]) {
@@ -272,12 +370,91 @@ export async function searchGeneratedCustomers(
   };
 }
 
-export function createTestOrder(
+/** The customer's name with their default address; null without one. */
+export async function getCustomerShippingAddress(
   admin: AdminApiContext,
   customerId: string,
-  lineItems: OrderLineItem[],
-  tag: string,
-  processedAt?: Date,
+): Promise<ShippingAddressInput | null> {
+  const { data } = await read(
+    admin,
+    customerAddressQuery,
+    customerAddressResponse,
+    { id: customerId },
+  );
+  const address = data.customer?.defaultAddress;
+  if (!data.customer || !address?.countryCodeV2) return null;
+  const { countryCodeV2, ...rest } = address;
+  return {
+    firstName: data.customer.firstName,
+    lastName: data.customer.lastName,
+    ...rest,
+    countryCode: countryCodeV2,
+  };
+}
+
+/** The customer's current default address ID; null without one. */
+export async function getDefaultAddressId(
+  admin: AdminApiContext,
+  customerId: string,
+) {
+  const { data } = await read(
+    admin,
+    defaultAddressQuery,
+    defaultAddressResponse,
+    {
+      id: customerId,
+    },
+  );
+  return data.customer?.defaultAddress?.id ?? null;
+}
+
+/**
+ * Makes the given saved address the customer's default again. True only when
+ * Shopify confirms it; authorization failures still reach the caller.
+ */
+export async function restoreDefaultAddress(
+  admin: AdminApiContext,
+  customerId: string,
+  addressId: string,
+) {
+  try {
+    const { data } = await read(
+      admin,
+      restoreDefaultAddressMutation,
+      restoreResponse,
+      { customerId, addressId },
+    );
+    const result = data.customerUpdateDefaultAddress;
+    return (
+      !!result &&
+      !result.userErrors.length &&
+      result.customer?.defaultAddress?.id === addressId
+    );
+  } catch (error) {
+    if (error instanceof Response) throw error;
+    return false;
+  }
+}
+
+export function createTestOrder(
+  admin: AdminApiContext,
+  {
+    customerId,
+    lineItems,
+    tag,
+    processedAt,
+    customAttributes,
+    shippingAddress,
+    shippingLine,
+  }: {
+    customerId: string;
+    lineItems: OrderLineItem[];
+    tag: string;
+    processedAt?: Date | null;
+    customAttributes?: OrderAttribute[] | null;
+    shippingAddress?: ShippingAddressInput | null;
+    shippingLine?: OrderShippingLine | null;
+  },
 ) {
   return writeShopifyResource(
     admin,
@@ -294,6 +471,21 @@ export function createTestOrder(
         test: true,
         financialStatus: "PENDING",
         ...(processedAt && { processedAt: processedAt.toISOString() }),
+        ...(customAttributes?.length && { customAttributes }),
+        ...(shippingAddress && { shippingAddress }),
+        ...(shippingLine && {
+          shippingLines: [
+            {
+              title: shippingLine.title,
+              priceSet: {
+                shopMoney: {
+                  amount: shippingLine.amount,
+                  currencyCode: shippingLine.currencyCode,
+                },
+              },
+            },
+          ],
+        }),
       },
       options: {
         inventoryBehaviour: "BYPASS",

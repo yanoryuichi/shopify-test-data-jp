@@ -50,6 +50,8 @@ const errors = {
   order_access: "注文生成に必要なアクセス権限を確認できませんでした。",
   missing_customer: "利用できる生成済み顧客がいません。",
   selected_customer: "指定したテスト顧客を利用できませんでした。",
+  customer_address: "テスト顧客に住所が登録されていませんでした。",
+  address_restore: "テスト顧客の既定の住所を元に戻せませんでした。",
   missing_variant: "利用できる商品バリエーションがありません。",
   uninstalled: "アプリのアンインストールにより停止しました。",
   email_erased: "受信先メールアドレスを消去したため、再開できません。",
