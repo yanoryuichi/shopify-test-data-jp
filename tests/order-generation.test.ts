@@ -583,6 +583,8 @@ const sourceOrder = (name = "#1001") => ({
   id: sourceOrderId,
   name,
   test: false,
+  note: "ギフト包装をお願いします",
+  tags: ["VIP", "testdata-jp", "tdjp-0123-1", "TestData-JP-order-x-1"],
   customAttributes: sourceAttributes,
   lineItems: {
     nodes: [
@@ -648,6 +650,10 @@ test("finds a source order by exact number in the signed-in store only", async (
     test: false,
     currencyCode: "JPY",
     attributes: copiedAttributes,
+    note: "ギフト包装をお願いします",
+    // The app's own tags are never offered for copying.
+    tags: ["VIP"],
+    excludedTags: ["testdata-jp", "tdjp-0123-1", "TestData-JP-order-x-1"],
     items: [
       {
         variantId: "gid://shopify/ProductVariant/11",
@@ -728,12 +734,59 @@ test("copies the source line items read again on the server", async () => {
   expect(empty.status).toBe(400);
   expect(getGenerationJob(store.shop, emptyRun)).toBeUndefined();
 
+  // Duplicate keys, also those copied from a source order, are refused.
+  for (const extra of <Record<string, string>[]>[
+    {
+      customAttributes: JSON.stringify([
+        { key: "のし", value: "" },
+        { key: " のし", value: "x" },
+      ]),
+    },
+    { customAttributes: JSON.stringify([{ key: " ", value: "x" }]) },
+    { customAttributes: "{" },
+    { note: "あ".repeat(5001) },
+    // Tags are copied only from a source order.
+    { inheritTags: "true", tags: JSON.stringify(["VIP"]) },
+  ]) {
+    const rejectedRun = randomUUID();
+    expect((await submit(rejectedRun, extra)).status).toBe(400);
+    expect(getGenerationJob(store.shop, rejectedRun)).toBeUndefined();
+  }
+  // The tags must be those shown when the user confirmed.
+  const changedRun = randomUUID();
+  expect(
+    (
+      await submit(
+        changedRun,
+        {
+          sourceOrderId,
+          inheritTags: "true",
+          tags: JSON.stringify(["旧タグ"]),
+        },
+        response({ shop: shopCurrency, order: sourceOrder() }),
+      )
+    ).status,
+  ).toBe(409);
+  expect(getGenerationJob(store.shop, changedRun)).toBeUndefined();
+
+  const editedAttributes = [
+    { key: "配送希望日", value: "2026-12-25" },
+    { key: "のし", value: "" },
+    { key: "ラッピング", value: "あり" },
+  ];
   const accepted = await submit(
     runId,
     {
       sourceOrderId,
       // Line items from the client are never used.
       lineItems: JSON.stringify([{ variantId: "x", quantity: 99 }]),
+      customAttributes: JSON.stringify([
+        { key: " 配送希望日 ", value: "2026-12-25" },
+        ...editedAttributes.slice(1),
+      ]),
+      note: "編集したメモ",
+      inheritTags: "true",
+      tags: JSON.stringify(["VIP"]),
     },
     response({ shop: shopCurrency, order: sourceOrder() }),
   );
@@ -747,7 +800,9 @@ test("copies the source line items read again on the server", async () => {
   ];
   expect(getGenerationJob(store.shop, runId)).toMatchObject({
     lineItems: copied,
-    customAttributes: copiedAttributes,
+    customAttributes: editedAttributes,
+    note: "編集したメモ",
+    tags: ["VIP"],
     shippingAddress: null,
     shippingLine: null,
   });
@@ -784,10 +839,11 @@ test("copies the source line items read again on the server", async () => {
     expect(order).toEqual({
       customer: { toAssociate: { id: customerId } },
       lineItems: copied,
-      tags: ["testdata-jp", expect.stringMatching(/^tdjp-/)],
+      tags: ["testdata-jp", expect.stringMatching(/^tdjp-/), "VIP"],
       test: true,
       financialStatus: "PENDING",
-      customAttributes: copiedAttributes,
+      customAttributes: editedAttributes,
+      note: "編集したメモ",
     });
   }
 
@@ -800,6 +856,71 @@ test("copies the source line items read again on the server", async () => {
   expect(
     getGenerationHistory(store.shop).find((run) => run.runId === plainRun),
   ).toMatchObject({ duplicated: false });
+
+  // With nothing chosen to copy, only the line items come from the source.
+  const bareRun = randomUUID();
+  expect(
+    (
+      await submit(
+        bareRun,
+        { sourceOrderId, customAttributes: "[]", note: " ", tags: "[]" },
+        response({ shop: shopCurrency, order: sourceOrder() }),
+      )
+    ).status,
+  ).toBe(303);
+  expect(getGenerationJob(store.shop, bareRun)).toMatchObject({
+    lineItems: copied,
+    customAttributes: null,
+    note: null,
+    tags: null,
+  });
+});
+
+test("sets entered additional details and a note without a source order", async () => {
+  const store = setup("entered-order-inputs");
+  for (let job; (job = claimGenerationJob());)
+    finishGenerationJob(job, "failed");
+  const runId = randomUUID();
+  store.authenticate();
+  store.graphql.mockResolvedValueOnce(devStore());
+  const url = new URL("https://test.example/app/orders");
+  const attributes = [
+    { key: "テスト区分", value: "Flow確認" },
+    { key: "空欄", value: "" },
+  ];
+  const request = new Request(url, {
+    method: "POST",
+    body: new URLSearchParams({
+      intent: "generate",
+      count: "1",
+      runId,
+      customAttributes: JSON.stringify(attributes),
+      note: "1行目\n2行目",
+    }),
+  });
+  expect((await action({ request, url } as ActionFunctionArgs)).status).toBe(
+    303,
+  );
+  expect(getGenerationJob(store.shop, runId)).toMatchObject({
+    customAttributes: attributes,
+    note: "1行目\n2行目",
+    tags: null,
+  });
+
+  store.seedCustomer();
+  store.graphql.mockClear();
+  store.graphql
+    .mockResolvedValueOnce(devStore())
+    .mockResolvedValueOnce(input())
+    .mockResolvedValueOnce(availableCustomer())
+    .mockResolvedValueOnce(created());
+  await store.runWorker();
+  expect(getGenerationJob(store.shop, runId)?.status).toBe("completed");
+  expect(store.graphql.mock.lastCall?.[1]?.variables?.order).toMatchObject({
+    tags: ["testdata-jp", expect.stringMatching(/^tdjp-/)],
+    customAttributes: attributes,
+    note: "1行目\n2行目",
+  });
 });
 
 test("sets the processed date in Japan time on every order of the run", async () => {
@@ -1168,9 +1289,10 @@ test("ships to the test customer's own address and stops without one", async () 
   expect(getOrderRun(store.shop, missingRun)[0].status).toBe("pending");
 });
 
-test("erases copied additional details at uninstall and refuses to resume", async () => {
+test("erases additional details, notes and copied tags at uninstall and refuses to resume", async () => {
   const store = setup("erased-attributes");
   const earlier = randomUUID();
+  const noted = randomUUID();
   const later = randomUUID();
   const plain = randomUUID();
   vi.setSystemTime(new Date("2026-12-05T00:00:00Z"));
@@ -1179,8 +1301,16 @@ test("erases copied additional details at uninstall and refuses to resume", asyn
       enqueueOrderJob(store.shop, runId, {
         mode: "generate",
         count: 1,
-        ...(runId === earlier && { customAttributes: copiedAttributes }),
+        ...(runId === earlier && {
+          customAttributes: copiedAttributes,
+          tags: ["VIP"],
+        }),
       });
+    enqueueOrderJob(store.shop, noted, {
+      mode: "generate",
+      count: 1,
+      note: "メモ",
+    });
     vi.setSystemTime(new Date("2026-12-05T00:10:00Z"));
     // Queued after the reinstall, before a late redelivery of the webhook.
     enqueueOrderJob(store.shop, later, {
@@ -1197,6 +1327,11 @@ test("erases copied additional details at uninstall and refuses to resume", asyn
     status: "failed",
     error: "uninstalled",
     customAttributes: null,
+    tags: null,
+    customAttributesErased: true,
+  });
+  expect(getGenerationJob(store.shop, noted)).toMatchObject({
+    note: null,
     customAttributesErased: true,
   });
   expect(getGenerationJob(store.shop, plain)).toMatchObject({
@@ -1211,6 +1346,8 @@ test("erases copied additional details at uninstall and refuses to resume", asyn
 
   enqueueOrderJob(store.shop, earlier, { mode: "resume" });
   expect(getGenerationJob(store.shop, earlier)?.status).toBe("failed");
+  enqueueOrderJob(store.shop, noted, { mode: "resume" });
+  expect(getGenerationJob(store.shop, noted)?.status).toBe("failed");
   enqueueOrderJob(store.shop, plain, { mode: "resume" });
   expect(getGenerationJob(store.shop, plain)?.status).toBe("pending");
 });

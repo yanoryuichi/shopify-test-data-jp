@@ -220,6 +220,7 @@ const orderFieldNames = new Set([
   "customAttributes",
   "custom_attributes",
   "note_attributes",
+  "note",
   "key",
   "value",
   "shippingLines",
@@ -444,6 +445,8 @@ export function createTestOrder(
     tag,
     processedAt,
     customAttributes,
+    note,
+    tags,
     shippingAddress,
     shippingLine,
   }: {
@@ -452,6 +455,9 @@ export function createTestOrder(
     tag: string;
     processedAt?: Date | null;
     customAttributes?: OrderAttribute[] | null;
+    note?: string | null;
+    // Copied tags. The app's own tags are always set as well.
+    tags?: string[] | null;
     shippingAddress?: ShippingAddressInput | null;
     shippingLine?: OrderShippingLine | null;
   },
@@ -467,11 +473,12 @@ export function createTestOrder(
           variantId,
           quantity,
         })),
-        tags: ["testdata-jp", tag],
+        tags: [...new Set(["testdata-jp", tag, ...(tags ?? [])])],
         test: true,
         financialStatus: "PENDING",
         ...(processedAt && { processedAt: processedAt.toISOString() }),
         ...(customAttributes?.length && { customAttributes }),
+        ...(note && { note }),
         ...(shippingAddress && { shippingAddress }),
         ...(shippingLine && {
           shippingLines: [

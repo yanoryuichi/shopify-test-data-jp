@@ -143,7 +143,7 @@ export async function processOrderJob(
       (row) => row.status === "pending",
     );
     if (job.mode === "reconcile" || !pending.length) return await finish();
-    // The copied details are gone: the rest cannot be made like the others.
+    // The inputs are gone: the rest cannot be made like the others.
     if (job.customAttributesErased) return await finish("uninstalled");
 
     // Also confirms the scopes, so it runs for copied line items as well.
@@ -199,6 +199,8 @@ export async function processOrderJob(
         tag: orderTag(row),
         processedAt: job.processedAt,
         customAttributes: job.customAttributes,
+        note: job.note,
+        tags: job.tags,
         shippingAddress:
           job.shippingAddress === "generated"
             ? makeTestShippingAddress()

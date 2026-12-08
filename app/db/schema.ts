@@ -130,9 +130,14 @@ export const generationJobTable = sqliteTable(
     // Processed date given to every order of the run. Empty for the current
     // time at creation.
     processedAt: integer({ mode: "timestamp_ms" }),
-    // Additional details copied from a source order, given to every order.
+    // Additional details given to every order, as confirmed by the user.
     customAttributes: text({ mode: "json" }).$type<OrderAttribute[]>(),
-    // Set when the uninstall webhook erased the copied additional details.
+    // Note given to every order, as confirmed by the user. Empty for none.
+    note: text(),
+    // Tags copied from a source order, added to the app's own tags.
+    tags: text({ mode: "json" }).$type<string[]>(),
+    // Set when the uninstall webhook erased the additional details, note or
+    // copied tags. The name predates the note and the tags.
     customAttributesErased: integer({ mode: "boolean" })
       .notNull()
       .default(false),
