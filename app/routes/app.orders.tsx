@@ -27,9 +27,12 @@ import { RunTargets } from "../components/run-targets";
 import { customerRunIdSchema } from "../customer-generation";
 import { currentSourceSearch } from "../order-duplication";
 import {
+  defaultInheritance,
+  initialDuplicateInputs,
   orderAttributesSchema,
   orderNoteMaxLength,
   orderNoteSchema,
+  type Inheritance,
 } from "../order-inputs";
 import {
   formatJstInput,
@@ -481,21 +484,18 @@ function OrderForm({
   const makeRows = useAttributeRows();
   const [attributeRows, setAttributeRows] = useState<AttributeRow[]>([]);
   const [note, setNote] = useState("");
-  const [inherit, setInherit] = useState({
-    attributes: true,
-    note: true,
-    tags: false,
-  });
-  // The inputs start from the source order whenever another one is found.
+  const [inherit, setInherit] = useState<Inheritance>(defaultInheritance);
+  // The choices and inputs start over whenever another source order is
+  // found, or duplicating starts again. Edits for the same source are kept.
   const [initializedSource, setInitializedSource] = useState<string | null>(
     null,
   );
   if (sourceOrder && sourceOrder.id !== initializedSource) {
+    const initial = initialDuplicateInputs(sourceOrder);
     setInitializedSource(sourceOrder.id);
-    setAttributeRows(
-      inherit.attributes ? makeRows(sourceOrder.attributes) : [],
-    );
-    setNote(inherit.note ? sourceOrder.note : "");
+    setInherit(initial.inherit);
+    setAttributeRows(makeRows(initial.attributes));
+    setNote(initial.note);
   }
   const inheritedTags = sourceOrder && inherit.tags ? sourceOrder.tags : [];
   const confirmedAttributes = attributeRows.map(({ key, value }) => ({

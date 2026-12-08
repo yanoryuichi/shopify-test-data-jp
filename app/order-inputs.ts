@@ -65,3 +65,30 @@ export function inheritableTags(tags: string[]) {
     excluded: tags.filter(isManagementTag),
   };
 }
+
+/** What is copied from a source order until the user changes it. */
+export const defaultInheritance = {
+  attributes: true,
+  note: true,
+  tags: false,
+} as const;
+
+export type Inheritance = {
+  -readonly [K in keyof typeof defaultInheritance]: boolean;
+};
+
+/**
+ * The inputs for a newly chosen source order. Choices made for an earlier
+ * source are dropped, so that tags are never copied unless chosen again.
+ */
+export function initialDuplicateInputs(source: {
+  attributes: OrderAttribute[];
+  note: string;
+}) {
+  const inherit: Inheritance = { ...defaultInheritance };
+  return {
+    inherit,
+    attributes: inherit.attributes ? source.attributes : [],
+    note: inherit.note ? source.note : "",
+  };
+}

@@ -4,6 +4,7 @@ import { expect, test } from "vitest";
 import {
   attributeProblems,
   inheritableTags,
+  initialDuplicateInputs,
   orderAttributesSchema,
 } from "../app/order-inputs";
 
@@ -59,4 +60,20 @@ test("never copies the app's own tags", () => {
       "tdjp-abc-1",
     ],
   });
+});
+
+test("starts each source order from the default choices", () => {
+  const source = {
+    attributes: [{ key: "配送希望日", value: "2026-12-24" }],
+    note: "メモ",
+  };
+  const first = initialDuplicateInputs(source);
+  expect(first).toEqual({
+    inherit: { attributes: true, note: true, tags: false },
+    attributes: source.attributes,
+    note: "メモ",
+  });
+  // A choice changed for one source does not carry over to the next.
+  first.inherit.tags = true;
+  expect(initialDuplicateInputs(source).inherit.tags).toBe(false);
 });
