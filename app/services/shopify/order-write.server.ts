@@ -142,6 +142,8 @@ const orderFieldNames = new Set([
   "test",
   "tags",
   "transactions",
+  "processedAt",
+  "processed_at",
 ]);
 
 export function getOrderRejection(errors: unknown[]) {
@@ -275,6 +277,7 @@ export function createTestOrder(
   customerId: string,
   lineItems: OrderLineItem[],
   tag: string,
+  processedAt?: Date,
 ) {
   return writeShopifyResource(
     admin,
@@ -290,6 +293,7 @@ export function createTestOrder(
         tags: ["testdata-jp", tag],
         test: true,
         financialStatus: "PENDING",
+        ...(processedAt && { processedAt: processedAt.toISOString() }),
       },
       options: {
         inventoryBehaviour: "BYPASS",

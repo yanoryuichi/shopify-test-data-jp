@@ -21,6 +21,7 @@ export function getGenerationHistory(shop: string) {
         duplicated: sql<boolean>`${jobs.lineItems} is not null`.mapWith(
           Boolean,
         ),
+        processedAt: jobs.processedAt,
       })
       .from(jobs)
       .where(eq(jobs.shop, shop))
@@ -57,6 +58,7 @@ export function getGenerationHistory(shop: string) {
         status: null,
         error: null,
         duplicated: false,
+        processedAt: null,
       }));
 
     return [...jobRuns, ...legacyRuns]
@@ -64,7 +66,7 @@ export function getGenerationHistory(shop: string) {
         (a, b) =>
           b.at.getTime() - a.at.getTime() || b.runId.localeCompare(a.runId),
       )
-      .map(({ runId, at, kind, status, error, duplicated }) => {
+      .map(({ runId, at, kind, status, error, duplicated, processedAt }) => {
         const cleanup = getCleanupRows(shop, runId, kind);
         const removed = cleanup.filter((row) =>
           isRemoved(row.deletionStatus),
@@ -86,6 +88,7 @@ export function getGenerationHistory(shop: string) {
             kind,
             status,
             duplicated,
+            processedAt: processedAt?.toISOString() ?? null,
             total,
             completed,
             failed,

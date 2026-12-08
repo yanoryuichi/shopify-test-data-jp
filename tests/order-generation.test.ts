@@ -777,3 +777,86 @@ test("copies the source line items read again on the server", async () => {
     getGenerationHistory(store.shop).find((run) => run.runId === plainRun),
   ).toMatchObject({ duplicated: false });
 });
+
+test("sets the processed date in Japan time on every order of the run", async () => {
+  const store = setup("processed-orders");
+  vi.setSystemTime(new Date("2026-12-09T03:00:00Z"));
+  try {
+    const submit = (id: string, processedAt: string) => {
+      store.authenticate();
+      store.graphql.mockResolvedValueOnce(devStore());
+      const url = new URL("https://test.example/app/orders");
+      const request = new Request(url, {
+        method: "POST",
+        body: new URLSearchParams({
+          intent: "generate",
+          count: "2",
+          runId: id,
+          processedAt,
+        }),
+      });
+      return action({ request, url } as ActionFunctionArgs);
+    };
+
+    for (const value of [
+      "2026-02-30T12:00",
+      "2026-09-10T12:00:00Z",
+      // One minute after the current time, 12:00 in Japan time.
+      "2026-12-09T12:01",
+    ]) {
+      const rejectedRun = randomUUID();
+      expect((await submit(rejectedRun, value)).status, value).toBe(400);
+      expect(getGenerationJob(store.shop, rejectedRun)).toBeUndefined();
+    }
+    const nowRun = randomUUID();
+    expect((await submit(nowRun, "2026-12-09T12:00")).status).toBe(303);
+    expect(getGenerationJob(store.shop, nowRun)?.processedAt).toEqual(
+      new Date(),
+    );
+
+    // Leave only the next run queued, including none from earlier tests.
+    for (let job; (job = claimGenerationJob());)
+      finishGenerationJob(job, "failed");
+    const runId = randomUUID();
+    expect((await submit(runId, "2026-09-10T12:00")).status).toBe(303);
+    expect(getGenerationJob(store.shop, runId)?.processedAt).toEqual(
+      new Date("2026-09-10T03:00:00Z"),
+    );
+
+    store.seedCustomer();
+    store.graphql.mockClear();
+    store.graphql
+      .mockResolvedValueOnce(devStore())
+      .mockResolvedValueOnce(input())
+      .mockResolvedValueOnce(availableCustomer())
+      .mockResolvedValueOnce(created())
+      .mockResolvedValueOnce(
+        response({
+          orderCreate: {
+            order: { id: "gid://shopify/Order/2" },
+            userErrors: [],
+          },
+        }),
+      );
+    await store.runWorker();
+    expect(getGenerationJob(store.shop, runId)?.status).toBe("completed");
+    const orders = store.graphql.mock.calls
+      .filter(([operation]) => String(operation).includes("GenerateTestOrder"))
+      .map(([, options]) => options?.variables?.order);
+    expect(orders).toHaveLength(2);
+    for (const order of orders)
+      expect(order.processedAt).toBe("2026-09-10T03:00:00.000Z");
+
+    const plainRun = store.queue();
+    const history = getGenerationHistory(store.shop);
+    expect(history.find((run) => run.runId === runId)).toMatchObject({
+      processedAt: "2026-09-10T03:00:00.000Z",
+      completed: 2,
+    });
+    expect(history.find((run) => run.runId === plainRun)).toMatchObject({
+      processedAt: null,
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});

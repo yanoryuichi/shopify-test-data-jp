@@ -144,6 +144,7 @@ export async function processOrderJob(
         customerId,
         lineItems,
         orderTag(row),
+        job.processedAt ?? undefined,
       );
       switch (result.status) {
         case "created":
