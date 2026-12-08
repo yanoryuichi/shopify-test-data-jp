@@ -2,15 +2,18 @@ import type { AdminApiContext } from "@shopify/shopify-app-react-router/server";
 import * as v from "valibot";
 
 import type { OrderLineItem } from "../../db/schema";
+import { inheritableTags } from "../../order-inputs";
 import { read } from "./order-write.server";
 
 // Customer, address, discount, shipping and payment fields are never selected.
-// Additional details are copied as they are, so the new orders resemble it.
+// Additional details, the note and the tags may be copied when chosen.
 const sourceFragment = `#graphql
   fragment DuplicateSource on Order {
     id
     name
     test
+    note
+    tags
     customAttributes { key value }
     lineItems(first: 100) {
       nodes {
@@ -47,6 +50,8 @@ const order = v.object({
   id,
   name: v.string(),
   test: v.boolean(),
+  note: v.nullable(v.string()),
+  tags: v.array(v.string()),
   customAttributes: v.array(
     v.object({ key: v.string(), value: v.nullable(v.string()) }),
   ),
@@ -88,7 +93,15 @@ export const sourceOrderIdSchema = v.pipe(
 export type SourceOrder = ReturnType<typeof toSourceOrder>;
 
 function toSourceOrder(
-  { id, name, test, customAttributes, lineItems }: v.InferOutput<typeof order>,
+  {
+    id,
+    name,
+    test,
+    note,
+    tags,
+    customAttributes,
+    lineItems,
+  }: v.InferOutput<typeof order>,
   currencyCode: string,
 ) {
   const items: (OrderLineItem & {
@@ -111,6 +124,7 @@ function toSourceOrder(
   }
   // Too many line items to read in one request: duplicating part is refused.
   const tooMany = lineItems.pageInfo.hasNextPage;
+  const copiedTags = inheritableTags(tags);
   return {
     id,
     name,
@@ -120,6 +134,10 @@ function toSourceOrder(
       key,
       value: value ?? "",
     })),
+    note: note ?? "",
+    // Tags of this app are never copied; they are listed to explain why.
+    tags: copiedTags.tags,
+    excludedTags: copiedTags.excluded,
     items: tooMany ? [] : items,
     excluded: { giftCards, missingVariants },
     tooMany,

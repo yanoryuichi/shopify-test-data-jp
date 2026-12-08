@@ -1,4 +1,13 @@
-import { and, asc, eq, inArray, isNotNull, lte, notInArray } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  inArray,
+  isNotNull,
+  lte,
+  notInArray,
+  or,
+} from "drizzle-orm";
 
 import db from "../db.server";
 import {
@@ -126,6 +135,8 @@ export function enqueueOrderJob(
         lineItems?: OrderLineItem[];
         processedAt?: Date;
         customAttributes?: OrderAttribute[];
+        note?: string;
+        tags?: string[];
         shippingAddress?: (typeof orderShippingAddresses)[number];
         shippingLine?: OrderShippingLine;
       }
@@ -151,6 +162,8 @@ export function enqueueOrderJob(
             lineItems: request.lineItems,
             processedAt: request.processedAt,
             customAttributes: request.customAttributes,
+            note: request.note,
+            tags: request.tags,
             shippingAddress: request.shippingAddress,
             shippingLine: request.shippingLine,
             ...queued,
@@ -176,7 +189,7 @@ export function enqueueOrderJob(
       )
         return;
       if (request.mode === "resume" && !existing.error) return;
-      // Orders created without the erased details would differ from the rest.
+      // Orders created without the erased inputs would differ from the rest.
       if (request.mode === "resume" && existing.customAttributesErased) return;
       if (
         request.mode === "reconcile" &&
@@ -240,13 +253,22 @@ export function stopUninstalledShopJobs(shop: string, uninstalledAt: Date) {
           ),
         )
         .run();
-      // Copied additional details may hold personal data from the source.
+      // Additional details, notes and copied tags may hold personal data.
       tx.update(jobs)
-        .set({ customAttributes: null, customAttributesErased: true })
+        .set({
+          customAttributes: null,
+          note: null,
+          tags: null,
+          customAttributesErased: true,
+        })
         .where(
           and(
             eq(jobs.shop, shop),
-            isNotNull(jobs.customAttributes),
+            or(
+              isNotNull(jobs.customAttributes),
+              isNotNull(jobs.note),
+              isNotNull(jobs.tags),
+            ),
             lte(jobs.queuedAt, uninstalledAt),
           ),
         )

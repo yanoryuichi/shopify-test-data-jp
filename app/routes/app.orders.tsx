@@ -14,9 +14,26 @@ import {
 } from "react-router";
 import * as v from "valibot";
 
+import {
+  AttributeEditor,
+  AttributeList,
+  NoteField,
+  NoteText,
+  attributesReady,
+  useAttributeRows,
+  type AttributeRow,
+} from "../components/order-inputs";
 import { RunTargets } from "../components/run-targets";
 import { customerRunIdSchema } from "../customer-generation";
 import { currentSourceSearch } from "../order-duplication";
+import {
+  defaultInheritance,
+  initialDuplicateInputs,
+  orderAttributesSchema,
+  orderNoteMaxLength,
+  orderNoteSchema,
+  type Inheritance,
+} from "../order-inputs";
 import {
   formatJstInput,
   formatJstLabel,
@@ -30,7 +47,6 @@ import {
 } from "../db/generation-jobs.server";
 import {
   orderShippingAddresses,
-  type OrderAttribute,
   type OrderLineItem,
   type OrderShippingLine,
 } from "../db/schema";
@@ -64,6 +80,15 @@ const shippingAddressSchema = v.optional(
   v.picklist(["", ...orderShippingAddresses]),
   "",
 );
+const jsonInput = (value: FormDataEntryValue | null | undefined) => {
+  try {
+    return JSON.parse(typeof value === "string" && value ? value : "[]");
+  } catch {
+    return null;
+  }
+};
+const tagsInputSchema = v.array(v.string());
+
 const shippingAddressLabels = {
   customer: "テスト顧客の住所",
   generated: "注文ごとに架空の住所を生成（テスト用・配送不可）",
@@ -97,6 +122,8 @@ export async function loader({ request }: LoaderFunctionArgs) {
               error: job.error,
               processedAt: job.processedAt?.toISOString() ?? null,
               customAttributes: job.customAttributes ?? [],
+              note: job.note,
+              tags: job.tags ?? [],
               customAttributesErased: job.customAttributesErased,
               shippingAddress: job.shippingAddress,
               shippingLine: job.shippingLine,
@@ -170,7 +197,30 @@ export const action = developmentStoreAction(
           { status: 400 },
         );
       }
+      // The final values the user confirmed, not those of a source order.
+      const attributes = v.safeParse(
+        orderAttributesSchema,
+        jsonInput(form?.get("customAttributes")),
+      );
+      const note = v.safeParse(orderNoteSchema, form?.get("note") ?? "");
+      if (!attributes.success || !note.success) {
+        return Response.json(
+          { message: "追加の詳細・注文メモを正しく入力してください。" },
+          { status: 400 },
+        );
+      }
       const source = form?.get("sourceOrderId");
+      const inheritTags = form?.get("inheritTags") === "true";
+      const confirmedTags = v.safeParse(
+        tagsInputSchema,
+        jsonInput(form?.get("tags")),
+      );
+      if (!confirmedTags.success || (inheritTags && !source)) {
+        return Response.json(
+          { message: "引き継ぐタグを確認できませんでした。" },
+          { status: 400 },
+        );
+      }
       const shippingAddress = v.safeParse(
         shippingAddressSchema,
         form?.get("shippingAddress") ?? undefined,
@@ -222,7 +272,7 @@ export const action = developmentStoreAction(
         shippingLine = { title, amount, currencyCode };
       }
       let lineItems: OrderLineItem[] | undefined;
-      let customAttributes: OrderAttribute[] | undefined;
+      let tags: string[] | undefined;
       if (source) {
         // The line items are read again here, never taken from the client.
         const sourceId = v.safeParse(sourceOrderIdSchema, source);
@@ -253,7 +303,21 @@ export const action = developmentStoreAction(
           variantId,
           quantity,
         }));
-        if (order.attributes.length) customAttributes = order.attributes;
+        if (inheritTags) {
+          // Tags are read again here; they must be those the user confirmed.
+          if (
+            JSON.stringify(order.tags) !== JSON.stringify(confirmedTags.output)
+          ) {
+            return Response.json(
+              {
+                message:
+                  "複製元の注文のタグが変更されました。注文番号を検索し直してください。",
+              },
+              { status: 409 },
+            );
+          }
+          if (order.tags.length) tags = order.tags;
+        }
       }
       enqueueOrderJob(session.shop, id.output, {
         mode: intent,
@@ -261,7 +325,11 @@ export const action = developmentStoreAction(
         customerId,
         lineItems,
         processedAt,
-        customAttributes,
+        customAttributes: attributes.output.length
+          ? attributes.output
+          : undefined,
+        note: note.output.trim() ? note.output : undefined,
+        tags,
         shippingAddress: shippingAddress.output || undefined,
         shippingLine,
       });
@@ -317,18 +385,6 @@ const formatPrice = (amount: string, currency: string) =>
     Number(amount),
   );
 
-function AttributeList({ attributes }: { attributes: OrderAttribute[] }) {
-  return (
-    <s-unordered-list>
-      {attributes.map(({ key, value }, index) => (
-        <s-list-item key={index}>
-          {key}: {value}
-        </s-list-item>
-      ))}
-    </s-unordered-list>
-  );
-}
-
 const formatShippingLine = ({
   title,
   amount,
@@ -358,14 +414,6 @@ function SourceOrderSummary({ order }: { order: SourceOrder }) {
             商品小計 {formatPrice(order.subtotal, order.currencyCode)}
             （現在の商品価格。税・送料・割引を含みません）
           </s-paragraph>
-          {order.attributes.length > 0 ? (
-            <>
-              <s-paragraph>引き継ぐ追加の詳細</s-paragraph>
-              <AttributeList attributes={order.attributes} />
-            </>
-          ) : (
-            <s-paragraph>追加の詳細 なし</s-paragraph>
-          )}
         </>
       )}
       {(giftCards > 0 || missingVariants > 0) && (
@@ -433,6 +481,29 @@ function OrderForm({
   );
   const sourceOrder =
     mode === "duplicate" ? (sourceResult?.order ?? null) : null;
+  const makeRows = useAttributeRows();
+  const [attributeRows, setAttributeRows] = useState<AttributeRow[]>([]);
+  const [note, setNote] = useState("");
+  const [inherit, setInherit] = useState<Inheritance>(defaultInheritance);
+  // The choices and inputs start over whenever another source order is
+  // found, or duplicating starts again. Edits for the same source are kept.
+  const [initializedSource, setInitializedSource] = useState<string | null>(
+    null,
+  );
+  if (sourceOrder && sourceOrder.id !== initializedSource) {
+    const initial = initialDuplicateInputs(sourceOrder);
+    setInitializedSource(sourceOrder.id);
+    setInherit(initial.inherit);
+    setAttributeRows(makeRows(initial.attributes));
+    setNote(initial.note);
+  }
+  const inheritedTags = sourceOrder && inherit.tags ? sourceOrder.tags : [];
+  const confirmedAttributes = attributeRows.map(({ key, value }) => ({
+    key: key.trim(),
+    value,
+  }));
+  const inputsReady =
+    attributesReady(attributeRows) && note.length <= orderNoteMaxLength;
   const [shippingAddress, setShippingAddress] = useState<
     "" | keyof typeof shippingAddressLabels
   >("");
@@ -445,7 +516,8 @@ function OrderForm({
   const shippingReady = !shippingMethodId || !!shippingMethod;
   const ready =
     (mode === "default" ? shippingReady : !!sourceOrder?.items.length) &&
-    processedReady;
+    processedReady &&
+    inputsReady;
   const loadShipping = shipping.load;
   useEffect(() => {
     void loadShipping("/app/orders/shipping");
@@ -560,13 +632,17 @@ function OrderForm({
             label="商品構成"
             value={mode}
             disabled={busy}
-            onChange={(event) =>
+            onChange={(event) => {
               setMode(
                 event.currentTarget.value === "duplicate"
                   ? "duplicate"
                   : "default",
-              )
-            }
+              );
+              // Each mode starts from its own initial inputs.
+              setAttributeRows([]);
+              setNote("");
+              setInitializedSource(null);
+            }}
           >
             <s-option value="default">既存の商品1点（自動で選択）</s-option>
             <s-option value="duplicate">注文番号から複製</s-option>
@@ -575,7 +651,7 @@ function OrderForm({
             <>
               <s-text-field
                 label="複製元の注文番号"
-                details="このストアの通常注文・テスト注文を検索します。作成から60日以内の注文が対象です。商品バリエーションと数量、追加の詳細を引き継ぎ、顧客情報・配送先・割引・送料・決済や配送の状態は複製しません。"
+                details="このストアの通常注文・テスト注文を検索します。作成から60日以内の注文が対象です。商品バリエーションと数量を引き継ぎ、追加の詳細・注文メモ・タグは選んで引き継げます。顧客情報・配送先・割引・送料・決済や配送の状態は複製しません。"
                 placeholder="#1001"
                 value={orderNumber}
                 disabled={busy}
@@ -663,6 +739,87 @@ function OrderForm({
               </s-button>
             </>
           )}
+          {sourceOrder && sourceOrder.items.length > 0 && (
+            <s-stack gap="small-200">
+              <s-heading>複製元から引き継ぐ項目</s-heading>
+              <s-checkbox
+                label="商品バリエーション・数量（必須）"
+                checked
+                disabled
+              />
+              <s-checkbox
+                label="追加の詳細"
+                details={`複製元 ${sourceOrder.attributes.length}件。オフにすると空の一覧から入力できます。`}
+                checked={inherit.attributes}
+                disabled={busy}
+                onChange={(event) => {
+                  const checked = event.currentTarget.checked;
+                  setInherit((current) => ({
+                    ...current,
+                    attributes: checked,
+                  }));
+                  setAttributeRows(
+                    checked ? makeRows(sourceOrder.attributes) : [],
+                  );
+                }}
+              />
+              <s-checkbox
+                label="注文メモ"
+                details={
+                  sourceOrder.note
+                    ? "オフにすると空欄から入力できます。"
+                    : "複製元に注文メモはありません。"
+                }
+                checked={inherit.note}
+                disabled={busy}
+                onChange={(event) => {
+                  const checked = event.currentTarget.checked;
+                  setInherit((current) => ({ ...current, note: checked }));
+                  setNote(checked ? sourceOrder.note : "");
+                }}
+              />
+              <s-checkbox
+                label="タグ"
+                details={
+                  sourceOrder.tags.length
+                    ? `引き継げるタグ: ${sourceOrder.tags.join(", ")}`
+                    : "引き継げるタグはありません。"
+                }
+                checked={inherit.tags}
+                disabled={busy}
+                onChange={(event) => {
+                  const checked = event.currentTarget.checked;
+                  setInherit((current) => ({ ...current, tags: checked }));
+                }}
+              />
+              {inherit.tags && sourceOrder.tags.length > 0 && (
+                <s-banner tone="warning">
+                  タグを引き継ぐと、そのタグを条件とするShopify
+                  Flowのワークフローや外部アプリの処理が実行される可能性があります。
+                </s-banner>
+              )}
+              {sourceOrder.excludedTags.length > 0 && (
+                <s-paragraph>
+                  引き継がないタグ: {sourceOrder.excludedTags.join(", ")}
+                  （このアプリが作成した注文の照合・削除に使う管理用タグのため。生成する注文には新しい管理用タグを付けます）
+                </s-paragraph>
+              )}
+            </s-stack>
+          )}
+          {(mode === "default" || !!sourceOrder?.items.length) && (
+            <>
+              <s-banner tone="info">
+                追加の詳細・注文メモには、実在する個人情報（氏名・住所・電話番号・メールアドレスなど）を入力・引き継ぎしないでください。
+              </s-banner>
+              <AttributeEditor
+                rows={attributeRows}
+                onChange={setAttributeRows}
+                makeRows={makeRows}
+                disabled={busy}
+              />
+              <NoteField value={note} onChange={setNote} disabled={busy} />
+            </>
+          )}
           <s-text-field
             label="テスト顧客の検索"
             details="このアプリで生成した顧客を、氏名またはメールアドレスの一部で検索します。空欄の場合は新しい順に表示します。"
@@ -741,7 +898,27 @@ function OrderForm({
             <>
               <SourceOrderSummary order={sourceOrder} />
               <s-paragraph>
-                各注文に、複製元の商品バリエーションと数量を現在の商品価格で設定し、追加の詳細を引き継いだテスト注文を作成します。元注文の顧客情報・配送先・割引・送料・決済や配送の状態は複製しません。
+                引き継ぐタグ{" "}
+                {inheritedTags.length
+                  ? inheritedTags.join(", ")
+                  : inherit.tags
+                    ? "なし"
+                    : "引き継がない"}
+              </s-paragraph>
+              {inheritedTags.length > 0 && (
+                <s-banner tone="warning">
+                  タグを条件とするShopify
+                  Flowのワークフローや外部アプリの処理が実行される可能性があります。
+                </s-banner>
+              )}
+              {sourceOrder.excludedTags.length > 0 && (
+                <s-paragraph>
+                  引き継がないタグ {sourceOrder.excludedTags.join(", ")}
+                  （このアプリの管理用タグ）
+                </s-paragraph>
+              )}
+              <s-paragraph>
+                各注文に、複製元の商品バリエーションと数量を現在の商品価格で設定したテスト注文を作成します。元注文の顧客情報・配送先・割引・送料・決済や配送の状態は複製しません。
               </s-paragraph>
             </>
           ) : (
@@ -763,6 +940,18 @@ function OrderForm({
               </s-paragraph>
             </>
           )}
+          {confirmedAttributes.length > 0 ? (
+            <>
+              <s-paragraph>追加の詳細（全件同じ）</s-paragraph>
+              <AttributeList attributes={confirmedAttributes} />
+            </>
+          ) : (
+            <s-paragraph>追加の詳細 なし</s-paragraph>
+          )}
+          <s-paragraph>
+            {note.trim() ? "注文メモ（全件同じ）" : "注文メモ なし"}
+          </s-paragraph>
+          {note.trim() && <NoteText note={note} />}
         </s-stack>
         <s-button
           slot="primary-action"
@@ -778,6 +967,10 @@ function OrderForm({
                 customerId: customer?.id ?? "",
                 sourceOrderId: sourceOrder?.id ?? "",
                 processedAt: processedAt ? processedInput : "",
+                customAttributes: JSON.stringify(confirmedAttributes),
+                note,
+                inheritTags: sourceOrder && inherit.tags ? "true" : "",
+                tags: JSON.stringify(inheritedTags),
                 shippingAddress: mode === "default" ? shippingAddress : "",
                 shippingMethodId:
                   mode === "default" && shippingMethod ? shippingMethodId : "",
@@ -856,9 +1049,18 @@ export default function Orders() {
             )}
             {job && job.customAttributes.length > 0 && (
               <>
-                <s-paragraph>引き継いだ追加の詳細</s-paragraph>
+                <s-paragraph>追加の詳細</s-paragraph>
                 <AttributeList attributes={job.customAttributes} />
               </>
+            )}
+            {job?.note && (
+              <>
+                <s-paragraph>注文メモ</s-paragraph>
+                <NoteText note={job.note} />
+              </>
+            )}
+            {job && job.tags.length > 0 && (
+              <s-paragraph>引き継いだタグ {job.tags.join(", ")}</s-paragraph>
             )}
             {!active &&
               job?.addressRestorePending &&
@@ -869,7 +1071,7 @@ export default function Orders() {
               )}
             {job?.customAttributesErased && (
               <s-banner tone="warning">
-                アプリのアンインストールにより、引き継いだ追加の詳細を消去しました。未作成の注文は再開できません。
+                アプリのアンインストールにより、この実行の追加の詳細・注文メモ・引き継いだタグを消去しました。未作成の注文は再開できません。
               </s-banner>
             )}
             <s-unordered-list>
