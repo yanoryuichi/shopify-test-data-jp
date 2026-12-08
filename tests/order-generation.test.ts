@@ -1285,3 +1285,90 @@ test("restores the customer's default address again when resumed", async () => {
     restoreAddress: { customerId, addressId: null },
   });
 });
+
+test("restores the default address when the run ends with an exception", async () => {
+  const store = setup("address-restore-error");
+  store.seedCustomer();
+  const queue = () => {
+    const runId = randomUUID();
+    enqueueOrderJob(store.shop, runId, {
+      mode: "generate",
+      count: 2,
+      shippingAddress: "generated",
+    });
+    return runId;
+  };
+  const restoreCalls = () =>
+    store.graphql.mock.calls.filter(([operation]) =>
+      String(operation).includes("customerUpdateDefaultAddress"),
+    );
+  // The first order replaces the default address. The second one has an
+  // unknown result, and checking it fails with an exception.
+  const failingRun = (...restoreResults: (Response | Error)[]) => {
+    store.graphql.mockClear();
+    store.graphql
+      .mockResolvedValueOnce(devStore())
+      .mockResolvedValueOnce(input())
+      .mockResolvedValueOnce(availableCustomer())
+      .mockResolvedValueOnce(defaultAddress(originalAddressId))
+      .mockResolvedValueOnce(created())
+      .mockResolvedValueOnce(new Response(null, { status: 500 }))
+      .mockRejectedValueOnce(new Error("network"));
+    for (const result of restoreResults) {
+      if (result instanceof Error) store.graphql.mockRejectedValueOnce(result);
+      else store.graphql.mockResolvedValueOnce(result);
+    }
+  };
+
+  for (let job; (job = claimGenerationJob());)
+    finishGenerationJob(job, "failed");
+  const runId = queue();
+  failingRun(restored(originalAddressId));
+  await store.runWorker();
+  expect(restoreCalls()).toHaveLength(1);
+  // The original cause is kept and the address is back.
+  expect(getGenerationJob(store.shop, runId)).toMatchObject({
+    status: "partial_failed",
+    error: "processing",
+    restoreAddress: {
+      customerId,
+      addressId: originalAddressId,
+      restored: true,
+    },
+  });
+
+  const failedRun = queue();
+  failingRun(new Error("network"));
+  await store.runWorker();
+  expect(restoreCalls()).toHaveLength(1);
+  expect(getGenerationJob(store.shop, failedRun)).toMatchObject({
+    status: "partial_failed",
+    error: "processing",
+    restoreAddress: { addressId: originalAddressId, restored: false },
+  });
+
+  // The result page tells that the address is not set back yet.
+  store.authenticate();
+  const url = `https://test.example/app/orders?runId=${failedRun}`;
+  const result = await loader({
+    request: new Request(url),
+  } as LoaderFunctionArgs);
+  expect(result.data.job).toMatchObject({
+    error: "processing",
+    addressRestorePending: true,
+  });
+
+  // Resuming checks the unknown order again and then sets the address back.
+  enqueueOrderJob(store.shop, failedRun, { mode: "resume" });
+  store.graphql.mockClear();
+  store.graphql
+    .mockResolvedValueOnce(devStore())
+    .mockResolvedValueOnce(search())
+    .mockResolvedValueOnce(restored(originalAddressId));
+  await store.runWorker();
+  expect(restoreCalls()).toHaveLength(1);
+  expect(getGenerationJob(store.shop, failedRun)).toMatchObject({
+    error: null,
+    restoreAddress: { restored: true },
+  });
+});

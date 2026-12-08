@@ -110,15 +110,30 @@ export async function processOrderJob(
   // Shopify makes each order's shipping address the customer's default one,
   // so generated addresses would replace it. It is set back before finishing.
   let restore = job.shippingAddress === "generated" ? job.restoreAddress : null;
-  const finish = async (error: GenerationJob["error"] = null) => {
-    if (restore?.addressId && isGenerationJobRunning(job.shop, job.runId)) {
-      const restored = await restoreDefaultAddress(
-        admin,
-        restore.customerId,
-        restore.addressId,
-      );
-      if (!restored && !error) error = "address_restore";
+  // True when there is nothing left to restore. Never throws, so that the
+  // job is finished whatever happens here.
+  const restoreAddress = async () => {
+    if (!restore?.addressId || restore.restored) return true;
+    // A job stopped meanwhile, for example by an uninstall, sends nothing.
+    if (!isGenerationJobRunning(job.shop, job.runId)) return false;
+    try {
+      if (
+        !(await restoreDefaultAddress(
+          admin,
+          restore.customerId,
+          restore.addressId,
+        ))
+      )
+        return false;
+    } catch {
+      return false;
     }
+    restore = { ...restore, restored: true };
+    saveRestoreAddress(job, restore);
+    return true;
+  };
+  const finish = async (error: GenerationJob["error"] = null) => {
+    if (!(await restoreAddress()) && !error) error = "address_restore";
     finishOrderJob(job, error);
   };
 
@@ -155,14 +170,15 @@ export async function processOrderJob(
     if (job.shippingAddress === "customer" && !customerAddress)
       return await finish("customer_address");
     // Read before the first order only, so a resumed run keeps the original.
-    if (
-      job.shippingAddress === "generated" &&
-      restore?.customerId !== customerId
-    ) {
-      restore = {
-        customerId,
-        addressId: await getDefaultAddressId(admin, customerId),
-      };
+    if (job.shippingAddress === "generated") {
+      restore =
+        restore?.customerId === customerId
+          ? { ...restore, restored: false }
+          : {
+              customerId,
+              addressId: await getDefaultAddressId(admin, customerId),
+              restored: false,
+            };
       saveRestoreAddress(job, restore);
     }
 
@@ -213,6 +229,10 @@ export async function processOrderJob(
   } catch (error) {
     const access =
       error instanceof Response && [401, 403].includes(error.status);
+    // Without access no write can succeed. Otherwise the address is set back
+    // if possible; the job keeps the original error either way, and a failed
+    // restore stays visible through the saved state.
+    if (!access) await restoreAddress();
     finishOrderJob(job, access ? "order_access" : "processing");
   }
 }

@@ -19,6 +19,9 @@ export type OrderRestoreAddress = {
   customerId: string;
   // Empty when the customer had no default address to restore.
   addressId: string | null;
+  // False while orders may have replaced the default address. Missing in
+  // runs recorded before it was added.
+  restored?: boolean;
 };
 
 const deletionFields = () => ({

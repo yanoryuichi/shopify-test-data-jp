@@ -100,6 +100,10 @@ export async function loader({ request }: LoaderFunctionArgs) {
               customAttributesErased: job.customAttributesErased,
               shippingAddress: job.shippingAddress,
               shippingLine: job.shippingLine,
+              // Orders may have replaced it and it was not set back yet.
+              addressRestorePending:
+                !!job.restoreAddress?.addressId &&
+                job.restoreAddress.restored === false,
             }
           : null,
       result:
@@ -856,6 +860,13 @@ export default function Orders() {
                 <AttributeList attributes={job.customAttributes} />
               </>
             )}
+            {!active &&
+              job?.addressRestorePending &&
+              job.error !== "address_restore" && (
+                <s-banner tone="warning">
+                  テスト顧客の既定の住所を元に戻せていません。処理を再開すると、元に戻す処理を再試行します。
+                </s-banner>
+              )}
             {job?.customAttributesErased && (
               <s-banner tone="warning">
                 アプリのアンインストールにより、引き継いだ追加の詳細を消去しました。未作成の注文は再開できません。
