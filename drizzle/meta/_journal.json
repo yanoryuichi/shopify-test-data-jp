@@ -78,6 +78,20 @@
       "when": 1796746636798,
       "tag": "0010_job_processed_at",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1796754069166,
+      "tag": "0011_job_order_details",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1796755040969,
+      "tag": "0012_job_restore_address",
+      "breakpoints": true
     }
   ]
 }

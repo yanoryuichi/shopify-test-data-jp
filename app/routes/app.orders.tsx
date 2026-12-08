@@ -28,7 +28,12 @@ import {
   getGenerationJob,
   type GenerationJob,
 } from "../db/generation-jobs.server";
-import type { OrderLineItem } from "../db/schema";
+import {
+  orderShippingAddresses,
+  type OrderAttribute,
+  type OrderLineItem,
+  type OrderShippingLine,
+} from "../db/schema";
 import { getRunTargets } from "../services/generated-targets.server";
 import {
   getRecentOrderErrors,
@@ -39,9 +44,15 @@ import {
   sourceOrderIdSchema,
   type SourceOrder,
 } from "../services/shopify/source-order.server";
+import {
+  getShippingMethods,
+  shippingMethodIdSchema,
+  type ShippingMethod,
+} from "../services/shopify/shipping-methods.server";
 import { authenticate } from "../shopify.server";
 import { developmentStoreAction } from "../store-write-action.server";
 import type { action as searchAction } from "./app.orders_.customers";
+import type { loader as shippingLoader } from "./app.orders_.shipping";
 import type { action as sourceSearchAction } from "./app.orders_.source";
 
 export { headers } from "../app-page.server";
@@ -49,6 +60,14 @@ export { AppPageErrorBoundary as ErrorBoundary } from "../components/app-page-er
 
 const orderCounts = ["1", "2", "3", "4", "5"] as const;
 const countSchema = v.pipe(v.picklist(orderCounts), v.transform(Number));
+const shippingAddressSchema = v.optional(
+  v.picklist(["", ...orderShippingAddresses]),
+  "",
+);
+const shippingAddressLabels = {
+  customer: "テスト顧客の住所",
+  generated: "注文ごとに架空の住所を生成（テスト用・配送不可）",
+} as const;
 
 export async function loader({ request }: LoaderFunctionArgs) {
   const { admin, session } = await authenticate.admin(request);
@@ -77,6 +96,10 @@ export async function loader({ request }: LoaderFunctionArgs) {
               status: job.status,
               error: job.error,
               processedAt: job.processedAt?.toISOString() ?? null,
+              customAttributes: job.customAttributes ?? [],
+              customAttributesErased: job.customAttributesErased,
+              shippingAddress: job.shippingAddress,
+              shippingLine: job.shippingLine,
             }
           : null,
       result:
@@ -144,7 +167,58 @@ export const action = developmentStoreAction(
         );
       }
       const source = form?.get("sourceOrderId");
+      const shippingAddress = v.safeParse(
+        shippingAddressSchema,
+        form?.get("shippingAddress") ?? undefined,
+      );
+      const methodInput = String(form?.get("shippingMethodId") ?? "");
+      const methodId = v.safeParse(shippingMethodIdSchema, methodInput);
+      if (!shippingAddress.success || (methodInput && !methodId.success)) {
+        return Response.json(
+          { message: "配送先・配送方法を正しく指定してください。" },
+          { status: 400 },
+        );
+      }
+      if (source && (shippingAddress.output || methodInput)) {
+        return Response.json(
+          {
+            message:
+              "注文番号から複製する場合は、配送先・配送方法を指定できません。",
+          },
+          { status: 400 },
+        );
+      }
+      let shippingLine: OrderShippingLine | undefined;
+      if (methodId.success) {
+        // The rate is read again here, never taken from the client.
+        let methods: ShippingMethod[];
+        try {
+          methods = await getShippingMethods(admin);
+        } catch (error) {
+          if (error instanceof Response && error.status !== 403) throw error;
+          return Response.json(
+            {
+              message:
+                "配送設定を取得できませんでした。時間をおいて再度お試しください。",
+            },
+            { status: 503 },
+          );
+        }
+        const method = methods.find(({ id }) => id === methodId.output);
+        if (!method) {
+          return Response.json(
+            {
+              message:
+                "指定した配送方法はストアの配送設定にありません。選び直してください。",
+            },
+            { status: 400 },
+          );
+        }
+        const { title, amount, currencyCode } = method;
+        shippingLine = { title, amount, currencyCode };
+      }
       let lineItems: OrderLineItem[] | undefined;
+      let customAttributes: OrderAttribute[] | undefined;
       if (source) {
         // The line items are read again here, never taken from the client.
         const sourceId = v.safeParse(sourceOrderIdSchema, source);
@@ -175,6 +249,7 @@ export const action = developmentStoreAction(
           variantId,
           quantity,
         }));
+        if (order.attributes.length) customAttributes = order.attributes;
       }
       enqueueOrderJob(session.shop, id.output, {
         mode: intent,
@@ -182,6 +257,9 @@ export const action = developmentStoreAction(
         customerId,
         lineItems,
         processedAt,
+        customAttributes,
+        shippingAddress: shippingAddress.output || undefined,
+        shippingLine,
       });
     } else {
       enqueueOrderJob(session.shop, id.output, { mode: intent });
@@ -211,6 +289,10 @@ const jobMessages: Partial<
     "利用できる生成済み顧客がいません。顧客生成画面でテスト顧客を作成してください。",
   selected_customer:
     "指定したテスト顧客を利用できないため、処理を停止しました。別の顧客を指定する場合は、新しく注文を生成してください。",
+  customer_address:
+    "テスト顧客に住所が登録されていないため、処理を停止しました。配送先を変える場合は、新しく注文を生成してください。",
+  address_restore:
+    "テスト顧客の既定の住所を元に戻せませんでした。処理を再開すると、元に戻す処理を再試行します。",
   missing_variant:
     "利用できる商品バリエーションがありません。Shopify管理画面で商品を用意してください。",
   processing: "処理を続行できませんでした。記録済みの進捗から再開できます。",
@@ -230,6 +312,25 @@ const formatPrice = (amount: string, currency: string) =>
   new Intl.NumberFormat("ja-JP", { style: "currency", currency }).format(
     Number(amount),
   );
+
+function AttributeList({ attributes }: { attributes: OrderAttribute[] }) {
+  return (
+    <s-unordered-list>
+      {attributes.map(({ key, value }, index) => (
+        <s-list-item key={index}>
+          {key}: {value}
+        </s-list-item>
+      ))}
+    </s-unordered-list>
+  );
+}
+
+const formatShippingLine = ({
+  title,
+  amount,
+  currencyCode,
+}: OrderShippingLine) =>
+  `${title}（${formatPrice(amount, currencyCode)}、ストア設定の料金）`;
 
 function SourceOrderSummary({ order }: { order: SourceOrder }) {
   const { giftCards, missingVariants } = order.excluded;
@@ -253,6 +354,14 @@ function SourceOrderSummary({ order }: { order: SourceOrder }) {
             商品小計 {formatPrice(order.subtotal, order.currencyCode)}
             （現在の商品価格。税・送料・割引を含みません）
           </s-paragraph>
+          {order.attributes.length > 0 ? (
+            <>
+              <s-paragraph>引き継ぐ追加の詳細</s-paragraph>
+              <AttributeList attributes={order.attributes} />
+            </>
+          ) : (
+            <s-paragraph>追加の詳細 なし</s-paragraph>
+          )}
         </>
       )}
       {(giftCards > 0 || missingVariants > 0) && (
@@ -320,8 +429,23 @@ function OrderForm({
   );
   const sourceOrder =
     mode === "duplicate" ? (sourceResult?.order ?? null) : null;
+  const [shippingAddress, setShippingAddress] = useState<
+    "" | keyof typeof shippingAddressLabels
+  >("");
+  const [shippingMethodId, setShippingMethodId] = useState("");
+  const shipping = useFetcher<typeof shippingLoader>();
+  const shippingLoading = shipping.state !== "idle";
+  const shippingMethods = shipping.data?.methods ?? [];
+  const shippingMethod =
+    shippingMethods.find(({ id }) => id === shippingMethodId) ?? null;
+  const shippingReady = !shippingMethodId || !!shippingMethod;
   const ready =
-    (mode === "default" || !!sourceOrder?.items.length) && processedReady;
+    (mode === "default" ? shippingReady : !!sourceOrder?.items.length) &&
+    processedReady;
+  const loadShipping = shipping.load;
+  useEffect(() => {
+    void loadShipping("/app/orders/shipping");
+  }, [loadShipping]);
   const [term, setTerm] = useState("");
   const [customer, setCustomer] = useState<{
     id: string;
@@ -447,7 +571,7 @@ function OrderForm({
             <>
               <s-text-field
                 label="複製元の注文番号"
-                details="このストアの通常注文・テスト注文を検索します。作成から60日以内の注文が対象です。商品バリエーションと数量だけを引き継ぎ、顧客情報・配送先・割引・送料・決済や配送の状態は複製しません。"
+                details="このストアの通常注文・テスト注文を検索します。作成から60日以内の注文が対象です。商品バリエーションと数量、追加の詳細を引き継ぎ、顧客情報・配送先・割引・送料・決済や配送の状態は複製しません。"
                 placeholder="#1001"
                 value={orderNumber}
                 disabled={busy}
@@ -473,6 +597,66 @@ function OrderForm({
                 )}
                 {sourceOrder && <SourceOrderSummary order={sourceOrder} />}
               </div>
+            </>
+          )}
+          {mode === "default" && (
+            <>
+              <s-select
+                label="配送先"
+                details="生成する住所には「テスト用・配送不可」と記載し、番地は含めません。生成した住所はテスト顧客の住所録にも追加されます。既定の住所は実行の最後に元に戻します。"
+                value={shippingAddress}
+                disabled={busy}
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  setShippingAddress(
+                    value === "customer" || value === "generated" ? value : "",
+                  );
+                }}
+              >
+                <s-option value="">指定しない</s-option>
+                <s-option value="customer">
+                  {shippingAddressLabels.customer}
+                </s-option>
+                <s-option value="generated">
+                  {shippingAddressLabels.generated}
+                </s-option>
+              </s-select>
+              <s-select
+                label="配送方法"
+                details="ストアの配送設定にある、日本向けの固定料金の配送方法から選びます。条件付きの料金や市場別の設定により、実際のチェックアウトの送料とは異なる場合があります。"
+                value={shippingMethod ? shippingMethodId : ""}
+                disabled={busy || shippingLoading}
+                onChange={(event) =>
+                  setShippingMethodId(event.currentTarget.value)
+                }
+              >
+                <s-option value="">指定しない（送料なし）</s-option>
+                {shippingMethods.map((method) => (
+                  <s-option key={method.id} value={method.id}>
+                    {formatShippingLine(method)}
+                  </s-option>
+                ))}
+              </s-select>
+              <div aria-live="polite">
+                {shipping.data?.message && (
+                  <s-banner tone="critical">{shipping.data.message}</s-banner>
+                )}
+                {shipping.data &&
+                  !shipping.data.message &&
+                  shippingMethods.length === 0 && (
+                    <s-paragraph>
+                      選べる配送方法がありません。Shopify管理画面の配送設定で、日本向けの固定料金を設定してください。
+                    </s-paragraph>
+                  )}
+              </div>
+              <s-button
+                type="button"
+                loading={shippingLoading}
+                disabled={busy || shippingLoading}
+                onClick={() => void loadShipping("/app/orders/shipping")}
+              >
+                配送設定を再読み込み
+              </s-button>
             </>
           )}
           <s-text-field
@@ -553,13 +737,27 @@ function OrderForm({
             <>
               <SourceOrderSummary order={sourceOrder} />
               <s-paragraph>
-                各注文に、複製元の商品バリエーションと数量を現在の商品価格で設定したテスト注文を作成します。元注文の顧客情報・配送先・割引・送料・決済や配送の状態は複製しません。
+                各注文に、複製元の商品バリエーションと数量を現在の商品価格で設定し、追加の詳細を引き継いだテスト注文を作成します。元注文の顧客情報・配送先・割引・送料・決済や配送の状態は複製しません。
               </s-paragraph>
             </>
           ) : (
-            <s-paragraph>
-              既存の商品バリエーションを使い、1注文につき商品1点のテスト注文を作成します。
-            </s-paragraph>
+            <>
+              <s-paragraph>
+                配送先{" "}
+                {shippingAddress
+                  ? shippingAddressLabels[shippingAddress]
+                  : "指定なし"}
+              </s-paragraph>
+              <s-paragraph>
+                配送方法{" "}
+                {shippingMethod
+                  ? `${formatShippingLine(shippingMethod)}（全件同じ）`
+                  : "指定なし（送料なし）"}
+              </s-paragraph>
+              <s-paragraph>
+                既存の商品バリエーションを使い、1注文につき商品1点のテスト注文を作成します。
+              </s-paragraph>
+            </>
           )}
         </s-stack>
         <s-button
@@ -576,6 +774,9 @@ function OrderForm({
                 customerId: customer?.id ?? "",
                 sourceOrderId: sourceOrder?.id ?? "",
                 processedAt: processedAt ? processedInput : "",
+                shippingAddress: mode === "default" ? shippingAddress : "",
+                shippingMethodId:
+                  mode === "default" && shippingMethod ? shippingMethodId : "",
               },
               { method: "post" },
             )
@@ -639,6 +840,27 @@ export default function Orders() {
                 注文日時 {formatJstLabel(new Date(job.processedAt))}
               </s-paragraph>
             )}
+            {job?.shippingAddress && (
+              <s-paragraph>
+                配送先 {shippingAddressLabels[job.shippingAddress]}
+              </s-paragraph>
+            )}
+            {job?.shippingLine && (
+              <s-paragraph>
+                配送方法 {formatShippingLine(job.shippingLine)}
+              </s-paragraph>
+            )}
+            {job && job.customAttributes.length > 0 && (
+              <>
+                <s-paragraph>引き継いだ追加の詳細</s-paragraph>
+                <AttributeList attributes={job.customAttributes} />
+              </>
+            )}
+            {job?.customAttributesErased && (
+              <s-banner tone="warning">
+                アプリのアンインストールにより、引き継いだ追加の詳細を消去しました。未作成の注文は再開できません。
+              </s-banner>
+            )}
             <s-unordered-list>
               <s-list-item>作成済み {result.completed}件</s-list-item>
               <s-list-item>作成失敗 {result.failed}件</s-list-item>
@@ -672,19 +894,21 @@ export default function Orders() {
                 ))}
               </s-banner>
             )}
-            {!busy && (job?.error || result.unknown > 0) && (
-              <Form method="post">
-                <input
-                  type="hidden"
-                  name="intent"
-                  value={job?.error ? "resume" : "reconcile"}
-                />
-                <input type="hidden" name="runId" value={result.runId} />
-                <s-button type="submit">
-                  {job?.error ? "処理を再開" : "Shopifyで実行結果を照合"}
-                </s-button>
-              </Form>
-            )}
+            {!busy &&
+              ((job?.error && !job.customAttributesErased) ||
+                (!job?.error && result.unknown > 0)) && (
+                <Form method="post">
+                  <input
+                    type="hidden"
+                    name="intent"
+                    value={job?.error ? "resume" : "reconcile"}
+                  />
+                  <input type="hidden" name="runId" value={result.runId} />
+                  <s-button type="submit">
+                    {job?.error ? "処理を再開" : "Shopifyで実行結果を照合"}
+                  </s-button>
+                </Form>
+              )}
           </s-section>
         )}
       </div>

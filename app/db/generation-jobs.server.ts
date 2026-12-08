@@ -12,7 +12,10 @@ import {
   generatedCustomerTable as customers,
   generatedOrderTable as orders,
   generationJobTable as jobs,
+  type OrderAttribute,
   type OrderLineItem,
+  type OrderShippingLine,
+  type orderShippingAddresses,
 } from "./schema";
 
 export type GenerationJob = typeof jobs.$inferSelect;
@@ -122,6 +125,9 @@ export function enqueueOrderJob(
         customerId?: string;
         lineItems?: OrderLineItem[];
         processedAt?: Date;
+        customAttributes?: OrderAttribute[];
+        shippingAddress?: (typeof orderShippingAddresses)[number];
+        shippingLine?: OrderShippingLine;
       }
     | { mode: "resume" | "reconcile" },
 ) {
@@ -144,6 +150,9 @@ export function enqueueOrderJob(
             customerId: request.customerId,
             lineItems: request.lineItems,
             processedAt: request.processedAt,
+            customAttributes: request.customAttributes,
+            shippingAddress: request.shippingAddress,
+            shippingLine: request.shippingLine,
             ...queued,
           })
           .run();
@@ -167,6 +176,8 @@ export function enqueueOrderJob(
       )
         return;
       if (request.mode === "resume" && !existing.error) return;
+      // Orders created without the erased details would differ from the rest.
+      if (request.mode === "resume" && existing.customAttributesErased) return;
       if (
         request.mode === "reconcile" &&
         (existing.error ||
@@ -195,6 +206,16 @@ export function enqueueOrderJob(
   );
 }
 
+export function saveRestoreAddress(
+  job: GenerationJob,
+  restoreAddress: NonNullable<GenerationJob["restoreAddress"]>,
+) {
+  db.update(jobs)
+    .set({ restoreAddress })
+    .where(jobKey(job.shop, job.runId))
+    .run();
+}
+
 // Runs at every delivery of app/uninstalled. Shopify may redeliver it after a
 // reinstall, so only data from before the uninstall is touched.
 export function stopUninstalledShopJobs(shop: string, uninstalledAt: Date) {
@@ -216,6 +237,17 @@ export function stopUninstalledShopJobs(shop: string, uninstalledAt: Date) {
             eq(jobs.shop, shop),
             isNotNull(jobs.baseEmail),
             inArray(jobs.runId, earlierRuns),
+          ),
+        )
+        .run();
+      // Copied additional details may hold personal data from the source.
+      tx.update(jobs)
+        .set({ customAttributes: null, customAttributesErased: true })
+        .where(
+          and(
+            eq(jobs.shop, shop),
+            isNotNull(jobs.customAttributes),
+            lte(jobs.queuedAt, uninstalledAt),
           ),
         )
         .run();

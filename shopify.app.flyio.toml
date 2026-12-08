@@ -4,7 +4,7 @@ embedded = true
 name = "TestData JP"
 
 [access_scopes]
-scopes = "write_customers,read_products,write_orders"
+scopes = "write_customers,read_products,write_orders,read_shipping"
 
 [webhooks]
 api_version = "2027-01"
