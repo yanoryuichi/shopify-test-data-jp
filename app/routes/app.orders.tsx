@@ -17,6 +17,11 @@ import * as v from "valibot";
 import { RunTargets } from "../components/run-targets";
 import { customerRunIdSchema } from "../customer-generation";
 import { currentSourceSearch } from "../order-duplication";
+import {
+  formatJstInput,
+  formatJstLabel,
+  parseJstInput,
+} from "../order-processed-at";
 import { getGeneratedCustomerIds } from "../db/generated-customers.server";
 import {
   enqueueOrderJob,
@@ -68,7 +73,11 @@ export async function loader({ request }: LoaderFunctionArgs) {
       runId: randomUUID(),
       job:
         job?.kind === "orders"
-          ? { status: job.status, error: job.error }
+          ? {
+              status: job.status,
+              error: job.error,
+              processedAt: job.processedAt?.toISOString() ?? null,
+            }
           : null,
       result:
         job?.kind === "orders"
@@ -102,6 +111,22 @@ export const action = developmentStoreAction(
       if (!count.success) {
         return Response.json(
           { message: "件数は1〜5件で指定してください。" },
+          { status: 400 },
+        );
+      }
+      const processedInput = String(form?.get("processedAt") ?? "");
+      const processedAt = processedInput
+        ? parseJstInput(processedInput)
+        : undefined;
+      if (processedAt === null) {
+        return Response.json(
+          { message: "注文日時を正しく指定してください。" },
+          { status: 400 },
+        );
+      }
+      if (processedAt && processedAt.getTime() > Date.now()) {
+        return Response.json(
+          { message: "未来の注文日時は指定できません。" },
           { status: 400 },
         );
       }
@@ -156,6 +181,7 @@ export const action = developmentStoreAction(
         count: count.output,
         customerId,
         lineItems,
+        processedAt,
       });
     } else {
       enqueueOrderJob(session.shop, id.output, { mode: intent });
@@ -192,6 +218,13 @@ const jobMessages: Partial<
     "Shopify APIの利用制限に達しました。しばらく待ってから再開してください。",
   uninstalled: "アプリのアンインストールにより処理を停止しました。",
 };
+
+const hours = Array.from({ length: 24 }, (_, value) =>
+  String(value).padStart(2, "0"),
+);
+const minutes = Array.from({ length: 60 }, (_, value) =>
+  String(value).padStart(2, "0"),
+);
 
 const formatPrice = (amount: string, currency: string) =>
   new Intl.NumberFormat("ja-JP", { style: "currency", currency }).format(
@@ -260,6 +293,19 @@ function OrderForm({
   message?: string;
 }) {
   const [count, setCount] = useState("1");
+  const [timing, setTiming] = useState<"now" | "custom">("now");
+  const [processedDate, setProcessedDate] = useState("");
+  const [processedHour, setProcessedHour] = useState("12");
+  const [processedMinute, setProcessedMinute] = useState("00");
+  const processedInput =
+    timing === "custom" && processedDate
+      ? `${processedDate}T${processedHour}:${processedMinute}`
+      : "";
+  const processedAt = processedInput ? parseJstInput(processedInput) : null;
+  const now = new Date();
+  const futureProcessedAt = !!processedAt && processedAt > now;
+  const processedReady =
+    timing === "now" || (!!processedAt && !futureProcessedAt);
   const [mode, setMode] = useState<"default" | "duplicate">("default");
   const [orderNumber, setOrderNumber] = useState("");
   const sourceSearch = useFetcher<typeof sourceSearchAction>();
@@ -274,7 +320,8 @@ function OrderForm({
   );
   const sourceOrder =
     mode === "duplicate" ? (sourceResult?.order ?? null) : null;
-  const ready = mode === "default" || !!sourceOrder?.items.length;
+  const ready =
+    (mode === "default" || !!sourceOrder?.items.length) && processedReady;
   const [term, setTerm] = useState("");
   const [customer, setCustomer] = useState<{
     id: string;
@@ -312,6 +359,75 @@ function OrderForm({
               </s-option>
             ))}
           </s-select>
+          <s-select
+            label="注文日時"
+            value={timing}
+            disabled={busy}
+            onChange={(event) =>
+              setTiming(
+                event.currentTarget.value === "custom" ? "custom" : "now",
+              )
+            }
+          >
+            <s-option value="now">指定しない（注文生成時の日時）</s-option>
+            <s-option value="custom">過去の日時を指定（日本時間）</s-option>
+          </s-select>
+          {timing === "custom" && (
+            <>
+              <s-date-field
+                label="注文日"
+                details="日本時間で指定します。未来の日時は指定できません。生成する全件に同じ日時を設定します。"
+                value={processedDate}
+                allow={`--${formatJstInput(now).slice(0, 10)}`}
+                disabled={busy}
+                onChange={(event) =>
+                  setProcessedDate(event.currentTarget.value)
+                }
+              />
+              <s-grid gridTemplateColumns="1fr 1fr" gap="base">
+                <s-select
+                  label="時"
+                  value={processedHour}
+                  disabled={busy}
+                  onChange={(event) =>
+                    setProcessedHour(event.currentTarget.value)
+                  }
+                >
+                  {hours.map((value) => (
+                    <s-option key={value} value={value}>
+                      {value}時
+                    </s-option>
+                  ))}
+                </s-select>
+                <s-select
+                  label="分"
+                  value={processedMinute}
+                  disabled={busy}
+                  onChange={(event) =>
+                    setProcessedMinute(event.currentTarget.value)
+                  }
+                >
+                  {minutes.map((value) => (
+                    <s-option key={value} value={value}>
+                      {value}分
+                    </s-option>
+                  ))}
+                </s-select>
+              </s-grid>
+              <div aria-live="polite">
+                {futureProcessedAt && (
+                  <s-banner tone="critical">
+                    未来の日時は指定できません。
+                  </s-banner>
+                )}
+                {processedInput && !processedAt && (
+                  <s-banner tone="critical">
+                    注文日時を正しく指定してください。
+                  </s-banner>
+                )}
+              </div>
+            </>
+          )}
           <s-select
             label="商品構成"
             value={mode}
@@ -424,6 +540,12 @@ function OrderForm({
           <s-paragraph>対象ストア {shop}</s-paragraph>
           <s-paragraph>生成件数 {count}件</s-paragraph>
           <s-paragraph>
+            注文日時{" "}
+            {processedAt
+              ? `${formatJstLabel(processedAt)}（全件同じ日時）`
+              : "指定なし（注文生成時の日時）"}
+          </s-paragraph>
+          <s-paragraph>
             テスト顧客{" "}
             {customer?.label ?? "指定なし（生成済み顧客から自動で1人を選択）"}
           </s-paragraph>
@@ -453,6 +575,7 @@ function OrderForm({
                 count,
                 customerId: customer?.id ?? "",
                 sourceOrderId: sourceOrder?.id ?? "",
+                processedAt: processedAt ? processedInput : "",
               },
               { method: "post" },
             )
@@ -511,6 +634,11 @@ export default function Orders() {
           <s-section
             heading={`${active ? "進捗" : "実行結果"}（${result.total}件）`}
           >
+            {job?.processedAt && (
+              <s-paragraph>
+                注文日時 {formatJstLabel(new Date(job.processedAt))}
+              </s-paragraph>
+            )}
             <s-unordered-list>
               <s-list-item>作成済み {result.completed}件</s-list-item>
               <s-list-item>作成失敗 {result.failed}件</s-list-item>

@@ -10,6 +10,7 @@ import {
 } from "react-router";
 
 import { RunTargets } from "../components/run-targets";
+import { formatJstLabel } from "../order-processed-at";
 import { getRunTargets } from "../services/generated-targets.server";
 import { getGenerationHistory } from "../services/generation-history.server";
 import { authenticate } from "../shopify.server";
@@ -132,6 +133,12 @@ export default function History() {
                         : run.duplicated
                           ? "テスト注文・注文番号から複製"
                           : "テスト注文・商品1点／注文"}
+                      {!isCustomer && run.processedAt && (
+                        <>
+                          <br />
+                          注文日時 {formatJstLabel(new Date(run.processedAt))}
+                        </>
+                      )}
                     </s-table-cell>
                     <s-table-cell>
                       {run.targets.length > 0 ? (

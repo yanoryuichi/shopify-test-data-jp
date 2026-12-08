@@ -121,6 +121,7 @@ export function enqueueOrderJob(
         count: number;
         customerId?: string;
         lineItems?: OrderLineItem[];
+        processedAt?: Date;
       }
     | { mode: "resume" | "reconcile" },
 ) {
@@ -142,6 +143,7 @@ export function enqueueOrderJob(
             mode: "generate",
             customerId: request.customerId,
             lineItems: request.lineItems,
+            processedAt: request.processedAt,
             ...queued,
           })
           .run();

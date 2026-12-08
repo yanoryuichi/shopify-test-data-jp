@@ -110,6 +110,9 @@ export const generationJobTable = sqliteTable(
     // Variants and quantities copied from a source order. Empty for the
     // default single-variant orders. The source order itself is not stored.
     lineItems: text({ mode: "json" }).$type<OrderLineItem[]>(),
+    // Processed date given to every order of the run. Empty for the current
+    // time at creation.
+    processedAt: integer({ mode: "timestamp_ms" }),
   },
   (table) => [
     primaryKey({ columns: [table.shop, table.runId] }),
