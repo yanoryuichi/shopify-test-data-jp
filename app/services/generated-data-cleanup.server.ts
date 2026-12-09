@@ -26,7 +26,8 @@ export function getShopsInCleanup() {
 
 export function getCleanupPlan(shop: string, runId: string, kind: CleanupKind) {
   const job = getGenerationJob(shop, runId);
-  if ((job && job.kind !== kind) || (!job && kind === "orders")) return;
+  // Only customer runs may predate jobs.
+  if ((job && job.kind !== kind) || (!job && kind !== "customers")) return;
   if (job?.status === "running" || job?.status === "pending") return;
   const rows = getCleanupRows(shop, runId, kind).filter(
     (row) => !isRemoved(row.deletionStatus),
@@ -73,12 +74,18 @@ export async function cleanGeneratedData(
           runId,
           kind,
           row,
-          kind === "customers" || orderInWindow ? "absent" : "unknown",
+          kind !== "orders" || orderInWindow ? "absent" : "unknown",
         );
         continue;
       }
 
-      const eligible = kind === "orders" ? node?.test : node?.canDelete;
+      // Products are deleted on their own, even when orders refer to them.
+      const eligible =
+        kind === "orders"
+          ? node?.test
+          : kind === "customers"
+            ? node?.canDelete
+            : node && true;
       if (eligible !== true) {
         recordDeletion(
           shop,

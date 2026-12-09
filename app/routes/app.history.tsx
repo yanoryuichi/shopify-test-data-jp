@@ -33,6 +33,8 @@ export async function loader({ request }: LoaderFunctionArgs) {
   );
 }
 
+const kindLabels = { customers: "顧客", orders: "注文", products: "商品" };
+
 const statuses = {
   pending: "実行待ち",
   running: "処理中",
@@ -55,6 +57,8 @@ const errors = {
   missing_variant: "利用できる商品バリエーションがありません。",
   uninstalled: "アプリのアンインストールにより停止しました。",
   email_erased: "受信先メールアドレスを消去したため、再開できません。",
+  product_access: "商品生成に必要なアクセス権限を確認できませんでした。",
+  product_currency: "ストアの通貨が入力時から変わったため、作成しませんでした。",
 };
 
 const dateFormat = new Intl.DateTimeFormat("ja-JP", {
@@ -84,7 +88,7 @@ export default function History() {
       {runs.length === 0 ? (
         <s-section heading="生成履歴はまだありません">
           <s-paragraph>
-            顧客や注文の生成を実行すると、結果がここに表示されます。
+            顧客・商品・注文の生成を実行すると、結果がここに表示されます。
           </s-paragraph>
         </s-section>
       ) : (
@@ -96,7 +100,9 @@ export default function History() {
                 最新の実行受付（日本時間）
               </s-table-header>
               <s-table-header listSlot="labeled">生成条件</s-table-header>
-              <s-table-header listSlot="labeled">注文番号・顧客</s-table-header>
+              <s-table-header listSlot="labeled">
+                注文番号・顧客・商品
+              </s-table-header>
               <s-table-header listSlot="secondary">状態</s-table-header>
               <s-table-header listSlot="labeled">進捗・結果</s-table-header>
               <s-table-header listSlot="labeled">エラー概要</s-table-header>
@@ -105,6 +111,7 @@ export default function History() {
             <s-table-body>
               {runs.map((run) => {
                 const isCustomer = run.kind === "customers";
+                const isProduct = run.kind === "products";
                 const inProgress =
                   run.status === "pending" || run.status === "running";
                 const cleanupParams = new URLSearchParams(searchParams);
@@ -118,10 +125,13 @@ export default function History() {
                   !inProgress &&
                     run.unknown > 0 &&
                     "結果を確認できない項目があります。",
+                  !inProgress &&
+                    run.imageIssues > 0 &&
+                    "商品画像の処理を確認できませんでした。",
                 ].filter(Boolean);
                 return (
                   <s-table-row key={run.runId}>
-                    <s-table-cell>{isCustomer ? "顧客" : "注文"}</s-table-cell>
+                    <s-table-cell>{kindLabels[run.kind]}</s-table-cell>
                     <s-table-cell>
                       <time dateTime={run.at}>
                         {dateFormat.format(new Date(run.at))}
@@ -132,10 +142,12 @@ export default function History() {
                       <br />
                       {isCustomer
                         ? "日本語の氏名・テスト住所"
-                        : run.duplicated
+                        : isProduct
+                          ? "テスト商品・商品名の文字画像"
+                          : run.duplicated
                           ? "テスト注文・注文番号から複製"
                           : "テスト注文・商品1点／注文"}
-                      {!isCustomer && run.processedAt && (
+                      {run.kind === "orders" && run.processedAt && (
                         <>
                           <br />
                           注文日時 {formatJstLabel(new Date(run.processedAt))}
@@ -155,6 +167,12 @@ export default function History() {
                       {run.completed}件
                       <br />
                       作成失敗 {run.failed}件・未処理 {run.pending}件
+                      {run.imageIssues > 0 && (
+                        <>
+                          <br />
+                          画像の処理を確認できず {run.imageIssues}件
+                        </>
+                      )}
                       {run.addressFailed > 0 && (
                         <>
                           <br />

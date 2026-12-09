@@ -30,6 +30,7 @@ flowchart TD
 | SQLite | 小規模な履歴・認証・ジョブ管理に十分と想定。外部DB不要で低コスト |
 | Valibot | 型安全でモジュール化された入力検証。Zod v4でも十分だが軽量さを重視 |
 | Faker.js | AIや実データを必要とせず、架空データを生成可能 |
+| @napi-rs/canvas | テスト商品の文字画像（PNG）の生成（#44）。文字幅の計測・描画・PNG出力を単一ライブラリで行う。試作で動作を確認して採用を確定する |
 | Vitest | TypeScript/Vite環境との親和性 |
 | Fly.io / Fly Volume | Dockerで実行可能。永続ストレージを利用して単一Machineで完結 |
 | GitHub Actions | CIと将来のデプロイ自動化 |
@@ -89,6 +90,7 @@ shopify-test-data-jp/
 | `generation_job` | shop、実行ID、種別、状態、実行モード、停止理由、キュー登録時刻 |
 | GeneratedResource | ID、jobId、shop、リソース種別、Shopify GID、生成・削除時刻、削除状態 |
 | `generated_customer` | 顧客生成のストア、実行ID、実行内の連番、記録作成時刻、顧客GID、処理状態 |
+| `generated_product` | 商品生成のストア、実行ID、商品GID、作成と画像処理の状態、削除結果（#44で追加予定。列は実装時に確定） |
 
 Shopify上の顧客・注文データ全体はDBに複製しない。GeneratedResourceに生成したIDを記録し、対象ストアとの整合性を確認する。shopとjobId、shopとリソースIDなどのインデックス・一意制約を検討する。トークンや生成条件に機密情報が含まれる場合の保存・保護を設計する。
 
@@ -121,7 +123,7 @@ Admin GraphQLと型生成は `2026-07`、Webhookは `2027-01`、SDKの配布設�
 | 顧客削除 | customerDelete | 開発ストア向けMVPで採用（#18） |
 | 注文生成・削除 | orderCreate / orderDelete | 開発ストア向けMVPで採用（#14） |
 | 将来の下書き注文 | draftOrderCreate / draftOrderDelete | 候補 |
-| 将来の商品生成 | productCreate / productDelete | 候補 |
+| 商品生成・削除 | stagedUploadsCreate / productSet / productDelete | 開発ストア向けMVPで採用（#44）。開発ストアで作成・注文での利用・削除を確認済み |
 
 ### テスト注文の調査結果
 
@@ -187,11 +189,32 @@ Shopifyが注文作成を拒否した場合は、取得できたエラーコー�
 
 注文生成では、入力欄を表示したまま、同じページの実行ID付きのURLで進捗と結果を表示する。
 
+### テスト商品の生成（#44）
+
+要件は[要件定義の商品](requirements.md#商品)を参照。以下は実装前の設計で、APIとライブラリーは試作で確認して確定する。開発ストアでの確認結果は節の末尾に記載した。
+
+- **画像生成**: サーバーで `@napi-rs/canvas` を使い、1024×1024pxのPNGをメモリ上で生成する。フォントはNoto Sans JP Bold（固定ウェイト版、SIL Open Font License）を同梱し、ライセンス文も同梱する。文字の大きさは約120px・約80px・約56pxの順に試し、`measureText` で測った描画幅で1文字単位に折り返して5行以内に収まる最大のものを使う。収まらない場合は約56pxで5行目の末尾を「…」で省略する。禁則処理は行わない。WSL1、Docker（`node:26-alpine`）、Fly.ioでの動作を確認する。ネイティブバイナリなどに問題があれば `satori` と `@resvg/resvg-wasm` を代替候補として相談する。[@napi-rs/canvas](https://github.com/Brooooooklyn/canvas)
+- **画像の送信**: `stagedUploadsCreate` で送信先を発行し、生成したPNGをサーバーから送信する。返された `resourceUrl` を商品作成時の画像の `originalSource` に指定する。必要な権限と入力は試作で確認する。[stagedUploadsCreate](https://shopify.dev/docs/api/admin-graphql/2026-07/mutations/stagedUploadsCreate)
+- **商品作成**: `productSet` を同期モード（`synchronous: true`）で新規作成だけに使う。既存商品の更新には使わない。タイトル、説明文、タグ、`status: ACTIVE`、画像（`files`）、既定のバリエーション1つ（価格、`inventoryItem.tracked: false`）を指定する。販売チャネルへの公開は行わない。既定のバリエーションだけの商品を作るためのオプションの指定方法、価格・画像・在庫設定の反映は試作で確認する。`productSet` には `write_products` が必要。[productSet](https://shopify.dev/docs/api/admin-graphql/2026-07/mutations/productSet)・[ProductSetInput](https://shopify.dev/docs/api/admin-graphql/2026-07/input-objects/ProductSetInput)・[ProductVariantSetInput](https://shopify.dev/docs/api/admin-graphql/2026-07/input-objects/ProductVariantSetInput)
+- **権限**: アプリ設定のスコープの `read_products` を `write_products` に置き換える（`write_products` は読み取りを含む）。画像だけの削除は行わないため `write_files` は追加しない。変更後は開発ストアでの再承認と、Fly.io版の設定のリリースが必要。
+- **ジョブ**: 既存の永続キューと単一ワーカーで処理する。Actionは認証済みストアの商品生成ジョブを登録し、入力（商品名・価格・通貨）をジョブに保存する。ワーカーは実行前に開発ストア判定を行い、作成の送信前に対象行の状態を保存する。商品作成が確認できた時点で商品GIDと所属ストアを保存する。結果が不明な作成は、同じストアで実行ごとの識別タグが完全に一致する商品を照会し、一意に照合できた場合にだけ商品GIDを保存する。照合できない場合は結果不明を保持し、作成を再送しない。
+- **画像の処理状態**: `productSet` の同期応答だけで画像の処理完了とはみなさない。商品のメディアの処理状態を数秒間隔で照会し、`READY` で成功、明示的な `FAILED` でエラーとする。商品にメディアがまだ付いていない場合は処理中と同じく確認を続ける。商品自体が見つからない場合は確認を打ち切り、商品IDを保持したまま結果不明として扱う（PR #67のレビュー）。合計60秒程度（試作で調整）で確認を打ち切り、処理失敗とは区別した時間切れとして記録する。確認中もジョブの停止・再開とAPIの制限に関する既存の方針に従う。送信先の発行後のPNGの送信、結果不明の商品の照合、画像の処理状態の照会は、それぞれ直前にジョブが実行中か確認し、停止していれば送らない。失敗・時間切れでも商品GIDを保持し、生成履歴から削除できる。
+- **削除**: `productDelete` を使い、同じストアでアプリが記録した商品GIDだけを対象とする。注文で使われていても商品だけを削除し、注文は削除・変更しない。Shopifyの説明では、他の商品から参照されていない商品メディアは商品と一緒に削除される。開発ストアで、`productSet` で登録した画像が削除後に管理画面の「ファイル」に残らないことを確認する。[productDelete](https://shopify.dev/docs/api/admin-graphql/2026-07/mutations/productDelete)・[ProductDeleteOperation](https://shopify.dev/docs/api/admin-graphql/2026-07/objects/ProductDeleteOperation)
+- **注文生成での利用**: 販売チャネルに公開していない有効な商品のバリエーションを `orderCreate` の明細に使えるかを開発ストアで確認する。
+
+2026年12月10日に、Shopify AI Toolkitで `stagedUploadsCreate`・`productSet`・`productDelete`・商品メディアと識別タグの照会をAdmin GraphQL `2026-07` のスキーマに照らして検証した。開発ストアのプレビューのスコープを `write_customers,write_products,write_orders,read_shipping` に変更し、ユーザーがアプリを開いた後に `currentAppInstallation.accessScopes` で `write_products` の付与を確認した。続いて `shopify app execute` で次を確認した。
+
+- `stagedUploadsCreate`（`resource: IMAGE`、`httpMethod: POST`、`fileSize` 指定）は `write_products` だけで使え、試作で生成したPNG（19KB）を送信先にPOSTするとHTTP 201が返った。
+- `productSet`（同期モード）で、オプション `Title` と値 `Default Title` を指定した既定のバリエーション1つの商品を作成できた。`status: ACTIVE`、`publishedAt` と `onlineStoreUrl` は `null`、`hasOnlyDefaultVariant: true`、価格1000、SKUなし、`tracked: false`、`requiresShipping: true`、タグと説明文は指定どおりだった。画像は1024×1024、代替テキストは商品名で、作成から約30秒後の照会では `READY` だった。処理に要した正確な時間は未計測。
+- 販売チャネルに公開していない商品のバリエーションと生成済み顧客で、`orderCreate` のテスト注文（#1048、JPY 1,000）を作成できた。
+- 注文が残る状態で `productDelete`（同期モード）により商品を削除すると、注文と明細の商品名・数量は残り、明細の `variant`・`product` は `null` になった。商品の画像（`MediaImage`）の照会も `null` になり、ユーザーが管理画面の「ファイル」に画像が残っていないことを確認した。テスト注文は `orderDelete` で削除し、削除後の照会が `null` であることを確認した。
+- `productSet` の応答で `read_publications` が必要な `resourcePublicationsCount` を選択すると、応答はアクセス拒否のエラーになったが、商品は作成されていた。エラーの確認のため同じ操作を再実行したため商品が2件作成され、2件とも削除した。実装では、応答にエラーがある書き込みを結果不明として扱い、作成を再送せずに識別タグで照合する。権限のない項目を照会しない。
+
 ### 生成履歴
 
-生成履歴は認証済みセッションのストア単位で、顧客・注文の実行を最新の受付日時順に表示する。再開や照合時はジョブの最新の受付日時を使い、ジョブ導入前の顧客生成は最初の作成記録の日時を使う。表示時刻は日本時間とする。件数は各生成画面と同じ集計を使い、実行待ちまたは処理中の記録がある間は画面を約1.5秒ごとに更新する。エラー概要にはアプリで定義した日本語の文言を使う。
+生成履歴は認証済みセッションのストア単位で、顧客・注文・商品の実行を最新の受付日時順に表示する。再開や照合時はジョブの最新の受付日時を使い、ジョブ導入前の顧客生成は最初の作成記録の日時を使う。表示時刻は日本時間とする。件数は各生成画面と同じ集計を使い、実行待ちまたは処理中の記録がある間は画面を約1.5秒ごとに更新する。エラー概要にはアプリで定義した日本語の文言を使う。
 
-削除は生成実行単位で確認する。対象ストア・種別・記録済みID・件数を表示し、POST時に認証済みストアの対象を再取得して確認画面の対象と一致する場合に限り処理する。関連する注文の実行を先に削除し、顧客はShopifyの `canDelete` が `true` の場合だけ削除する。注文は `test` が `true` の場合だけ削除する。Shopifyが削除を拒否した項目や確認できない項目は履歴から確認できる。[顧客の削除可否](https://shopify.dev/docs/api/admin-graphql/2026-07/objects/Customer#field-Customer.fields.canDelete)・[顧客削除](https://shopify.dev/docs/api/admin-graphql/2026-07/mutations/customerDelete)
+削除は生成実行単位で確認する。対象ストア・種別・記録済みID・件数を表示し、POST時に認証済みストアの対象を再取得して確認画面の対象と一致する場合に限り処理する。関連する注文の実行を先に削除し、顧客はShopifyの `canDelete` が `true` の場合だけ削除する。注文は `test` が `true` の場合だけ削除する。商品の削除は注文の実行に依存させず、商品の実行単位で行う（#44）。Shopifyが削除を拒否した項目や確認できない項目は履歴から確認できる。[顧客の削除可否](https://shopify.dev/docs/api/admin-graphql/2026-07/objects/Customer#field-Customer.fields.canDelete)・[顧客削除](https://shopify.dev/docs/api/admin-graphql/2026-07/mutations/customerDelete)
 
 単一プロセスでストアごとの削除を直列化する。生成ジョブが実行中のストアでは削除を待ち、削除中のストアの生成ジョブはキューに置く。各対象の削除結果は元の生成結果と別の列に保存する。削除を送信する前に結果不明を記録し、再試行前にShopifyを再照会する。権限付きの照会がエラーなく対象の不在を返した場合に削除済みとして扱う。注文は通常の注文スコープで参照できる60日以内と作成試行時刻から確認できる場合に限る。削除済み・結果不明の顧客は注文生成や住所登録の候補から外す。[注文スコープの範囲](https://shopify.dev/docs/api/usage/access-scopes#orders-permissions)
 

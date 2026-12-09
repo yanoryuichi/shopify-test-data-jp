@@ -26,7 +26,7 @@ export { AppPageErrorBoundary as ErrorBoundary } from "../components/app-page-er
 
 const targetSchema = v.object({
   runId: customerRunIdSchema,
-  kind: v.picklist(["customers", "orders"]),
+  kind: v.picklist(["customers", "orders", "products"]),
 });
 const confirmationSchema = v.pipe(v.string(), v.regex(/^[0-9a-f]{64}$/));
 
@@ -48,7 +48,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const { kind, runId } = target.output;
   const { shop } = session;
   const job = getGenerationJob(shop, runId);
-  if ((job && job.kind !== kind) || (!job && kind === "orders")) {
+  if ((job && job.kind !== kind) || (!job && kind !== "customers")) {
     return data({ back, details: null }, { status: 404, headers });
   }
   const rows = getCleanupRows(shop, runId, kind);
@@ -113,6 +113,12 @@ export const action = developmentStoreAction(
   },
 );
 
+const kindLabels = {
+  customers: "テスト顧客",
+  orders: "テスト注文",
+  products: "テスト商品",
+};
+
 const deletionMessages = {
   absent: "Shopifyで削除済み",
   deleted: "削除済み",
@@ -134,9 +140,7 @@ export default function Cleanup() {
           {details ? (
             <>
               <s-paragraph>対象ストア {details.shop}</s-paragraph>
-              <s-paragraph>
-                対象 {details.kind === "orders" ? "テスト注文" : "テスト顧客"}
-              </s-paragraph>
+              <s-paragraph>対象 {kindLabels[details.kind]}</s-paragraph>
               <s-unordered-list>
                 {details.rows.map(({ label, position, deletionStatus }) => (
                   <s-list-item key={position}>
@@ -164,6 +168,11 @@ export default function Cleanup() {
                     {details.kind === "customers" && (
                       <s-paragraph>
                         関連するテスト注文は先に生成履歴から削除してください。Shopifyが削除可能と判断した顧客を削除します。
+                      </s-paragraph>
+                    )}
+                    {details.kind === "products" && (
+                      <s-paragraph>
+                        商品と、商品のために生成した画像を削除します。この商品を使ったテスト注文は削除・変更しません。
                       </s-paragraph>
                     )}
                     <s-button

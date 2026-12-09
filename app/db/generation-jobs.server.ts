@@ -20,6 +20,7 @@ import {
 import {
   generatedCustomerTable as customers,
   generatedOrderTable as orders,
+  generatedProductTable as products,
   generationJobTable as jobs,
   type OrderAttribute,
   type OrderMetafield,
@@ -208,6 +209,78 @@ export function enqueueOrderJob(
               ),
             )
             .get())
+      )
+        return;
+      tx.update(jobs)
+        .set({
+          ...queued,
+          mode: request.mode === "resume" ? existing.mode : "reconcile",
+        })
+        .where(jobKey(shop, runId))
+        .run();
+    },
+    { behavior: "immediate" },
+  );
+}
+
+export function enqueueProductJob(
+  shop: string,
+  runId: string,
+  request:
+    | {
+        mode: "generate";
+        title: string;
+        price: string;
+        currencyCode: string;
+      }
+    | { mode: "resume" | "reconcile" },
+) {
+  db.transaction(
+    (tx) => {
+      const existing = tx.select().from(jobs).where(jobKey(shop, runId)).get();
+      const queued = {
+        status: "pending" as const,
+        error: null,
+        queuedAt: new Date(),
+      };
+      if (request.mode === "generate") {
+        if (existing) return;
+        tx.insert(jobs)
+          .values({
+            shop,
+            runId,
+            kind: "products",
+            mode: "generate",
+            productTitle: request.title,
+            productPrice: request.price,
+            currencyCode: request.currencyCode,
+            ...queued,
+          })
+          .run();
+        tx.insert(products)
+          .values({ shop, runId, createdAt: new Date(), status: "pending" })
+          .run();
+        return;
+      }
+
+      if (
+        existing?.kind !== "products" ||
+        existing.status === "pending" ||
+        existing.status === "running"
+      )
+        return;
+      if (request.mode === "resume" && !existing.error) return;
+      const row = tx
+        .select({ status: products.status })
+        .from(products)
+        .where(and(eq(products.shop, shop), eq(products.runId, runId)))
+        .get();
+      // Only an unknown result or an image still being processed is checked.
+      if (
+        request.mode === "reconcile" &&
+        (existing.error ||
+          !row ||
+          !["creating", "media_processing"].includes(row.status))
       )
         return;
       tx.update(jobs)

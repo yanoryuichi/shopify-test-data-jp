@@ -8,6 +8,7 @@ import {
 } from "../db/schema";
 import { summarizeCustomerRun } from "./customer-generation.server";
 import { summarizeOrderRun } from "./order-generation.server";
+import { summarizeProductRun } from "./product-generation.server";
 
 export function getGenerationHistory(shop: string) {
   return db.transaction((tx) => {
@@ -80,6 +81,23 @@ export function getGenerationHistory(shop: string) {
           error,
           cleanup: { total: cleanup.length, removed, unresolved },
         };
+        if (kind === "products") {
+          const result = summarizeProductRun(shop, runId);
+          return {
+            ...base,
+            kind,
+            status,
+            duplicated: false,
+            processedAt: null,
+            total: result.total,
+            completed: result.completed,
+            failed: result.failed,
+            unknown: result.unknown + result.mediaProcessing,
+            pending: result.pending,
+            addressFailed: 0,
+            imageIssues: result.mediaFailed + result.mediaTimeout,
+          };
+        }
         if (kind === "orders") {
           const { total, completed, failed, unknown, pending } =
             summarizeOrderRun(shop, runId);
@@ -95,6 +113,7 @@ export function getGenerationHistory(shop: string) {
             unknown,
             pending,
             addressFailed: 0,
+            imageIssues: 0,
           };
         }
 
@@ -117,6 +136,7 @@ export function getGenerationHistory(shop: string) {
           unknown: result.createUnknown + result.addressUnknown,
           pending: result.pending,
           addressFailed: result.addressFailed,
+          imageIssues: 0,
           duplicated: false,
         };
       });

@@ -34,6 +34,7 @@ export async function getRunTargets(
   const labels = new Map([
     ...(await read("orders")),
     ...(await read("customers")),
+    ...(await read("products")),
   ]);
   return recorded.map(({ rows }) =>
     rows.map(({ id, position, deletionStatus }) => ({
