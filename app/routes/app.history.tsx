@@ -12,7 +12,7 @@ import {
 import { RunTargets } from "../components/run-targets";
 import { formatJstLabel } from "../order-processed-at";
 import { getRunTargets } from "../services/generated-targets.server";
-import { getGenerationHistory } from "../services/generation-history.server";
+import { getGenerationHistoryPage } from "../services/generation-history.server";
 import { authenticate } from "../shopify.server";
 
 export { headers } from "../app-page.server";
@@ -20,15 +20,24 @@ export { AppPageErrorBoundary as ErrorBoundary } from "../components/app-page-er
 
 export async function loader({ request }: LoaderFunctionArgs) {
   const { admin, session } = await authenticate.admin(request);
-  const history = getGenerationHistory(session.shop);
-  // Avoid repeated lookups while the page is polling an active job.
-  const targets = await getRunTargets(admin, session.shop, history, {
-    readLabels: !history.some(
+  const requestedPage = new URL(request.url).searchParams.get("page");
+  const { runs, page, pageCount } = getGenerationHistoryPage(
+    session.shop,
+    requestedPage ? Number(requestedPage) : 1,
+  );
+  // Only the runs on this page are looked up and polled. Avoid repeated
+  // lookups while the page is polling an active job.
+  const targets = await getRunTargets(admin, session.shop, runs, {
+    readLabels: !runs.some(
       ({ status }) => status === "pending" || status === "running",
     ),
   });
   return data(
-    history.map((run, index) => ({ ...run, targets: targets[index] })),
+    {
+      runs: runs.map((run, index) => ({ ...run, targets: targets[index] })),
+      page,
+      pageCount,
+    },
     { headers: { "Cache-Control": "private, no-store" } },
   );
 }
@@ -58,7 +67,8 @@ const errors = {
   uninstalled: "アプリのアンインストールにより停止しました。",
   email_erased: "受信先メールアドレスを消去したため、再開できません。",
   product_access: "商品生成に必要なアクセス権限を確認できませんでした。",
-  product_currency: "ストアの通貨が入力時から変わったため、作成しませんでした。",
+  product_currency:
+    "ストアの通貨が入力時から変わったため、作成しませんでした。",
 };
 
 const dateFormat = new Intl.DateTimeFormat("ja-JP", {
@@ -68,8 +78,8 @@ const dateFormat = new Intl.DateTimeFormat("ja-JP", {
 });
 
 export default function History() {
-  const runs = useLoaderData<typeof loader>();
-  const [searchParams] = useSearchParams();
+  const { runs, page, pageCount } = useLoaderData<typeof loader>();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { state: navigationState } = useNavigation();
   const { state: revalidationState, revalidate } = useRevalidator();
   const active = runs.some(
@@ -83,6 +93,15 @@ export default function History() {
     return () => window.clearTimeout(timer);
   }, [active, navigationState, revalidationState, revalidate]);
 
+  const goToPage = (target: number) => {
+    if (navigationState !== "idle") return;
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      next.set("page", String(target));
+      return next;
+    });
+  };
+
   return (
     <s-page heading="生成履歴">
       {runs.length === 0 ? (
@@ -93,7 +112,14 @@ export default function History() {
         </s-section>
       ) : (
         <s-section accessibilityLabel="生成履歴一覧" padding="none">
-          <s-table>
+          <s-table
+            paginate={pageCount > 1}
+            loading={navigationState === "loading"}
+            hasPreviousPage={page > 1}
+            hasNextPage={page < pageCount}
+            onPreviousPage={() => goToPage(page - 1)}
+            onNextPage={() => goToPage(page + 1)}
+          >
             <s-table-header-row>
               <s-table-header listSlot="primary">生成対象</s-table-header>
               <s-table-header listSlot="labeled">
@@ -145,8 +171,8 @@ export default function History() {
                         : isProduct
                           ? "テスト商品・商品名の文字画像"
                           : run.duplicated
-                          ? "テスト注文・注文番号から複製"
-                          : "テスト注文・商品1点／注文"}
+                            ? "テスト注文・注文番号から複製"
+                            : "テスト注文・商品1点／注文"}
                       {run.kind === "orders" && run.processedAt && (
                         <>
                           <br />
@@ -224,6 +250,13 @@ export default function History() {
               })}
             </s-table-body>
           </s-table>
+          {pageCount > 1 && (
+            <s-box padding="base">
+              <s-text color="subdued">
+                {page} / {pageCount} ページ
+              </s-text>
+            </s-box>
+          )}
         </s-section>
       )}
     </s-page>
