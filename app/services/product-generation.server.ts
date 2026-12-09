@@ -65,16 +65,27 @@ function finishProductJob(
   finishGenerationJob(job, status, error);
 }
 
-/** Records the product when the run's tag finds exactly one. */
-async function reconcileProduct(admin: AdminApiContext, row: GeneratedProduct) {
+/**
+ * Records the product when the run's tag finds exactly one. Returns nothing
+ * when the job was stopped, so that no lookup is sent.
+ */
+async function reconcileProduct(
+  admin: AdminApiContext,
+  job: GenerationJob,
+  row: GeneratedProduct,
+) {
+  if (!isGenerationJobRunning(job.shop, job.runId)) return;
   const id = await findTestProduct(admin, productTag(row.runId));
   return (id && transitionProduct(row, "media_processing", id)) || row;
 }
 
 /**
- * Waits for Shopify to process the image, for a limited time. Returns false
- * when the job was stopped meanwhile: the product is left waiting, so that it
- * is checked again when resumed.
+ * Waits for Shopify to process the image, for a limited time. Only READY and
+ * an explicit FAILED settle it; a product without an image yet is checked
+ * again until the deadline. Returns false when the job was stopped meanwhile:
+ * the product is left waiting, so that it is checked again when resumed. A
+ * product that is gone is left waiting too, as its image could not be
+ * confirmed either way.
  */
 async function waitForMedia(
   admin: AdminApiContext,
@@ -88,8 +99,10 @@ async function waitForMedia(
     const status = await getProductMediaStatus(admin, productId);
     if (status === "READY") {
       transitionProduct(row, "completed");
-    } else if (status !== "PROCESSING") {
+    } else if (status === "FAILED") {
       transitionProduct(row, "media_failed");
+    } else if (status === "missing_product") {
+      // The product ID stays recorded; the run is finished without a result.
     } else if (Date.now() >= deadline) {
       transitionProduct(row, "media_timeout");
     } else {
@@ -112,7 +125,11 @@ export async function processProductJob(
     if (!row) return finishProductJob(job, "processing");
 
     // An earlier attempt may have created the product: never send it again.
-    if (row.status === "creating") row = await reconcileProduct(admin, row);
+    if (row.status === "creating") {
+      const reconciled = await reconcileProduct(admin, job, row);
+      if (!reconciled) return;
+      row = reconciled;
+    }
 
     if (row.status === "pending" && job.mode !== "reconcile") {
       // The price was confirmed in this currency.
@@ -122,8 +139,8 @@ export async function processProductJob(
       const filename = productImageFilename(job.runId);
       const png = renderProductImage(title);
       if (!isActive()) return;
-      const imageUrl = await uploadProductImage(admin, png, filename);
-      if (!isActive()) return;
+      const imageUrl = await uploadProductImage(admin, png, filename, isActive);
+      if (!imageUrl || !isActive()) return;
 
       const claimed = transitionProduct(row, "creating");
       if (!claimed) return finishProductJob(job);
@@ -151,9 +168,13 @@ export async function processProductJob(
         case "throttled":
           transitionProduct(claimed, "pending");
           return finishProductJob(job, "throttled");
-        case "unknown":
-          row = await reconcileProduct(admin, claimed);
+        case "unknown": {
+          // The product may exist: it is only looked up, never sent again.
+          const reconciled = await reconcileProduct(admin, job, claimed);
+          if (!reconciled) return;
+          row = reconciled;
           break;
+        }
       }
     }
 

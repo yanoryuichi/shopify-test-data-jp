@@ -57,13 +57,15 @@ const stagedUploadResponse = v.object({
 
 /**
  * Sends the PNG to a staged upload target and returns the URL to give the
- * product. Nothing is created in the store until the product refers to it,
- * so a failure here can be retried.
+ * product, or nothing when the job stopped before the upload. Nothing is
+ * created in the store until the product refers to it, so a failure here can
+ * be retried.
  */
 export async function uploadProductImage(
   admin: AdminApiContext,
   png: Buffer,
   filename: string,
+  isActive: () => boolean,
 ) {
   const { data } = await read(
     admin,
@@ -85,6 +87,8 @@ export async function uploadProductImage(
   if (!target?.url || !target.resourceUrl) {
     throw new Error("Shopify returned no staged upload target");
   }
+  // A job stopped meanwhile sends nothing more.
+  if (!isActive()) return;
 
   const form = new FormData();
   for (const { name, value } of target.parameters) form.append(name, value);
@@ -248,7 +252,10 @@ const mediaStatusResponse = v.object({
   }),
 });
 
-/** "missing" when the product or its image is gone. */
+/**
+ * "no_media" while the product has no image yet, which Shopify may still be
+ * attaching, and "missing_product" when the product itself is gone.
+ */
 export async function getProductMediaStatus(
   admin: AdminApiContext,
   productId: string,
@@ -256,7 +263,8 @@ export async function getProductMediaStatus(
   const { data } = await read(admin, mediaStatusQuery, mediaStatusResponse, {
     id: productId,
   });
-  const status = data.product?.media.nodes[0]?.status;
+  if (!data.product) return "missing_product";
+  const status = data.product.media.nodes[0]?.status;
   if (status === "READY" || status === "FAILED") return status;
-  return status ? "PROCESSING" : "missing";
+  return status ? "PROCESSING" : "no_media";
 }

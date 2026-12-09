@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeEach, expect, test, vi } from "vitest";
 import { getProductRun } from "../app/db/generated-products.server";
 import {
   enqueueProductJob,
+  stopUninstalledShopJobs,
   getGenerationJob,
 } from "../app/db/generation-jobs.server";
 import { action, loader } from "../app/routes/app.products";
@@ -60,8 +61,11 @@ type Responses = {
   currencyCode?: string;
   productSet?: () => Response;
   search?: () => Response;
+  // Media statuses in turn; "NONE" has no image yet, "GONE" no product.
   media?: string[];
   deleted?: () => Response;
+  // Runs before answering the named operation, for example to stop the job.
+  before?: Partial<Record<string, () => void>>;
 };
 
 function setup(name: string, responses: Responses = {}) {
@@ -69,6 +73,9 @@ function setup(name: string, responses: Responses = {}) {
   const media = [...(responses.media ?? ["READY"])];
   const graphql = vi.fn<AdminApiContext["graphql"]>(async (operation) => {
     const query = String(operation);
+    for (const [name, hook] of Object.entries(responses.before ?? {})) {
+      if (query.includes(name)) hook?.();
+    }
     if (query.includes("partnerDevelopment"))
       return data({ shop: { plan: { partnerDevelopment: true } } });
     if (query.includes("ProductGenerationAccess"))
@@ -100,12 +107,15 @@ function setup(name: string, responses: Responses = {}) {
       );
     if (query.includes("FindTestProduct"))
       return responses.search?.() ?? data({ products: { nodes: [] } });
-    if (query.includes("TestProductMedia"))
+    if (query.includes("TestProductMedia")) {
+      const status = media.shift() ?? "PROCESSING";
+      if (status === "GONE") return data({ product: null });
       return data({
         product: {
-          media: { nodes: [{ status: media.shift() ?? "PROCESSING" }] },
+          media: { nodes: status === "NONE" ? [] : [{ status }] },
         },
       });
+    }
     if (query.includes("GeneratedProductLabels"))
       return data({ nodes: [{ id: productId, title: "テスト商品A" }] });
     if (query.includes("CleanupProducts"))
@@ -482,4 +492,98 @@ test("records a rejected product deletion", async () => {
     plan!.confirmation,
   );
   expect(getProductRun(store.shop, runId)?.deletionStatus).toBe("rejected");
+});
+
+test("keeps checking a product whose image is not attached yet", async () => {
+  const attached = setup("product-media-attached", {
+    media: ["NONE", "NONE", "READY"],
+  });
+  const attachedRun = attached.queue();
+  await attached.runWorker();
+  expect(getProductRun(attached.shop, attachedRun)).toMatchObject({
+    status: "completed",
+    productId,
+  });
+  expect(attached.calls("TestProductMedia")).toHaveLength(3);
+
+  const never = setup("product-media-never", {
+    media: Array.from({ length: 100 }, () => "NONE"),
+  });
+  const neverRun = never.queue();
+  await never.runWorker();
+  expect(getProductRun(never.shop, neverRun)).toMatchObject({
+    status: "media_timeout",
+    productId,
+  });
+  expect(getGenerationJob(never.shop, neverRun)?.status).toBe("partial_failed");
+
+  // A product that is gone is not taken for a failed image.
+  const gone = setup("product-media-gone", { media: ["GONE"] });
+  const goneRun = gone.queue();
+  await gone.runWorker();
+  expect(getProductRun(gone.shop, goneRun)).toMatchObject({
+    status: "media_processing",
+    productId,
+  });
+  expect(getGenerationJob(gone.shop, goneRun)).toMatchObject({
+    status: "failed",
+    error: null,
+  });
+});
+
+test("sends nothing more once the job is stopped", async () => {
+  // Stopped while the staged upload target is requested.
+  let stop = () => {};
+  const staged = setup("product-stop-staged", {
+    before: { StageProductImage: () => stop() },
+  });
+  const stagedRun = staged.queue();
+  stop = () => stopUninstalledShopJobs(staged.shop, new Date());
+  await staged.runWorker();
+  expect(upload).not.toHaveBeenCalled();
+  expect(staged.calls("CreateTestProduct")).toHaveLength(0);
+  expect(getProductRun(staged.shop, stagedRun)?.status).toBe("pending");
+  expect(getGenerationJob(staged.shop, stagedRun)).toMatchObject({
+    status: "failed",
+    error: "uninstalled",
+  });
+
+  // Stopped while the product is created with an unknown result.
+  const created = setup("product-stop-unknown", {
+    productSet: () => Response.json({ errors: [{ message: "Field error" }] }),
+    before: {
+      CreateTestProduct: () =>
+        stopUninstalledShopJobs(created.shop, new Date()),
+    },
+  });
+  const createdRun = created.queue();
+  await created.runWorker();
+  expect(created.calls("FindTestProduct")).toHaveLength(0);
+  expect(getProductRun(created.shop, createdRun)?.status).toBe("creating");
+  expect(getGenerationJob(created.shop, createdRun)?.error).toBe("uninstalled");
+
+  // Stopped as a resumed run starts, before the unknown result is looked up.
+  const resumed = setup("product-stop-resume", {
+    productSet: () => Response.json({ errors: [{ message: "Field error" }] }),
+    search: () => data({ products: { nodes: [] } }),
+  });
+  const resumedRun = resumed.queue();
+  await resumed.runWorker();
+  expect(getProductRun(resumed.shop, resumedRun)?.status).toBe("creating");
+  const searches = resumed.calls("FindTestProduct").length;
+  enqueueProductJob(resumed.shop, resumedRun, { mode: "reconcile" });
+  resumed.graphql.mockImplementationOnce(async () =>
+    data({ shop: { plan: { partnerDevelopment: true } } }),
+  );
+  resumed.graphql.mockImplementationOnce(async () => {
+    stopUninstalledShopJobs(resumed.shop, new Date());
+    return data({
+      currentAppInstallation: { accessScopes: [{ handle: "write_products" }] },
+      shop: { currencyCode: "JPY" },
+    });
+  });
+  await resumed.runWorker();
+  expect(resumed.calls("FindTestProduct")).toHaveLength(searches);
+  expect(resumed.calls("CreateTestProduct")).toHaveLength(1);
+  expect(getProductRun(resumed.shop, resumedRun)?.status).toBe("creating");
 });
