@@ -106,7 +106,7 @@ export const generationJobTable = sqliteTable(
   {
     shop: text().notNull(),
     runId: text().notNull(),
-    kind: text({ enum: ["customers", "orders"] }).notNull(),
+    kind: text({ enum: ["customers", "orders", "products"] }).notNull(),
     status: text({
       enum: ["pending", "running", "completed", "partial_failed", "failed"],
     }).notNull(),
@@ -128,6 +128,8 @@ export const generationJobTable = sqliteTable(
         "missing_variant",
         "uninstalled",
         "email_erased",
+        "product_access",
+        "product_currency",
       ],
     }),
     queuedAt: integer({ mode: "timestamp_ms" }).notNull(),
@@ -166,6 +168,11 @@ export const generationJobTable = sqliteTable(
     restoreAddress: text({ mode: "json" }).$type<
       OrderRestoreAddress | OrderRestoreAddress[]
     >(),
+    // Title and price of a generated product, as confirmed by the user. The
+    // price is a decimal string in the store currency recorded with it.
+    productTitle: text(),
+    productPrice: text(),
+    currencyCode: text(),
   },
   (table) => [
     primaryKey({ columns: [table.shop, table.runId] }),
@@ -197,4 +204,34 @@ export const generatedOrderTable = sqliteTable(
     primaryKey({ columns: [table.shop, table.runId, table.position] }),
     index("generated_order_shop_attempt_idx").on(table.shop, table.attemptedAt),
   ],
+);
+
+export const generatedProductTable = sqliteTable(
+  "generated_product",
+  {
+    shop: text().notNull(),
+    runId: text().notNull(),
+    createdAt: integer({ mode: "timestamp_ms" }).notNull(),
+    productId: text(),
+    ...deletionFields(),
+    rejection: text({ mode: "json" }).$type<{
+      code: string | null;
+      field: string | null;
+    }>(),
+    attemptedAt: integer({ mode: "timestamp_ms" }),
+    // "creating" is an attempt whose result is unknown. "media_processing"
+    // has a product whose image Shopify has not finished processing.
+    status: text({
+      enum: [
+        "pending",
+        "creating",
+        "create_failed",
+        "media_processing",
+        "media_failed",
+        "media_timeout",
+        "completed",
+      ],
+    }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.shop, table.runId] })],
 );

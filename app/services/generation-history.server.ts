@@ -1,4 +1,4 @@
-import { and, eq, notExists, sql } from "drizzle-orm";
+import { and, eq, ne, notExists, sql } from "drizzle-orm";
 
 import db from "../db.server";
 import { getCleanupRows, isRemoved } from "../db/generated-data-cleanup.server";
@@ -24,8 +24,10 @@ export function getGenerationHistory(shop: string) {
         processedAt: jobs.processedAt,
       })
       .from(jobs)
-      .where(eq(jobs.shop, shop))
-      .all();
+      // Product runs are added to the history with their own summary (#44).
+      .where(and(eq(jobs.shop, shop), ne(jobs.kind, "products")))
+      .all()
+      .map((run) => ({ ...run, kind: run.kind as "customers" | "orders" }));
 
     const legacyRuns = tx
       .select({

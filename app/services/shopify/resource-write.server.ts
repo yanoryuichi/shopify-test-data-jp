@@ -12,6 +12,7 @@ const payloadSchema = v.object({
   customer: v.optional(resource),
   address: v.optional(resource),
   order: v.optional(resource),
+  product: v.optional(resource),
   userErrors: v.array(v.unknown()),
 });
 
@@ -64,7 +65,7 @@ export async function writeShopifyResource(
   operation: string,
   variables: Record<string, unknown>,
   mutation: string,
-  resultKey: "customer" | "address" | "order",
+  resultKey: "customer" | "address" | "order" | "product",
 ) {
   try {
     const response = await admin.graphql(operation, {

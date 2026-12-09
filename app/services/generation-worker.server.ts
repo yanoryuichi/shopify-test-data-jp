@@ -14,6 +14,7 @@ import {
 } from "./customer-generation.server";
 import { getShopsInCleanup } from "./generated-data-cleanup.server";
 import { processOrderJob } from "./order-generation.server";
+import { processProductJob } from "./product-generation.server";
 import { checkCustomerGenerationAccess } from "./shopify/customer-write.server";
 import { checkDevelopmentStore } from "./shopify/development-store.server";
 
@@ -41,6 +42,10 @@ export async function processNextGenerationJob() {
     }
     if (job.kind === "orders") {
       await processOrderJob(admin, job);
+      return true;
+    }
+    if (job.kind === "products") {
+      await processProductJob(admin, job);
       return true;
     }
     if ((await checkCustomerGenerationAccess(admin)) !== "allowed") {

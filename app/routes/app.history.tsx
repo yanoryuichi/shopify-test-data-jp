@@ -55,6 +55,8 @@ const errors = {
   missing_variant: "利用できる商品バリエーションがありません。",
   uninstalled: "アプリのアンインストールにより停止しました。",
   email_erased: "受信先メールアドレスを消去したため、再開できません。",
+  product_access: "商品生成に必要なアクセス権限を確認できませんでした。",
+  product_currency: "ストアの通貨が入力時から変わったため、作成しませんでした。",
 };
 
 const dateFormat = new Intl.DateTimeFormat("ja-JP", {
