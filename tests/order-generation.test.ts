@@ -461,7 +461,7 @@ test("history shows consistent customer and order counts only for the signed-in 
   );
   const args = { request } as LoaderFunctionArgs;
   store.authenticate();
-  expect((await historyLoader(args)).data).toEqual(
+  expect((await historyLoader(args)).data.runs).toEqual(
     expect.arrayContaining([
       expect.objectContaining({
         runId: legacyRun,
@@ -498,23 +498,28 @@ test("history shows consistent customer and order counts only for the signed-in 
 
   store.authenticate();
   const result = await historyLoader(args);
-  expect(result.data).toHaveLength(3);
-  expect(result.data.map(({ runId }) => runId)).not.toContain(foreignRun);
-  expect(result.data.find(({ runId }) => runId === customerRun)).toMatchObject({
+  expect(result.data).toMatchObject({ page: 1, pageCount: 1 });
+  expect(result.data.runs).toHaveLength(3);
+  expect(result.data.runs.map(({ runId }) => runId)).not.toContain(foreignRun);
+  expect(
+    result.data.runs.find(({ runId }) => runId === customerRun),
+  ).toMatchObject({
     status: "failed",
     error: "session",
     total: 3,
     completed: 0,
     pending: 3,
   });
-  expect(result.data.find(({ runId }) => runId === orderRun)).toMatchObject({
+  expect(
+    result.data.runs.find(({ runId }) => runId === orderRun),
+  ).toMatchObject({
     status: "partial_failed",
     total: 2,
     completed: 1,
     failed: 1,
     pending: 0,
   });
-  expect(JSON.stringify(result.data)).not.toMatch(
+  expect(JSON.stringify(result.data.runs)).not.toMatch(
     /gid:\/\/shopify|PRIVATE_UPSTREAM_ERROR/,
   );
   expect(new Headers(result.init?.headers).get("Cache-Control")).toBe(
@@ -541,6 +546,68 @@ test("history shows consistent customer and order counts only for the signed-in 
   expect(populated).toContain("一部失敗");
   expect(populated).toContain("Shopifyの認証を確認できませんでした。");
   expect(await renderHistory(empty)).toContain("生成履歴はまだありません");
+});
+
+test("history shows one page and looks up only the runs on that page", async () => {
+  const store = setup("history-pages");
+  const other = setup("other-history-pages");
+  const customerIds: string[] = [];
+  for (let index = 0; index < 21; index++) {
+    vi.setSystemTime(new Date(Date.UTC(2026, 11, 1, 0, index)));
+    const [customer] = reserveCustomerRun(store.shop, randomUUID(), 1);
+    customerIds.push(`gid://shopify/Customer/${100 + index}`);
+    transitionCustomer(customer, "completed", customerIds[index]);
+  }
+  vi.setSystemTime(new Date(Date.UTC(2026, 11, 2)));
+  const activeRun = store.queue();
+  vi.setSystemTime(new Date(Date.UTC(2026, 11, 3)));
+  other.queue();
+  vi.useRealTimers();
+  const activeJob = claimGenerationJob()!;
+  expect(activeJob.runId).toBe(activeRun);
+
+  store.graphql.mockImplementation(async () =>
+    Response.json({ data: { nodes: [] } }),
+  );
+  const load = async (page?: string) => {
+    store.authenticate();
+    const url = new URL(`https://test.example/app/history?shop=${other.shop}`);
+    if (page !== undefined) url.searchParams.set("page", page);
+    const args = { request: new Request(url) } as LoaderFunctionArgs;
+    return (await historyLoader(args)).data;
+  };
+
+  try {
+    // The newest page holds the running job, so it polls without lookups.
+    const first = await load();
+    expect(first).toMatchObject({ page: 1, pageCount: 2 });
+    expect(first.runs).toHaveLength(20);
+    expect(first.runs[0]).toMatchObject({
+      runId: activeRun,
+      status: "running",
+    });
+    expect(store.graphql).not.toHaveBeenCalled();
+
+    // An older page with no active job looks up only its own runs.
+    const second = await load("2");
+    expect(second).toMatchObject({ page: 2, pageCount: 2 });
+    expect(second.runs.map(({ status }) => status)).toEqual([
+      "completed",
+      "completed",
+    ]);
+    expect(store.graphql).toHaveBeenCalledTimes(1);
+    expect(store.graphql.mock.calls[0][1]?.variables).toEqual({
+      ids: [customerIds[1], customerIds[0]],
+    });
+
+    expect(await load("99")).toMatchObject({ page: 2, pageCount: 2 });
+    for (const invalid of ["0", "-1", "1.5", "abc", ""])
+      expect(await load(invalid)).toMatchObject({ page: 1, pageCount: 2 });
+  } finally {
+    // Leave no queued job for the tests that claim the next one.
+    finishGenerationJob(activeJob, "failed", "processing");
+    finishGenerationJob(claimGenerationJob()!, "failed", "processing");
+  }
 });
 
 test("sends no further order once the job is stopped by an uninstall", async () => {
