@@ -2,11 +2,16 @@ import type { AdminApiContext } from "@shopify/shopify-app-react-router/server";
 import * as v from "valibot";
 
 import type { OrderLineItem } from "../../db/schema";
-import { inheritableTags } from "../../order-inputs";
+import {
+  inheritableMetafields,
+  inheritableTags,
+  sourceMetafieldsMax,
+} from "../../order-inputs";
 import { read } from "./order-write.server";
 
 // Customer, address, discount, shipping and payment fields are never selected.
-// Additional details, the note and the tags may be copied when chosen.
+// Additional details, the note, the tags and metafields may be copied when
+// chosen. Metafields the app cannot read are not returned at all.
 const sourceFragment = `#graphql
   fragment DuplicateSource on Order {
     id
@@ -21,6 +26,10 @@ const sourceFragment = `#graphql
         isGiftCard
         variant { id displayName price }
       }
+      pageInfo { hasNextPage }
+    }
+    metafields(first: ${sourceMetafieldsMax}) {
+      nodes { namespace key type value }
       pageInfo { hasNextPage }
     }
   }
@@ -67,6 +76,17 @@ const order = v.object({
     ),
     pageInfo: v.object({ hasNextPage: v.boolean() }),
   }),
+  metafields: v.object({
+    nodes: v.array(
+      v.object({
+        namespace: v.string(),
+        key: v.string(),
+        type: v.string(),
+        value: v.string(),
+      }),
+    ),
+    pageInfo: v.object({ hasNextPage: v.boolean() }),
+  }),
 });
 const shop = v.object({ currencyCode: v.string() });
 const searchResponse = v.object({
@@ -101,6 +121,7 @@ function toSourceOrder(
     tags,
     customAttributes,
     lineItems,
+    metafields,
   }: v.InferOutput<typeof order>,
   currencyCode: string,
 ) {
@@ -125,6 +146,10 @@ function toSourceOrder(
   // Too many line items to read in one request: duplicating part is refused.
   const tooMany = lineItems.pageInfo.hasNextPage;
   const copiedTags = inheritableTags(tags);
+  const copiedMetafields = inheritableMetafields(
+    metafields.nodes,
+    metafields.pageInfo.hasNextPage,
+  );
   return {
     id,
     name,
@@ -138,6 +163,10 @@ function toSourceOrder(
     // Tags of this app are never copied; they are listed to explain why.
     tags: copiedTags.tags,
     excludedTags: copiedTags.excluded,
+    // Those never copied are listed by name only, with the reason.
+    metafields: copiedMetafields.metafields,
+    excludedMetafields: copiedMetafields.excluded,
+    tooManyMetafields: metafields.pageInfo.hasNextPage,
     items: tooMany ? [] : items,
     excluded: { giftCards, missingVariants },
     tooMany,

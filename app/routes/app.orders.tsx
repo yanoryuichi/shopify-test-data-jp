@@ -17,6 +17,8 @@ import * as v from "valibot";
 import {
   AttributeEditor,
   AttributeList,
+  ExcludedMetafields,
+  MetafieldList,
   NoteField,
   NoteText,
   attributesReady,
@@ -48,6 +50,7 @@ import {
 import {
   orderShippingAddresses,
   type OrderLineItem,
+  type OrderMetafield,
   type OrderShippingLine,
 } from "../db/schema";
 import { getRunTargets } from "../services/generated-targets.server";
@@ -88,6 +91,14 @@ const jsonInput = (value: FormDataEntryValue | null | undefined) => {
   }
 };
 const tagsInputSchema = v.array(v.string());
+const metafieldsInputSchema = v.array(
+  v.object({
+    namespace: v.string(),
+    key: v.string(),
+    type: v.string(),
+    value: v.string(),
+  }),
+);
 
 const shippingAddressLabels = {
   customer: "テスト顧客の住所",
@@ -124,6 +135,10 @@ export async function loader({ request }: LoaderFunctionArgs) {
               customAttributes: job.customAttributes ?? [],
               note: job.note,
               tags: job.tags ?? [],
+              // Names only: the values were shown when the user confirmed.
+              metafields: (job.metafields ?? []).map(
+                ({ namespace, key }) => `${namespace}.${key}`,
+              ),
               customAttributesErased: job.customAttributesErased,
               shippingAddress: job.shippingAddress,
               shippingLine: job.shippingLine,
@@ -221,6 +236,17 @@ export const action = developmentStoreAction(
           { status: 400 },
         );
       }
+      const inheritMetafields = form?.get("inheritMetafields") === "true";
+      const confirmedMetafields = v.safeParse(
+        metafieldsInputSchema,
+        jsonInput(form?.get("metafields")),
+      );
+      if (!confirmedMetafields.success || (inheritMetafields && !source)) {
+        return Response.json(
+          { message: "引き継ぐメタフィールドを確認できませんでした。" },
+          { status: 400 },
+        );
+      }
       const shippingAddress = v.safeParse(
         shippingAddressSchema,
         form?.get("shippingAddress") ?? undefined,
@@ -273,6 +299,7 @@ export const action = developmentStoreAction(
       }
       let lineItems: OrderLineItem[] | undefined;
       let tags: string[] | undefined;
+      let metafields: OrderMetafield[] | undefined;
       if (source) {
         // The line items are read again here, never taken from the client.
         const sourceId = v.safeParse(sourceOrderIdSchema, source);
@@ -318,6 +345,22 @@ export const action = developmentStoreAction(
           }
           if (order.tags.length) tags = order.tags;
         }
+        if (inheritMetafields) {
+          // Read again here; they must be those the user confirmed.
+          if (
+            JSON.stringify(order.metafields) !==
+            JSON.stringify(confirmedMetafields.output)
+          ) {
+            return Response.json(
+              {
+                message:
+                  "複製元の注文のメタフィールドが変更されました。注文番号を検索し直してください。",
+              },
+              { status: 409 },
+            );
+          }
+          if (order.metafields.length) metafields = order.metafields;
+        }
       }
       enqueueOrderJob(session.shop, id.output, {
         mode: intent,
@@ -330,6 +373,7 @@ export const action = developmentStoreAction(
           : undefined,
         note: note.output.trim() ? note.output : undefined,
         tags,
+        metafields,
         shippingAddress: shippingAddress.output || undefined,
         shippingLine,
       });
@@ -498,6 +542,8 @@ function OrderForm({
     setNote(initial.note);
   }
   const inheritedTags = sourceOrder && inherit.tags ? sourceOrder.tags : [];
+  const inheritedMetafields =
+    sourceOrder && inherit.metafields ? sourceOrder.metafields : [];
   const confirmedAttributes = attributeRows.map(({ key, value }) => ({
     key: key.trim(),
     value,
@@ -651,7 +697,7 @@ function OrderForm({
             <>
               <s-text-field
                 label="複製元の注文番号"
-                details="このストアの通常注文・テスト注文を検索します。作成から60日以内の注文が対象です。商品バリエーションと数量を引き継ぎ、追加の詳細・注文メモ・タグは選んで引き継げます。顧客情報・配送先・割引・送料・決済や配送の状態は複製しません。"
+                details="このストアの通常注文・テスト注文を検索します。作成から60日以内の注文が対象です。商品バリエーションと数量を引き継ぎ、追加の詳細・注文メモ・タグ・メタフィールドは選んで引き継げます。顧客情報・配送先・割引・送料・決済や配送の状態は複製しません。"
                 placeholder="#1001"
                 value={orderNumber}
                 disabled={busy}
@@ -804,6 +850,35 @@ function OrderForm({
                   （このアプリが作成した注文の照合・削除に使う管理用タグのため。生成する注文には新しい管理用タグを付けます）
                 </s-paragraph>
               )}
+              <s-checkbox
+                label="メタフィールド"
+                details={
+                  sourceOrder.tooManyMetafields
+                    ? "複製元のメタフィールドが多すぎるため引き継げません。"
+                    : sourceOrder.metafields.length
+                      ? `引き継げるメタフィールド ${sourceOrder.metafields.length}件。値は確認画面に表示します。`
+                      : "引き継げるメタフィールドはありません。"
+                }
+                checked={inherit.metafields}
+                disabled={busy || sourceOrder.tooManyMetafields}
+                onChange={(event) => {
+                  const checked = event.currentTarget.checked;
+                  setInherit((current) => ({
+                    ...current,
+                    metafields: checked,
+                  }));
+                }}
+              />
+              {inherit.metafields && sourceOrder.metafields.length > 0 && (
+                <s-banner tone="warning">
+                  メタフィールドを引き継ぐと、その値を条件とするShopify
+                  Flowのワークフローや外部アプリの処理が実行される可能性があります。値はそのまま新しい注文に書き込むため、実在する個人情報を含むメタフィールドは引き継がないでください。
+                </s-banner>
+              )}
+              <ExcludedMetafields
+                excluded={sourceOrder.excludedMetafields}
+                tooMany={sourceOrder.tooManyMetafields}
+              />
             </s-stack>
           )}
           {(mode === "default" || !!sourceOrder?.items.length) && (
@@ -917,6 +992,28 @@ function OrderForm({
                   （このアプリの管理用タグ）
                 </s-paragraph>
               )}
+              {inheritedMetafields.length > 0 ? (
+                <>
+                  <s-paragraph>
+                    引き継ぐメタフィールド（全件同じ、
+                    {inheritedMetafields.length}件）
+                  </s-paragraph>
+                  <MetafieldList metafields={inheritedMetafields} />
+                  <s-banner tone="warning">
+                    メタフィールドの値を条件とするShopify
+                    Flowのワークフローや外部アプリの処理が実行される可能性があります。実在する個人情報が含まれていないことを確認してください。
+                  </s-banner>
+                </>
+              ) : (
+                <s-paragraph>
+                  引き継ぐメタフィールド{" "}
+                  {inherit.metafields ? "なし" : "引き継がない"}
+                </s-paragraph>
+              )}
+              <ExcludedMetafields
+                excluded={sourceOrder.excludedMetafields}
+                tooMany={sourceOrder.tooManyMetafields}
+              />
               <s-paragraph>
                 各注文に、複製元の商品バリエーションと数量を現在の商品価格で設定したテスト注文を作成します。元注文の顧客情報・配送先・割引・送料・決済や配送の状態は複製しません。
               </s-paragraph>
@@ -971,6 +1068,9 @@ function OrderForm({
                 note,
                 inheritTags: sourceOrder && inherit.tags ? "true" : "",
                 tags: JSON.stringify(inheritedTags),
+                inheritMetafields:
+                  sourceOrder && inherit.metafields ? "true" : "",
+                metafields: JSON.stringify(inheritedMetafields),
                 shippingAddress: mode === "default" ? shippingAddress : "",
                 shippingMethodId:
                   mode === "default" && shippingMethod ? shippingMethodId : "",
@@ -1062,6 +1162,11 @@ export default function Orders() {
             {job && job.tags.length > 0 && (
               <s-paragraph>引き継いだタグ {job.tags.join(", ")}</s-paragraph>
             )}
+            {job && job.metafields.length > 0 && (
+              <s-paragraph>
+                引き継いだメタフィールド {job.metafields.join(", ")}
+              </s-paragraph>
+            )}
             {!active &&
               job?.addressRestorePending &&
               job.error !== "address_restore" && (
@@ -1071,7 +1176,7 @@ export default function Orders() {
               )}
             {job?.customAttributesErased && (
               <s-banner tone="warning">
-                アプリのアンインストールにより、この実行の追加の詳細・注文メモ・引き継いだタグを消去しました。未作成の注文は再開できません。
+                アプリのアンインストールにより、この実行の追加の詳細・注文メモ・引き継いだタグ・メタフィールドを消去しました。未作成の注文は再開できません。
               </s-banner>
             )}
             <s-unordered-list>

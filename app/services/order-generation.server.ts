@@ -201,6 +201,7 @@ export async function processOrderJob(
         customAttributes: job.customAttributes,
         note: job.note,
         tags: job.tags,
+        metafields: job.metafields,
         shippingAddress:
           job.shippingAddress === "generated"
             ? makeTestShippingAddress()

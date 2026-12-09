@@ -22,6 +22,7 @@ import {
   generatedOrderTable as orders,
   generationJobTable as jobs,
   type OrderAttribute,
+  type OrderMetafield,
   type OrderLineItem,
   type OrderShippingLine,
   type orderShippingAddresses,
@@ -137,6 +138,7 @@ export function enqueueOrderJob(
         customAttributes?: OrderAttribute[];
         note?: string;
         tags?: string[];
+        metafields?: OrderMetafield[];
         shippingAddress?: (typeof orderShippingAddresses)[number];
         shippingLine?: OrderShippingLine;
       }
@@ -164,6 +166,7 @@ export function enqueueOrderJob(
             customAttributes: request.customAttributes,
             note: request.note,
             tags: request.tags,
+            metafields: request.metafields,
             shippingAddress: request.shippingAddress,
             shippingLine: request.shippingLine,
             ...queued,
@@ -253,12 +256,14 @@ export function stopUninstalledShopJobs(shop: string, uninstalledAt: Date) {
           ),
         )
         .run();
-      // Additional details, notes and copied tags may hold personal data.
+      // Additional details, notes, copied tags and metafields may hold
+      // personal data.
       tx.update(jobs)
         .set({
           customAttributes: null,
           note: null,
           tags: null,
+          metafields: null,
           customAttributesErased: true,
         })
         .where(
@@ -268,6 +273,7 @@ export function stopUninstalledShopJobs(shop: string, uninstalledAt: Date) {
               isNotNull(jobs.customAttributes),
               isNotNull(jobs.note),
               isNotNull(jobs.tags),
+              isNotNull(jobs.metafields),
             ),
             lte(jobs.queuedAt, uninstalledAt),
           ),

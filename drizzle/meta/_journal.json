@@ -99,6 +99,13 @@
       "when": 1796759992295,
       "tag": "0013_job_note_tags",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1796782542411,
+      "tag": "0014_job_metafields",
+      "breakpoints": true
     }
   ]
 }
