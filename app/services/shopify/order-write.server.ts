@@ -47,11 +47,14 @@ const customerSearchQuery = `#graphql
 `;
 
 const customerAddressQuery = `#graphql
-  query OrderShippingCustomer($id: ID!) {
-    customer(id: $id) {
-      firstName
-      lastName
-      defaultAddress { address1 address2 city provinceCode zip countryCodeV2 }
+  query OrderShippingCustomers($ids: [ID!]!) {
+    nodes(ids: $ids) {
+      ... on Customer {
+        id
+        firstName
+        lastName
+        defaultAddress { address1 address2 city provinceCode zip countryCodeV2 }
+      }
     }
   }
 `;
@@ -127,21 +130,24 @@ const text = v.nullable(v.string());
 const customerAddressResponse = v.object({
   errors,
   data: v.object({
-    customer: v.nullable(
-      v.object({
-        firstName: text,
-        lastName: text,
-        defaultAddress: v.nullable(
-          v.object({
-            address1: text,
-            address2: text,
-            city: text,
-            provinceCode: text,
-            zip: text,
-            countryCodeV2: v.nullable(v.string()),
-          }),
-        ),
-      }),
+    nodes: v.array(
+      v.nullable(
+        v.object({
+          id,
+          firstName: text,
+          lastName: text,
+          defaultAddress: v.nullable(
+            v.object({
+              address1: text,
+              address2: text,
+              city: text,
+              provinceCode: text,
+              zip: text,
+              countryCodeV2: v.nullable(v.string()),
+            }),
+          ),
+        }),
+      ),
     ),
   }),
 });
@@ -306,21 +312,64 @@ export async function getOrderGenerationVariant(admin: AdminApiContext) {
   return data.productVariants.nodes[0]?.id;
 }
 
-export async function findAvailableGeneratedCustomer(
+export type OrderCustomer = {
+  id: string;
+  // The name and default address; null without an address or when not read.
+  address: ShippingAddressInput | null;
+};
+
+/**
+ * Reads the given customers in batches, in the given order, and yields each
+ * batch with those that still exist. Addresses are read only when asked for.
+ * The caller stops reading once it has found enough.
+ */
+export async function* readGeneratedCustomers(
   admin: AdminApiContext,
   ids: string[],
-) {
+  withAddress: boolean,
+): AsyncGenerator<{ ids: string[]; customers: OrderCustomer[] }> {
   for (let offset = 0; offset < ids.length; offset += 50) {
     const batch = ids.slice(offset, offset + 50);
+    if (!withAddress) {
+      const { data } = await read(
+        admin,
+        generatedCustomerQuery,
+        customerResponse,
+        { ids: batch },
+      );
+      const available = new Set(data.nodes.map((node) => node?.id));
+      yield {
+        ids: batch,
+        customers: batch
+          .filter((id) => available.has(id))
+          .map((id) => ({ id, address: null })),
+      };
+      continue;
+    }
     const { data } = await read(
       admin,
-      generatedCustomerQuery,
-      customerResponse,
+      customerAddressQuery,
+      customerAddressResponse,
       { ids: batch },
     );
-    const available = new Set(data.nodes.map((node) => node?.id));
-    const match = batch.find((id) => available.has(id));
-    if (match) return match;
+    const customers = data.nodes.flatMap((node): OrderCustomer[] => {
+      if (!node) return [];
+      const address = node.defaultAddress;
+      if (!address?.countryCodeV2) return [{ id: node.id, address: null }];
+      const { countryCodeV2, ...rest } = address;
+      return [
+        {
+          id: node.id,
+          address: {
+            firstName: node.firstName,
+            lastName: node.lastName,
+            ...rest,
+            countryCode: countryCodeV2,
+          },
+        },
+      ];
+    });
+    yield { ids: batch, customers };
   }
 }
 
@@ -372,28 +421,6 @@ export async function searchGeneratedCustomers(
   return {
     customers: matches.slice(0, customerSearchLimit),
     truncated: matches.length > customerSearchLimit,
-  };
-}
-
-/** The customer's name with their default address; null without one. */
-export async function getCustomerShippingAddress(
-  admin: AdminApiContext,
-  customerId: string,
-): Promise<ShippingAddressInput | null> {
-  const { data } = await read(
-    admin,
-    customerAddressQuery,
-    customerAddressResponse,
-    { id: customerId },
-  );
-  const address = data.customer?.defaultAddress;
-  if (!data.customer || !address?.countryCodeV2) return null;
-  const { countryCodeV2, ...rest } = address;
-  return {
-    firstName: data.customer.firstName,
-    lastName: data.customer.lastName,
-    ...rest,
-    countryCode: countryCodeV2,
   };
 }
 

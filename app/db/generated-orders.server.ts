@@ -48,3 +48,20 @@ export function transitionOrder(
     .returning()
     .get();
 }
+
+/** Records the customer of an order that was not attempted yet. */
+export function assignOrderCustomer(row: Order, customerId: string) {
+  return db
+    .update(orders)
+    .set({ customerId })
+    .where(
+      and(
+        eq(orders.shop, row.shop),
+        eq(orders.runId, row.runId),
+        eq(orders.position, row.position),
+        eq(orders.status, "pending"),
+      ),
+    )
+    .returning()
+    .get();
+}

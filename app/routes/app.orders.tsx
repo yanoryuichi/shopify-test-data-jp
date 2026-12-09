@@ -49,6 +49,7 @@ import {
 } from "../db/generation-jobs.server";
 import {
   orderShippingAddresses,
+  restoreAddressList,
   type OrderLineItem,
   type OrderMetafield,
   type OrderShippingLine,
@@ -143,9 +144,11 @@ export async function loader({ request }: LoaderFunctionArgs) {
               shippingAddress: job.shippingAddress,
               shippingLine: job.shippingLine,
               // Orders may have replaced it and it was not set back yet.
-              addressRestorePending:
-                !!job.restoreAddress?.addressId &&
-                job.restoreAddress.restored === false,
+              addressRestorePending: restoreAddressList(
+                job.restoreAddress,
+              ).some(
+                ({ addressId, restored }) => !!addressId && restored === false,
+              ),
             }
           : null,
       result:
@@ -938,7 +941,7 @@ function OrderForm({
               setCustomer(options.find((option) => option.id === id) ?? null);
             }}
           >
-            <s-option value="auto">指定しない（自動で選択）</s-option>
+            <s-option value="auto">指定しない（注文ごとに自動で選択）</s-option>
             {options.map(({ id, label }) => (
               <s-option key={id} value={id}>
                 {label}
@@ -966,8 +969,7 @@ function OrderForm({
               : "指定なし（注文生成時の日時）"}
           </s-paragraph>
           <s-paragraph>
-            テスト顧客{" "}
-            {customer?.label ?? "指定なし（生成済み顧客から自動で1人を選択）"}
+            テスト顧客 {customer?.label ?? "自動で選択（注文ごとに別の顧客）"}
           </s-paragraph>
           {mode === "duplicate" && sourceOrder ? (
             <>

@@ -30,6 +30,13 @@ export type OrderRestoreAddress = {
   restored?: boolean;
 };
 
+/** Saved restore entries; runs recorded before the list held a single one. */
+export function restoreAddressList(
+  value: OrderRestoreAddress | OrderRestoreAddress[] | null,
+) {
+  return value ? [value].flat() : [];
+}
+
 const deletionFields = () => ({
   deletionStatus: text({
     enum: ["deleted", "absent", "blocked", "rejected", "unknown"],
@@ -153,9 +160,12 @@ export const generationJobTable = sqliteTable(
     shippingAddress: text({ enum: orderShippingAddresses }),
     // Shipping method read from the store's delivery settings at submission.
     shippingLine: text({ mode: "json" }).$type<OrderShippingLine>(),
-    // Default address of the customer before generated addresses replaced
-    // it, read once so that a resumed run restores the same one.
-    restoreAddress: text({ mode: "json" }).$type<OrderRestoreAddress>(),
+    // Default addresses of the customers before generated addresses replaced
+    // them, each read once so that a resumed run restores the same ones.
+    // Runs recorded before customers varied by order hold a single one.
+    restoreAddress: text({ mode: "json" }).$type<
+      OrderRestoreAddress | OrderRestoreAddress[]
+    >(),
   },
   (table) => [
     primaryKey({ columns: [table.shop, table.runId] }),
@@ -170,6 +180,9 @@ export const generatedOrderTable = sqliteTable(
     runId: text().notNull(),
     position: integer().notNull(),
     orderId: text(),
+    // Customer the order is made for, assigned before the first attempt so
+    // that a resumed run keeps it. Empty in runs recorded before it.
+    customerId: text(),
     ...deletionFields(),
     rejection: text({ mode: "json" }).$type<{
       code: string | null;
