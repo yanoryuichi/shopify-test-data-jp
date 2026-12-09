@@ -579,6 +579,20 @@ const copiedAttributes = [
   { key: "配送希望日", value: "2026-12-24" },
   { key: "のし", value: "" },
 ];
+const copiedMetafields = [
+  {
+    namespace: "custom",
+    key: "gift_message",
+    type: "multi_line_text_field",
+    value: "お誕生日\nおめでとう",
+  },
+  {
+    namespace: "custom",
+    key: "item",
+    type: "product_reference",
+    value: "gid://shopify/Product/5",
+  },
+];
 const sourceOrder = (name = "#1001") => ({
   id: sourceOrderId,
   name,
@@ -608,6 +622,25 @@ const sourceOrder = (name = "#1001") => ({
       },
       { quantity: 1, isGiftCard: true, variant: null },
       { quantity: 3, isGiftCard: false, variant: null },
+    ],
+    pageInfo: { hasNextPage: false },
+  },
+  metafields: {
+    nodes: [
+      copiedMetafields[0],
+      {
+        namespace: "app--453004099585",
+        key: "sync",
+        type: "single_line_text_field",
+        value: "1",
+      },
+      {
+        namespace: "custom",
+        key: "buyer",
+        type: "customer_reference",
+        value: "gid://shopify/Customer/1",
+      },
+      copiedMetafields[1],
     ],
     pageInfo: { hasNextPage: false },
   },
@@ -654,6 +687,13 @@ test("finds a source order by exact number in the signed-in store only", async (
     // The app's own tags are never offered for copying.
     tags: ["VIP"],
     excludedTags: ["testdata-jp", "tdjp-0123-1", "TestData-JP-order-x-1"],
+    // Other apps' metafields and references to buyers are never offered.
+    metafields: copiedMetafields,
+    excludedMetafields: [
+      { namespace: "app--453004099585", key: "sync", reason: "other_app" },
+      { namespace: "custom", key: "buyer", reason: "reference" },
+    ],
+    tooManyMetafields: false,
     items: [
       {
         variantId: "gid://shopify/ProductVariant/11",
@@ -745,8 +785,13 @@ test("copies the source line items read again on the server", async () => {
     { customAttributes: JSON.stringify([{ key: " ", value: "x" }]) },
     { customAttributes: "{" },
     { note: "あ".repeat(5001) },
-    // Tags are copied only from a source order.
+    // Tags and metafields are copied only from a source order.
     { inheritTags: "true", tags: JSON.stringify(["VIP"]) },
+    {
+      inheritMetafields: "true",
+      metafields: JSON.stringify(copiedMetafields),
+    },
+    { metafields: "{" },
   ]) {
     const rejectedRun = randomUUID();
     expect((await submit(rejectedRun, extra)).status).toBe(400);
@@ -768,6 +813,25 @@ test("copies the source line items read again on the server", async () => {
     ).status,
   ).toBe(409);
   expect(getGenerationJob(store.shop, changedRun)).toBeUndefined();
+  // So must the metafields, values included.
+  const changedMetafieldsRun = randomUUID();
+  expect(
+    (
+      await submit(
+        changedMetafieldsRun,
+        {
+          sourceOrderId,
+          inheritMetafields: "true",
+          metafields: JSON.stringify([
+            { ...copiedMetafields[0], value: "古い値" },
+            copiedMetafields[1],
+          ]),
+        },
+        response({ shop: shopCurrency, order: sourceOrder() }),
+      )
+    ).status,
+  ).toBe(409);
+  expect(getGenerationJob(store.shop, changedMetafieldsRun)).toBeUndefined();
 
   const editedAttributes = [
     { key: "配送希望日", value: "2026-12-25" },
@@ -787,6 +851,8 @@ test("copies the source line items read again on the server", async () => {
       note: "編集したメモ",
       inheritTags: "true",
       tags: JSON.stringify(["VIP"]),
+      inheritMetafields: "true",
+      metafields: JSON.stringify(copiedMetafields),
     },
     response({ shop: shopCurrency, order: sourceOrder() }),
   );
@@ -803,6 +869,7 @@ test("copies the source line items read again on the server", async () => {
     customAttributes: editedAttributes,
     note: "編集したメモ",
     tags: ["VIP"],
+    metafields: copiedMetafields,
     shippingAddress: null,
     shippingLine: null,
   });
@@ -844,6 +911,7 @@ test("copies the source line items read again on the server", async () => {
       financialStatus: "PENDING",
       customAttributes: editedAttributes,
       note: "編集したメモ",
+      metafields: copiedMetafields,
     });
   }
 
@@ -863,7 +931,13 @@ test("copies the source line items read again on the server", async () => {
     (
       await submit(
         bareRun,
-        { sourceOrderId, customAttributes: "[]", note: " ", tags: "[]" },
+        {
+          sourceOrderId,
+          customAttributes: "[]",
+          note: " ",
+          tags: "[]",
+          metafields: "[]",
+        },
         response({ shop: shopCurrency, order: sourceOrder() }),
       )
     ).status,
@@ -873,6 +947,7 @@ test("copies the source line items read again on the server", async () => {
     customAttributes: null,
     note: null,
     tags: null,
+    metafields: null,
   });
 });
 
@@ -1289,10 +1364,11 @@ test("ships to the test customer's own address and stops without one", async () 
   expect(getOrderRun(store.shop, missingRun)[0].status).toBe("pending");
 });
 
-test("erases additional details, notes and copied tags at uninstall and refuses to resume", async () => {
+test("erases additional details, notes, copied tags and metafields at uninstall and refuses to resume", async () => {
   const store = setup("erased-attributes");
   const earlier = randomUUID();
   const noted = randomUUID();
+  const withMetafields = randomUUID();
   const later = randomUUID();
   const plain = randomUUID();
   vi.setSystemTime(new Date("2026-12-05T00:00:00Z"));
@@ -1304,12 +1380,18 @@ test("erases additional details, notes and copied tags at uninstall and refuses 
         ...(runId === earlier && {
           customAttributes: copiedAttributes,
           tags: ["VIP"],
+          metafields: copiedMetafields,
         }),
       });
     enqueueOrderJob(store.shop, noted, {
       mode: "generate",
       count: 1,
       note: "メモ",
+    });
+    enqueueOrderJob(store.shop, withMetafields, {
+      mode: "generate",
+      count: 1,
+      metafields: copiedMetafields,
     });
     vi.setSystemTime(new Date("2026-12-05T00:10:00Z"));
     // Queued after the reinstall, before a late redelivery of the webhook.
@@ -1328,10 +1410,15 @@ test("erases additional details, notes and copied tags at uninstall and refuses 
     error: "uninstalled",
     customAttributes: null,
     tags: null,
+    metafields: null,
     customAttributesErased: true,
   });
   expect(getGenerationJob(store.shop, noted)).toMatchObject({
     note: null,
+    customAttributesErased: true,
+  });
+  expect(getGenerationJob(store.shop, withMetafields)).toMatchObject({
+    metafields: null,
     customAttributesErased: true,
   });
   expect(getGenerationJob(store.shop, plain)).toMatchObject({

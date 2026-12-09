@@ -4,6 +4,7 @@ import * as v from "valibot";
 import type {
   OrderAttribute,
   OrderLineItem,
+  OrderMetafield,
   OrderShippingLine,
 } from "../../db/schema";
 import type { ShippingAddressInput } from "../order-shipping-address.server";
@@ -223,6 +224,9 @@ const orderFieldNames = new Set([
   "note",
   "key",
   "value",
+  "metafields",
+  "namespace",
+  "type",
   "shippingLines",
   "shipping_lines",
   "title",
@@ -251,7 +255,7 @@ export function getOrderRejection(errors: unknown[]) {
     if (!parsed.success) continue;
     const { code, field } = parsed.output;
     const safeField = field
-      ?.filter((part) => orderFieldNames.has(part) || /^\d{1,2}$/.test(part))
+      ?.filter((part) => orderFieldNames.has(part) || /^\d{1,3}$/.test(part))
       .join(".");
     if (code || safeField)
       return { code: code ?? null, field: safeField || null };
@@ -447,6 +451,7 @@ export function createTestOrder(
     customAttributes,
     note,
     tags,
+    metafields,
     shippingAddress,
     shippingLine,
   }: {
@@ -458,6 +463,8 @@ export function createTestOrder(
     note?: string | null;
     // Copied tags. The app's own tags are always set as well.
     tags?: string[] | null;
+    // Metafields copied from a source order, as they were read.
+    metafields?: OrderMetafield[] | null;
     shippingAddress?: ShippingAddressInput | null;
     shippingLine?: OrderShippingLine | null;
   },
@@ -479,6 +486,7 @@ export function createTestOrder(
         ...(processedAt && { processedAt: processedAt.toISOString() }),
         ...(customAttributes?.length && { customAttributes }),
         ...(note && { note }),
+        ...(metafields?.length && { metafields }),
         ...(shippingAddress && { shippingAddress }),
         ...(shippingLine && {
           shippingLines: [

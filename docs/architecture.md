@@ -145,6 +145,26 @@ Admin GraphQLと型生成は `2026-07`、Webhookは `2027-01`、SDKの配布設�
 
 `app/uninstalled` Webhookは、追加項目・注文メモ・タグのいずれかを持つ実行について、3項目を消去して `customAttributesErased` を立てる。列名は #42 のまま、3項目の消去を表す。マイグレーションは `0013_job_note_tags`。[注文の項目](https://shopify.dev/docs/api/admin-graphql/2026-07/objects/Order)
 
+メタフィールドの引き継ぎ（#61）は、複製元の注文の `metafields(first: 250)` の `namespace`・`key`・`type`・`value` と `pageInfo.hasNextPage` を照会し、`orderCreate` の `OrderCreateOrderInput.metafields`（`MetafieldInput`）に `namespace`・`key`・`type`・`value` を渡す。どちらも既存の `write_orders` の範囲で、スコープは追加しない。定義がない値を書き込むには `type` が必要なため、複製元の `type` を保存する。照会コストの確認結果（後述）から、メタフィールドは明細と同じく複製元の照会（`DuplicateSource`）に含める。[注文の項目](https://shopify.dev/docs/api/admin-graphql/2026-07/objects/Order)・[メタフィールドの入力](https://shopify.dev/docs/api/admin-graphql/2026-07/input-objects/MetafieldInput)
+
+定義の `access.admin` が `MERCHANT_READ`・`MERCHANT_READ_WRITE`・`PRIVATE` の他アプリのメタフィールドは照会結果に含まれず、`PUBLIC_READ` は読めても書き込めない。他アプリ専用の名前空間は `app--<アプリID>--...` の解決済みの形で返るため、`app--` で始まる名前空間は理由 `other_app` で除外する。このアプリ自身の名前空間も同じ形になるが、注文に書き込んでいないため影響はない。顧客・会社・注文への参照型とそれぞれの `list.` 型は理由 `reference` で除外する。続きがある（250件を超える）場合は全件を理由 `too_many` で引き継ぎ不可とする。`shopify--` の名前空間と標準定義は、構造をShopifyが管理するが値はアプリから書き込めるため、引き継ぐ。[メタフィールドの所有](https://shopify.dev/docs/apps/build/metafields)・[管理画面のアクセス権](https://shopify.dev/docs/api/admin-graphql/2026-07/enums/MetafieldAdminAccess)・[データ型](https://shopify.dev/docs/apps/build/metafields/list-of-data-types)
+
+値の上限は多くの型で65,536文字、`json` が128KB、`url` が2KB、全体で2MBである。250件すべてが上限に近い値の場合はジョブが大きくなり得るが、複製元の値をそのまま使うため、アプリ側の上限は設けない。引き継ぎを選んだ場合、画面は確認ダイアログに表示したメタフィールドを送り、Actionは複製元を再取得して得た引き継ぎ対象と一致する場合だけ `generation_job.metafields`（JSON）に保存する。一致しない場合は409で拒否する。ワーカーは保存した値を全件の注文に渡す。定義が後から作成・変更された場合、定義に合わない既存の値が残り得る。このような値はShopifyが拒否し、作成失敗として記録する。アンインストール時は追加項目・注文メモ・タグと同様に消去し、`customAttributesErased` を立てる。[メタフィールドの上限](https://shopify.dev/docs/apps/build/metafields/metafield-limits)
+
+実装では、除外の判定（`inheritableMetafields`）と確認画面の値の省略（`previewMetafieldValue`、改行をまとめて100文字まで）を `app/order-inputs.ts` に置く。複製元の照会結果は、引き継げるメタフィールド（値を含む）、引き継がないメタフィールド（名前空間・キー・理由だけ）、250件超過の有無を画面に返す。画面は引き継ぐメタフィールドをJSONで生成Actionに送る（`inheritMetafields`・`metafields`）。実行結果には、保存したメタフィールドの `名前空間.キー` だけを返し、値は返さない。メタフィールドは最大250件のため、Shopifyの拒否から記録する入力項目のインデックスを3桁まで許可した。マイグレーションは `0014_job_metafields`。
+
+2026年12月9日に、ユーザーの指示で開発ストアのテスト注文 #1033（ユーザー個人のアカウントで試験的に注文したもの）に、`shopify app execute`（Admin GraphQL `2026-07`）で検証用のメタフィールドを設定した。`custom` 名前空間の定義なしの値（`tdjp_undefined`、`tdjp_json`、顧客参照の `tdjp_customer`）、このアプリの `$app` の値（`tdjp_own`）、定義ありの値（`tdjp_defined`）と、定義（最大5文字）に違反する値（`tdjp_invalid`）である。`tdjp_invalid` は値を設定した後に定義を作成した。定義は `custom.tdjp_defined` と `custom.tdjp_invalid` の2件。
+
+- 照会では6件が返った。`$app` の値は `app--453004099585` として返り、`app--` で始まる名前空間で判定できる。定義なしの値も `type` 付きで返った。
+- 定義の作成後も `tdjp_invalid` は定義に結び付かず（`definition: null`）、定義の `validationStatus` は `SOME_INVALID` だった。
+- `metafieldsSet` で `tdjp_invalid` に同じ値を書くと、`type` を指定した場合は受け付けられ、`type` を省略した場合は `INVALID_VALUE`（`Value has a maximum length of 5.`）で拒否された。`orderCreate` で新しい注文に書いた場合の挙動は、実装後に確認する。
+- 照会コストは、注文1件（明細100件・メタフィールド250件）で要求58、注文番号の検索（5件）で要求108だった。上限（2000）より十分小さいため、検索の照会に含める。
+- 他アプリのメタフィールドの照会結果は、開発ストアに注文メタフィールドを書く他のアプリがないため未確認である。
+
+同日に、開発サーバーでユーザーが #1033 を複製元にし、メタフィールドの引き継ぎをONにした。画面では引き継げる4件（`tdjp_undefined`、`tdjp_invalid`、`tdjp_json`、`tdjp_defined`）と、理由付きで引き継がない2件（`tdjp_customer` は参照、`app--453004099585.tdjp_own` は他アプリ専用）が表示された。確認ダイアログには4件の名前空間・キー・型・値が表示された。1件を生成すると、`orderCreate` は定義に違反する `tdjp_invalid` を理由に注文全体を拒否し、実行結果に作成失敗1件（`INVALID`、項目 `order`、`Order Metafields value has a maximum length of 5.`）が表示された。`orderCreate` では、`type` を指定しても定義の検証が行われ、違反した値が1件でもあれば注文は作成されない。
+
+続いて、ユーザーの承認を得て #1033 の `tdjp_invalid` を定義に合う `12345` に書き換え（定義の `validationStatus` は `ALL_VALID`）、ユーザーが検索し直して1件を生成した（#1038）。照会で、#1038 のメタフィールドが引き継いだ4件だけで、名前空間・キー・型・値が複製元と一致することを確認した。定義のある2件（`tdjp_defined`、`tdjp_invalid`）は定義に結び付き、`tdjp_customer` と `app--453004099585.tdjp_own` は付かなかった。タグは管理用タグの2件だけで、明細は複製元と同じだった。検証用のメタフィールドと定義は #1033 に残している。
+
 2026年12月9日に、開発サーバーでユーザーが通常の注文生成で追加項目1件と改行付きの注文メモを入力し、注文1件（#1036）を生成した。`shopify app execute`（Admin GraphQL `2026-07`）で照会し、`customAttributes` と `note`（末尾の改行を含む）が入力どおりで、タグが管理用タグの2件であることを確認した。続いてユーザーが #1036 に通常のタグ「テストタグ1209」を付け、複製元にした。画面では管理用タグ2件が引き継がないタグとして理由付きで表示され、引き継げるタグは「テストタグ1209」だけだった。タグの引き継ぎをONにし、追加項目の値と注文メモを編集して生成した注文（#1037）を照会した。タグは新しい注文の管理用タグ・`testdata-jp`・`テストタグ1209` で、複製元の注文タグは付かなかった。追加項目と注文メモは編集後の値で、明細は複製元と同じだった。確認ダイアログで注文メモの改行が表示されなかったため、行ごとに表示するよう修正した。
 
 PRレビューを受け、複製元を切り替えたときと、通常の注文生成から複製を選び直したときに、引き継ぎの選択を初期状態に戻すようにした（`initialDuplicateInputs`）。開発ストアで、注文Aでタグの引き継ぎをONにした後に注文Bを検索し、タグがOFFに戻り、追加項目と注文メモが注文Bの値になることをユーザーが確認した。

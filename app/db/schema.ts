@@ -9,6 +9,12 @@ import {
 
 export type OrderLineItem = { variantId: string; quantity: number };
 export type OrderAttribute = { key: string; value: string };
+export type OrderMetafield = {
+  namespace: string;
+  key: string;
+  type: string;
+  value: string;
+};
 export type OrderShippingLine = {
   title: string;
   amount: string;
@@ -136,8 +142,10 @@ export const generationJobTable = sqliteTable(
     note: text(),
     // Tags copied from a source order, added to the app's own tags.
     tags: text({ mode: "json" }).$type<string[]>(),
-    // Set when the uninstall webhook erased the additional details, note or
-    // copied tags. The name predates the note and the tags.
+    // Metafields copied from a source order, as confirmed by the user.
+    metafields: text({ mode: "json" }).$type<OrderMetafield[]>(),
+    // Set when the uninstall webhook erased the additional details, note,
+    // copied tags or metafields. The name predates all but the first.
     customAttributesErased: integer({ mode: "boolean" })
       .notNull()
       .default(false),

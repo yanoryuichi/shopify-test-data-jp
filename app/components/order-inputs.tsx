@@ -1,13 +1,16 @@
 import { useRef } from "react";
 
-import type { OrderAttribute } from "../db/schema";
+import type { OrderAttribute, OrderMetafield } from "../db/schema";
 import {
   attributeProblems,
   orderAttributeKeyMaxLength,
   orderAttributesMax,
   orderAttributeValueMaxLength,
   orderNoteMaxLength,
+  previewMetafieldValue,
+  sourceMetafieldsMax,
   type AttributeProblem,
+  type MetafieldExclusion,
 } from "../order-inputs";
 
 export type AttributeRow = OrderAttribute & { id: number };
@@ -144,6 +147,62 @@ export function AttributeList({
         </s-list-item>
       ))}
     </s-unordered-list>
+  );
+}
+
+/** Metafields to copy, with long values shortened. */
+export function MetafieldList({
+  metafields,
+}: {
+  metafields: OrderMetafield[];
+}) {
+  return (
+    <s-unordered-list>
+      {metafields.map(({ namespace, key, type, value }) => (
+        <s-list-item key={`${namespace}.${key}`}>
+          {namespace}.{key}（{type}）:{" "}
+          {previewMetafieldValue(value) || "（空欄）"}
+        </s-list-item>
+      ))}
+    </s-unordered-list>
+  );
+}
+
+const exclusionLabels: Record<MetafieldExclusion, string> = {
+  other_app: "他のアプリ専用の名前空間",
+  reference: "顧客・会社・注文への参照",
+  too_many: `${sourceMetafieldsMax}件を超えている`,
+};
+
+/** Metafields never copied, by name and reason; values are not shown. */
+export function ExcludedMetafields({
+  excluded,
+  tooMany,
+}: {
+  excluded: (Pick<OrderMetafield, "namespace" | "key"> & {
+    reason: MetafieldExclusion;
+  })[];
+  tooMany: boolean;
+}) {
+  if (tooMany)
+    return (
+      <s-paragraph>
+        複製元のメタフィールドが{sourceMetafieldsMax}
+        件を超えているため、メタフィールドは引き継げません。
+      </s-paragraph>
+    );
+  if (!excluded.length) return null;
+  return (
+    <>
+      <s-paragraph>引き継がないメタフィールド</s-paragraph>
+      <s-unordered-list>
+        {excluded.map(({ namespace, key, reason }) => (
+          <s-list-item key={`${namespace}.${key}`}>
+            {namespace}.{key}（{exclusionLabels[reason]}のため）
+          </s-list-item>
+        ))}
+      </s-unordered-list>
+    </>
   );
 }
 
