@@ -9,8 +9,9 @@ import {
 
 // Each grapheme is `fontSize` wide, so a line holds floor(832 / fontSize).
 const fixedWidth = (fontSize: number) => (text: string) =>
-  Array.from(new Intl.Segmenter("ja", { granularity: "grapheme" }).segment(text))
-    .length * fontSize;
+  Array.from(
+    new Intl.Segmenter("ja", { granularity: "grapheme" }).segment(text),
+  ).length * fontSize;
 
 describe("wrapText", () => {
   it("wraps by measured width and drops spaces at the start of a line", () => {
@@ -50,7 +51,9 @@ describe("layoutText", () => {
 
 describe("renderProductImage", () => {
   it("renders a square PNG with the bundled font", () => {
-    const png = renderProductImage("レディース コットンニットカーディガン レッド Mサイズ");
+    const png = renderProductImage(
+      "レディース コットンニットカーディガン レッド Mサイズ",
+    );
     expect(png.subarray(0, 8)).toEqual(
       Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     );

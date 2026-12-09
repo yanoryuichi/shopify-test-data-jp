@@ -20,6 +20,20 @@ const customerLabelsQuery = `#graphql
   }
 `;
 
+const productLabelsQuery = `#graphql
+  query GeneratedProductLabels($ids: [ID!]!) {
+    nodes(ids: $ids) {
+      ... on Product { id title }
+    }
+  }
+`;
+
+const labelQueries = {
+  customers: customerLabelsQuery,
+  orders: orderLabelsQuery,
+  products: productLabelsQuery,
+};
+
 const batchSize = 100;
 // Labels are supplementary, so a page should not wait as long as a write does.
 const labelTimeoutMs = 5_000;
@@ -32,6 +46,7 @@ const response = v.object({
         v.object({
           id: v.string(),
           name: v.optional(v.string()),
+          title: v.optional(v.string()),
           displayName: v.optional(v.string()),
           defaultEmailAddress: v.optional(
             v.nullable(v.object({ emailAddress: v.nullable(v.string()) })),
@@ -46,6 +61,7 @@ function toLabel(
   node: NonNullable<v.InferOutput<typeof response>["data"]["nodes"][number]>,
 ) {
   if (node.name) return node.name;
+  if (node.title) return node.title;
   if (!node.displayName) return;
   const email = node.defaultEmailAddress?.emailAddress;
   return email ? `${node.displayName}（${email}）` : node.displayName;
@@ -58,7 +74,7 @@ export async function readResourceLabels(
   ids: string[],
 ) {
   const labels = new Map<string, string>();
-  const query = kind === "orders" ? orderLabelsQuery : customerLabelsQuery;
+  const query = labelQueries[kind];
   try {
     for (let offset = 0; offset < ids.length; offset += batchSize) {
       const result = await admin.graphql(query, {

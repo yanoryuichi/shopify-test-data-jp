@@ -45,7 +45,9 @@ const stagedUploadResponse = v.object({
         v.object({
           url: v.nullable(v.pipe(v.string(), v.url())),
           resourceUrl: v.nullable(v.pipe(v.string(), v.url())),
-          parameters: v.array(v.object({ name: v.string(), value: v.string() })),
+          parameters: v.array(
+            v.object({ name: v.string(), value: v.string() }),
+          ),
         }),
       ),
       userErrors: v.array(v.unknown()),
@@ -63,17 +65,22 @@ export async function uploadProductImage(
   png: Buffer,
   filename: string,
 ) {
-  const { data } = await read(admin, stagedUploadMutation, stagedUploadResponse, {
-    input: [
-      {
-        filename,
-        mimeType: "image/png",
-        resource: "IMAGE",
-        httpMethod: "POST",
-        fileSize: String(png.length),
-      },
-    ],
-  });
+  const { data } = await read(
+    admin,
+    stagedUploadMutation,
+    stagedUploadResponse,
+    {
+      input: [
+        {
+          filename,
+          mimeType: "image/png",
+          resource: "IMAGE",
+          httpMethod: "POST",
+          fileSize: String(png.length),
+        },
+      ],
+    },
+  );
   const [target] = data.stagedUploadsCreate.stagedTargets;
   if (!target?.url || !target.resourceUrl) {
     throw new Error("Shopify returned no staged upload target");
@@ -210,9 +217,14 @@ const reconciliationResponse = v.object({
 
 /** The one product with the run's tag, or nothing when it is not unique. */
 export async function findTestProduct(admin: AdminApiContext, tag: string) {
-  const { data } = await read(admin, reconciliationQuery, reconciliationResponse, {
-    query: `tag:"${tag}"`,
-  });
+  const { data } = await read(
+    admin,
+    reconciliationQuery,
+    reconciliationResponse,
+    {
+      query: `tag:"${tag}"`,
+    },
+  );
   const { nodes } = data.products;
   if (nodes.length !== 1) return;
   const [product] = nodes;

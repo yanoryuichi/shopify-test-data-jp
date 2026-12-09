@@ -11,7 +11,10 @@ const ELLIPSIS = "…";
 const BACKGROUND = "#f1f2f4";
 const FOREGROUND = "#202223";
 const FONT_FAMILY = "TestDataJP Noto Sans JP";
-const FONT_PATH = path.resolve(process.cwd(), "assets/fonts/NotoSansJP-Bold.otf");
+const FONT_PATH = path.resolve(
+  process.cwd(),
+  "assets/fonts/NotoSansJP-Bold.otf",
+);
 
 let fontRegistered = false;
 
@@ -102,7 +105,11 @@ export function renderProductImage(title: string): Buffer {
   const lineHeight = fontSize * LINE_HEIGHT;
   const top = (PRODUCT_IMAGE_SIZE - lineHeight * lines.length) / 2;
   lines.forEach((line, index) => {
-    ctx.fillText(line, PRODUCT_IMAGE_SIZE / 2, top + lineHeight * (index + 0.5));
+    ctx.fillText(
+      line,
+      PRODUCT_IMAGE_SIZE / 2,
+      top + lineHeight * (index + 0.5),
+    );
   });
   return canvas.toBuffer("image/png");
 }

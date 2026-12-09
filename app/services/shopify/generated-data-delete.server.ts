@@ -21,6 +21,19 @@ const customersQuery = `#graphql
   }
 `;
 
+const productsQuery = `#graphql
+  query CleanupProducts($ids: [ID!]!) {
+    currentAppInstallation { accessScopes { handle } }
+    nodes(ids: $ids) { ... on Product { id } }
+  }
+`;
+
+const lookupQueries = {
+  customers: customersQuery,
+  orders: ordersQuery,
+  products: productsQuery,
+};
+
 const orderDelete = `#graphql
   mutation DeleteGeneratedOrder($id: ID!) {
     orderDelete(orderId: $id) { deletedId userErrors { code } }
@@ -32,6 +45,21 @@ const customerDelete = `#graphql
     customerDelete(input: { id: $id }) { deletedCustomerId userErrors { field } }
   }
 `;
+
+const productDelete = `#graphql
+  mutation DeleteGeneratedProduct($id: ID!) {
+    productDelete(input: { id: $id }, synchronous: true) {
+      deletedProductId
+      userErrors { field }
+    }
+  }
+`;
+
+const deletions = {
+  customers: { mutation: customerDelete, key: "customerDelete" },
+  orders: { mutation: orderDelete, key: "orderDelete" },
+  products: { mutation: productDelete, key: "productDelete" },
+} as const;
 
 const response = v.object({
   errors: v.optional(v.pipe(v.array(v.unknown()), v.empty())),
@@ -54,6 +82,7 @@ const lookupSchema = v.object({
 const deletionSchema = v.object({
   deletedId: v.optional(v.nullable(v.string())),
   deletedCustomerId: v.optional(v.nullable(v.string())),
+  deletedProductId: v.optional(v.nullable(v.string())),
   userErrors: v.array(v.unknown()),
 });
 
@@ -82,11 +111,7 @@ export async function readCleanupTargets(
   kind: CleanupKind,
   ids: string[],
 ) {
-  const data = await request(
-    admin,
-    kind === "orders" ? ordersQuery : customersQuery,
-    { ids },
-  );
+  const data = await request(admin, lookupQueries[kind], { ids });
   const result = v.safeParse(lookupSchema, data);
   if (!result.success) return;
   const { nodes, currentAppInstallation } = result.output;
@@ -109,18 +134,15 @@ export async function deleteGeneratedResource(
   kind: CleanupKind,
   id: string,
 ) {
-  const order = kind === "orders";
-  const data = await request(admin, order ? orderDelete : customerDelete, {
-    id,
-  });
-  const result = v.safeParse(
-    deletionSchema,
-    order ? data?.orderDelete : data?.customerDelete,
-  );
+  const { mutation, key } = deletions[kind];
+  const data = await request(admin, mutation, { id });
+  const result = v.safeParse(deletionSchema, data?.[key]);
   if (!result.success) return "unknown";
-  const deletedId = order
-    ? result.output.deletedId
-    : result.output.deletedCustomerId;
+  const deletedId = {
+    orders: result.output.deletedId,
+    customers: result.output.deletedCustomerId,
+    products: result.output.deletedProductId,
+  }[kind];
   if (deletedId === id && !result.output.userErrors.length) return "deleted";
   if (deletedId === null && result.output.userErrors.length) return "rejected";
   return "unknown";

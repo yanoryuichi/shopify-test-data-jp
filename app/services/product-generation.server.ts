@@ -21,46 +21,8 @@ import {
   uploadProductImage,
 } from "./shopify/product-write.server";
 
-export const productTitleMaxLength = 100;
-export const productPriceMax = 1_000_000;
 const mediaCheckIntervalMs = 3_000;
 const mediaCheckTimeoutMs = 60_000;
-
-/** Digits after the decimal point for the currency, such as 0 for JPY. */
-export function currencyFractionDigits(currencyCode: string) {
-  try {
-    return (
-      new Intl.NumberFormat("en", { style: "currency", currency: currencyCode })
-        .resolvedOptions().maximumFractionDigits ?? 2
-    );
-  } catch {
-    return 2;
-  }
-}
-
-/** The trimmed title, or nothing when it is empty or too long. */
-export function parseProductTitle(input: string) {
-  const title = input.trim();
-  const length = [...title].length;
-  return length >= 1 && length <= productTitleMaxLength ? title : undefined;
-}
-
-/**
- * The price as a decimal string with the currency's digits, or nothing. It
- * must be at least the currency's smallest unit (1 for JPY) and at most
- * productPriceMax. Commas used as thousands separators are accepted.
- */
-export function parseProductPrice(input: string, currencyCode: string) {
-  const digits = currencyFractionDigits(currencyCode);
-  const value = input.trim().replaceAll(",", "");
-  const pattern = digits
-    ? new RegExp(`^\\d{1,7}(\\.\\d{1,${digits}})?$`)
-    : /^\d{1,7}$/;
-  if (!pattern.test(value)) return;
-  const amount = Number(value);
-  if (amount < 10 ** -digits || amount > productPriceMax) return;
-  return amount.toFixed(digits);
-}
 
 export function productTag(runId: string) {
   return `tdjp-${runId.replaceAll("-", "")}-p`;
@@ -68,6 +30,25 @@ export function productTag(runId: string) {
 
 export function productImageFilename(runId: string) {
   return `testdata-jp-${runId.replaceAll("-", "")}.png`;
+}
+
+export function summarizeProductRun(shop: string, runId: string) {
+  const row = getProductRun(shop, runId);
+  const is = (...statuses: GeneratedProduct["status"][]) =>
+    row && statuses.includes(row.status) ? 1 : 0;
+  return {
+    runId,
+    total: row ? 1 : 0,
+    completed: is("completed"),
+    failed: is("create_failed"),
+    unknown: is("creating"),
+    pending: is("pending"),
+    mediaProcessing: is("media_processing"),
+    mediaFailed: is("media_failed"),
+    mediaTimeout: is("media_timeout"),
+    productId: row?.productId ?? null,
+    rejection: row?.rejection ?? null,
+  };
 }
 
 function finishProductJob(
@@ -85,10 +66,7 @@ function finishProductJob(
 }
 
 /** Records the product when the run's tag finds exactly one. */
-async function reconcileProduct(
-  admin: AdminApiContext,
-  row: GeneratedProduct,
-) {
+async function reconcileProduct(admin: AdminApiContext, row: GeneratedProduct) {
   const id = await findTestProduct(admin, productTag(row.runId));
   return (id && transitionProduct(row, "media_processing", id)) || row;
 }

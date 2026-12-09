@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { AdminApiContext } from "@shopify/shopify-app-react-router/server";
+import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { afterAll, afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { getProductRun } from "../app/db/generated-products.server";
@@ -7,13 +8,20 @@ import {
   enqueueProductJob,
   getGenerationJob,
 } from "../app/db/generation-jobs.server";
+import { action, loader } from "../app/routes/app.products";
+import {
+  cleanGeneratedData,
+  getCleanupPlan,
+} from "../app/services/generated-data-cleanup.server";
+import { getRunTargets } from "../app/services/generated-targets.server";
+import { getGenerationHistory } from "../app/services/generation-history.server";
 import { processNextGenerationJob } from "../app/services/generation-worker.server";
 import {
   parseProductPrice,
   parseProductTitle,
-  productTag,
-} from "../app/services/product-generation.server";
-import { unauthenticated } from "../app/shopify.server";
+} from "../app/product-generation";
+import { productTag } from "../app/services/product-generation.server";
+import { authenticate, unauthenticated } from "../app/shopify.server";
 
 const sqlite = vi.hoisted(() => ({ close: () => {} }));
 vi.mock("../app/shopify.server", () => ({
@@ -53,6 +61,7 @@ type Responses = {
   productSet?: () => Response;
   search?: () => Response;
   media?: string[];
+  deleted?: () => Response;
 };
 
 function setup(name: string, responses: Responses = {}) {
@@ -97,6 +106,22 @@ function setup(name: string, responses: Responses = {}) {
           media: { nodes: [{ status: media.shift() ?? "PROCESSING" }] },
         },
       });
+    if (query.includes("GeneratedProductLabels"))
+      return data({ nodes: [{ id: productId, title: "テスト商品A" }] });
+    if (query.includes("CleanupProducts"))
+      return data({
+        currentAppInstallation: {
+          accessScopes: [{ handle: "write_products" }],
+        },
+        nodes: [{ id: productId }],
+      });
+    if (query.includes("DeleteGeneratedProduct"))
+      return (
+        responses.deleted?.() ??
+        data({
+          productDelete: { deletedProductId: productId, userErrors: [] },
+        })
+      );
     throw new Error(`Unexpected query: ${query}`);
   });
   const context = {
@@ -116,6 +141,12 @@ function setup(name: string, responses: Responses = {}) {
       });
       return runId;
     },
+    authenticate() {
+      vi.mocked(authenticate.admin).mockResolvedValueOnce(
+        context as Awaited<ReturnType<typeof authenticate.admin>>,
+      );
+    },
+    admin: context.admin,
     async runWorker() {
       vi.mocked(unauthenticated.admin).mockResolvedValueOnce(
         context as Awaited<ReturnType<typeof unauthenticated.admin>>,
@@ -332,4 +363,123 @@ test("can resume after a failed upload or a throttled request", async () => {
     productId,
   });
   expect(getGenerationJob(store.shop, runId)?.status).toBe("completed");
+});
+
+test("validates submissions in the store currency and scopes results to the shop", async () => {
+  const store = setup("product-route");
+  const runId = randomUUID();
+  const url = new URL(
+    `https://test.example/app/products?shop=other.myshopify.com&runId=${runId}`,
+  );
+  const submit = (fields: Record<string, string>) => {
+    store.authenticate();
+    const request = new Request(url, {
+      method: "POST",
+      body: new URLSearchParams({
+        intent: "generate",
+        runId,
+        title: "テスト商品A",
+        price: "1000",
+        currencyCode: "JPY",
+        ...fields,
+      }),
+    });
+    return action({ request, url } as ActionFunctionArgs);
+  };
+
+  expect((await submit({ title: " " })).status).toBe(400);
+  expect((await submit({ price: "10.5" })).status).toBe(400);
+  expect((await submit({ currencyCode: "USD" })).status).toBe(409);
+  expect(getGenerationJob(store.shop, runId)).toBeUndefined();
+
+  const accepted = await submit({ title: "  テスト商品A  " });
+  expect(accepted.status).toBe(303);
+  expect(getGenerationJob(store.shop, runId)).toMatchObject({
+    kind: "products",
+    productTitle: "テスト商品A",
+    productPrice: "1000",
+    currencyCode: "JPY",
+  });
+  // A second submission of the same run adds nothing.
+  expect((await submit({ title: "別の商品" })).status).toBe(303);
+  expect(getGenerationJob(store.shop, runId)?.productTitle).toBe("テスト商品A");
+
+  await store.runWorker();
+  const args = { request: new Request(url) } as LoaderFunctionArgs;
+  setup("product-route-other").authenticate();
+  expect((await loader(args)).data.result).toBeNull();
+  store.authenticate();
+  const page = (await loader(args)).data;
+  expect(page.currencyCode).toBe("JPY");
+  expect(page.result).toMatchObject({ completed: 1, productId });
+  expect(page.targets).toEqual([
+    { position: 1, label: "テスト商品A", deletionStatus: null },
+  ]);
+});
+
+test("shows product runs in the history and deletes only the product", async () => {
+  const store = setup("product-cleanup");
+  const runId = store.queue();
+  await store.runWorker();
+
+  expect(getGenerationHistory(store.shop)).toEqual([
+    expect.objectContaining({
+      runId,
+      kind: "products",
+      status: "completed",
+      total: 1,
+      completed: 1,
+      imageIssues: 0,
+      cleanup: { total: 1, removed: 0, unresolved: 0 },
+    }),
+  ]);
+  const [targets] = await getRunTargets(store.admin, store.shop, [
+    { runId, kind: "products" },
+  ]);
+  expect(targets[0].label).toBe("テスト商品A");
+
+  const plan = getCleanupPlan(store.shop, runId, "products");
+  expect(plan?.ids).toEqual([productId]);
+  expect(getCleanupPlan(store.shop, runId, "orders")).toBeUndefined();
+  expect(
+    await cleanGeneratedData(
+      store.admin,
+      store.shop,
+      runId,
+      "products",
+      plan!.confirmation,
+    ),
+  ).toBe("recorded");
+  expect(getProductRun(store.shop, runId)?.deletionStatus).toBe("deleted");
+  const [[, deletion]] = store.calls("DeleteGeneratedProduct");
+  expect(deletion?.variables).toEqual({ id: productId });
+  expect(getGenerationHistory(store.shop)[0].cleanup).toEqual({
+    total: 1,
+    removed: 1,
+    unresolved: 0,
+  });
+  expect(getCleanupPlan(store.shop, runId, "products")).toBeUndefined();
+});
+
+test("records a rejected product deletion", async () => {
+  const store = setup("product-cleanup-rejected", {
+    deleted: () =>
+      data({
+        productDelete: {
+          deletedProductId: null,
+          userErrors: [{ field: ["id"] }],
+        },
+      }),
+  });
+  const runId = store.queue();
+  await store.runWorker();
+  const plan = getCleanupPlan(store.shop, runId, "products");
+  await cleanGeneratedData(
+    store.admin,
+    store.shop,
+    runId,
+    "products",
+    plan!.confirmation,
+  );
+  expect(getProductRun(store.shop, runId)?.deletionStatus).toBe("rejected");
 });

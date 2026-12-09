@@ -1,4 +1,4 @@
-import { and, eq, ne, notExists, sql } from "drizzle-orm";
+import { and, eq, notExists, sql } from "drizzle-orm";
 
 import db from "../db.server";
 import { getCleanupRows, isRemoved } from "../db/generated-data-cleanup.server";
@@ -8,6 +8,7 @@ import {
 } from "../db/schema";
 import { summarizeCustomerRun } from "./customer-generation.server";
 import { summarizeOrderRun } from "./order-generation.server";
+import { summarizeProductRun } from "./product-generation.server";
 
 export function getGenerationHistory(shop: string) {
   return db.transaction((tx) => {
@@ -24,10 +25,8 @@ export function getGenerationHistory(shop: string) {
         processedAt: jobs.processedAt,
       })
       .from(jobs)
-      // Product runs are added to the history with their own summary (#44).
-      .where(and(eq(jobs.shop, shop), ne(jobs.kind, "products")))
-      .all()
-      .map((run) => ({ ...run, kind: run.kind as "customers" | "orders" }));
+      .where(eq(jobs.shop, shop))
+      .all();
 
     const legacyRuns = tx
       .select({
@@ -82,6 +81,23 @@ export function getGenerationHistory(shop: string) {
           error,
           cleanup: { total: cleanup.length, removed, unresolved },
         };
+        if (kind === "products") {
+          const result = summarizeProductRun(shop, runId);
+          return {
+            ...base,
+            kind,
+            status,
+            duplicated: false,
+            processedAt: null,
+            total: result.total,
+            completed: result.completed,
+            failed: result.failed,
+            unknown: result.unknown + result.mediaProcessing,
+            pending: result.pending,
+            addressFailed: 0,
+            imageIssues: result.mediaFailed + result.mediaTimeout,
+          };
+        }
         if (kind === "orders") {
           const { total, completed, failed, unknown, pending } =
             summarizeOrderRun(shop, runId);
@@ -97,6 +113,7 @@ export function getGenerationHistory(shop: string) {
             unknown,
             pending,
             addressFailed: 0,
+            imageIssues: 0,
           };
         }
 
@@ -119,6 +136,7 @@ export function getGenerationHistory(shop: string) {
           unknown: result.createUnknown + result.addressUnknown,
           pending: result.pending,
           addressFailed: result.addressFailed,
+          imageIssues: 0,
           duplicated: false,
         };
       });
