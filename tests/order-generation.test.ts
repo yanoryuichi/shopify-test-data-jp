@@ -1844,6 +1844,35 @@ test("ships only to customers with an address and restores every default address
   );
 });
 
+test("sends no order once the job is stopped while reading the default address", async () => {
+  const store = setup("uninstalled-restore");
+  seedCustomers(store, customerIds.slice(0, 1));
+  const stub = shopifyStub(store, {
+    defaults: { [customerIds[0]]: originalAddressId },
+  });
+  const stubbed = store.graphql.getMockImplementation()!;
+  store.graphql.mockImplementation(async (operation, options) => {
+    // The webhook arrives while the default address is being read.
+    if (String(operation).includes("OrderCustomerDefaultAddress"))
+      stopUninstalledShopJobs(store.shop, new Date(Date.now() + 1000));
+    return stubbed(operation, options);
+  });
+  const runId = queueOrders(store, 1, { shippingAddress: "generated" });
+  await store.runWorker();
+
+  expect(stub.sent("OrderCustomerDefaultAddress")).toHaveLength(1);
+  expect(stub.sent("GenerateTestOrder")).toEqual([]);
+  // A stopped job sends nothing more, not even the restore.
+  expect(stub.sent("customerUpdateDefaultAddress")).toEqual([]);
+  expect(getGenerationJob(store.shop, runId)).toMatchObject({
+    status: "failed",
+    error: "uninstalled",
+  });
+  expect(getOrderRun(store.shop, runId)).toMatchObject([
+    { status: "pending", orderId: null },
+  ]);
+});
+
 test("still restores a single address saved by an earlier version", () => {
   const entry = { customerId, addressId: originalAddressId, restored: false };
   expect(restoreAddressList(null)).toEqual([]);

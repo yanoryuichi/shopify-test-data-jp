@@ -310,11 +310,12 @@ export async function processOrderJob(
         : 0;
       if (wait > 0) await setTimeout(wait);
 
-      // Stopped while waiting or by an earlier order: the stop stays.
-      if (!isGenerationJobRunning(job.shop, job.runId)) return;
       const customer = assignment.customers.get(row.position)!;
       if (job.shippingAddress === "generated")
         await prepareRestore(customer.id);
+      // Stopped while waiting, while reading the address or by an earlier
+      // order: the stop stays.
+      if (!isGenerationJobRunning(job.shop, job.runId)) return;
       const claimed = transitionOrder(row, "creating");
       if (!claimed) continue;
       const result = await createTestOrder(admin, {
