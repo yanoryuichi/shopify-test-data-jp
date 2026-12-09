@@ -35,7 +35,12 @@ import Orders, { action, loader } from "../app/routes/app.orders";
 import { action as searchCustomers } from "../app/routes/app.orders_.customers";
 import { loader as shippingLoader } from "../app/routes/app.orders_.shipping";
 import { action as searchSourceOrders } from "../app/routes/app.orders_.source";
+import { restoreAddressList } from "../app/db/schema";
 import { getGenerationHistory } from "../app/services/generation-history.server";
+import {
+  planOrderCustomers,
+  shuffle,
+} from "../app/services/order-generation.server";
 import { processNextGenerationJob } from "../app/services/generation-worker.server";
 import { authenticate, unauthenticated } from "../app/shopify.server";
 
@@ -1267,7 +1272,7 @@ test("sets the shipping address and the store's shipping rate on every order", a
   expect(getGenerationJob(store.shop, runId)).toMatchObject({
     status: "completed",
     error: null,
-    restoreAddress: { customerId, addressId: originalAddressId },
+    restoreAddress: [{ customerId, addressId: originalAddressId }],
   });
   // The customer's default address is set back once, after the last order.
   const [operation, options] = store.graphql.mock.lastCall!;
@@ -1312,7 +1317,9 @@ test("ships to the test customer's own address and stops without one", async () 
   };
   const customerAddress = (defaultAddress: object | null) =>
     response({
-      customer: { firstName: "花子", lastName: "試験", defaultAddress },
+      nodes: [
+        { id: customerId, firstName: "花子", lastName: "試験", defaultAddress },
+      ],
     });
 
   for (let job; (job = claimGenerationJob());)
@@ -1321,7 +1328,6 @@ test("ships to the test customer's own address and stops without one", async () 
   store.graphql
     .mockResolvedValueOnce(devStore())
     .mockResolvedValueOnce(input())
-    .mockResolvedValueOnce(availableCustomer())
     .mockResolvedValueOnce(
       customerAddress({
         address1: "西新宿（テスト用・配送不可）",
@@ -1353,14 +1359,13 @@ test("ships to the test customer's own address and stops without one", async () 
   store.graphql
     .mockResolvedValueOnce(devStore())
     .mockResolvedValueOnce(input())
-    .mockResolvedValueOnce(availableCustomer())
     .mockResolvedValueOnce(customerAddress(null));
   await store.runWorker();
   expect(getGenerationJob(store.shop, missingRun)).toMatchObject({
     status: "failed",
     error: "customer_address",
   });
-  expect(store.graphql).toHaveBeenCalledTimes(4);
+  expect(store.graphql).toHaveBeenCalledTimes(3);
   expect(getOrderRun(store.shop, missingRun)[0].status).toBe("pending");
 });
 
@@ -1506,7 +1511,7 @@ test("restores the customer's default address again when resumed", async () => {
   expect(getGenerationJob(store.shop, bareRun)).toMatchObject({
     status: "completed",
     error: null,
-    restoreAddress: { customerId, addressId: null },
+    restoreAddress: [{ customerId, addressId: null }],
   });
 });
 
@@ -1554,11 +1559,9 @@ test("restores the default address when the run ends with an exception", async (
   expect(getGenerationJob(store.shop, runId)).toMatchObject({
     status: "partial_failed",
     error: "processing",
-    restoreAddress: {
-      customerId,
-      addressId: originalAddressId,
-      restored: true,
-    },
+    restoreAddress: [
+      { customerId, addressId: originalAddressId, restored: true },
+    ],
   });
 
   const failedRun = queue();
@@ -1568,7 +1571,7 @@ test("restores the default address when the run ends with an exception", async (
   expect(getGenerationJob(store.shop, failedRun)).toMatchObject({
     status: "partial_failed",
     error: "processing",
-    restoreAddress: { addressId: originalAddressId, restored: false },
+    restoreAddress: [{ addressId: originalAddressId, restored: false }],
   });
 
   // The result page tells that the address is not set back yet.
@@ -1593,6 +1596,286 @@ test("restores the default address when the run ends with an exception", async (
   expect(restoreCalls()).toHaveLength(1);
   expect(getGenerationJob(store.shop, failedRun)).toMatchObject({
     error: null,
-    restoreAddress: { restored: true },
+    restoreAddress: [{ restored: true }],
   });
+});
+
+test("plans a different customer for each order and reuses them in turn", () => {
+  const order = (customerId: string | null = null) => ({ customerId });
+  expect(planOrderCustomers([order()], [], [])).toBeNull();
+  expect(
+    planOrderCustomers([order(), order(), order()], ["A", "B", "C"], []),
+  ).toEqual(["A", "B", "C"]);
+  // Fewer customers than orders: each one is used before any is reused.
+  expect(
+    planOrderCustomers([order(), order(), order()], ["A", "B"], []),
+  ).toEqual(["A", "B", "A"]);
+  // Assignments still eligible are kept; customers already used by the run
+  // come last.
+  expect(
+    planOrderCustomers(
+      [order("B"), order("X"), order()],
+      ["A", "B", "C"],
+      ["A"],
+    ),
+  ).toEqual(["B", "C", "A"]);
+
+  expect(shuffle([1, 2, 3, 4]).sort()).toEqual([1, 2, 3, 4]);
+  expect(shuffle([1, 2, 3], () => 0)).toEqual([2, 3, 1]);
+});
+
+const customerIds = [11, 12, 13].map((id) => `gid://shopify/Customer/${id}`);
+
+/** Answers by operation, so the order of reads does not matter. */
+function shopifyStub(
+  store: ReturnType<typeof setup>,
+  {
+    missing = [] as string[],
+    addresses = {} as Record<string, object | null>,
+    defaults = {} as Record<string, string | null>,
+  } = {},
+) {
+  let created = 0;
+  store.graphql.mockReset();
+  store.graphql.mockImplementation(async (operation, options) => {
+    const query = String(operation);
+    const variables = options?.variables ?? {};
+    const nodes = (ids: string[], node: (id: string) => object) =>
+      response({
+        nodes: ids.map((id) => (missing.includes(id) ? null : node(id))),
+      });
+    if (query.includes("partnerDevelopment")) return devStore();
+    if (query.includes("OrderGenerationInputs")) return input();
+    if (query.includes("OrderGenerationCustomers"))
+      return nodes(variables.ids, (id) => ({ id }));
+    if (query.includes("OrderShippingCustomers"))
+      return nodes(variables.ids, (id) => ({
+        id,
+        firstName: "花子",
+        lastName: id.slice(-2),
+        defaultAddress: addresses[id] ?? null,
+      }));
+    if (query.includes("OrderCustomerDefaultAddress"))
+      return defaultAddress(defaults[variables.id] ?? null);
+    if (query.includes("customerUpdateDefaultAddress"))
+      return restored(variables.addressId);
+    if (query.includes("GenerateTestOrder"))
+      return response({
+        orderCreate: {
+          order: { id: `gid://shopify/Order/${++created}` },
+          userErrors: [],
+        },
+      });
+    throw new Error(`Unexpected operation: ${query}`);
+  });
+  const sent = (name: string) =>
+    store.graphql.mock.calls
+      .filter(([operation]) => String(operation).includes(name))
+      .map(([, options]) => options?.variables ?? {});
+  return {
+    orderCustomers: () =>
+      sent("GenerateTestOrder").map(
+        ({ order }) => order.customer.toAssociate.id,
+      ),
+    sent,
+  };
+}
+
+function seedCustomers(store: ReturnType<typeof setup>, ids: string[]) {
+  const rows = reserveCustomerRun(store.shop, randomUUID(), ids.length);
+  rows.forEach((row, index) =>
+    transitionCustomer(row, "completed", ids[index]),
+  );
+}
+
+function queueOrders(
+  store: ReturnType<typeof setup>,
+  count: number,
+  options: Partial<Parameters<typeof enqueueOrderJob>[2]> = {},
+) {
+  for (let job; (job = claimGenerationJob());)
+    finishGenerationJob(job, "failed");
+  const runId = randomUUID();
+  enqueueOrderJob(store.shop, runId, { mode: "generate", count, ...options });
+  return runId;
+}
+
+test("gives each order its own random customer when none is chosen", async () => {
+  const store = setup("random-customers");
+  seedCustomers(store, customerIds);
+  const stub = shopifyStub(store);
+
+  const runId = queueOrders(store, 3);
+  await store.runWorker();
+  expect(getGenerationJob(store.shop, runId)?.status).toBe("completed");
+  const first = stub.orderCustomers();
+  expect([...first].sort()).toEqual(customerIds);
+  // The customer of each order is recorded.
+  expect(getOrderRun(store.shop, runId).map((row) => row.customerId)).toEqual(
+    first,
+  );
+
+  // The order changes between runs.
+  const random = vi.spyOn(Math, "random");
+  try {
+    const seen = new Set<string>();
+    for (const value of [0, 0.99]) {
+      random.mockReturnValue(value);
+      store.graphql.mockClear();
+      queueOrders(store, 1);
+      await store.runWorker();
+      seen.add(stub.orderCustomers()[0]);
+    }
+    expect(seen.size).toBe(2);
+  } finally {
+    random.mockRestore();
+  }
+
+  // With fewer customers than orders, each is used before any is reused.
+  store.graphql.mockClear();
+  const twoRun = queueOrders(store, 5);
+  shopifyStub(store, { missing: [customerIds[2]] });
+  await store.runWorker();
+  const counts = new Map<string | null, number>();
+  for (const { customerId } of getOrderRun(store.shop, twoRun))
+    counts.set(customerId, (counts.get(customerId) ?? 0) + 1);
+  expect([...counts.keys()].sort()).toEqual(customerIds.slice(0, 2));
+  expect([...counts.values()].sort()).toEqual([2, 3]);
+});
+
+test("gives every order the chosen customer", async () => {
+  const store = setup("chosen-for-all");
+  seedCustomers(store, customerIds);
+  const stub = shopifyStub(store);
+  const runId = queueOrders(store, 3, { customerId: customerIds[1] });
+  await store.runWorker();
+  expect(getGenerationJob(store.shop, runId)?.status).toBe("completed");
+  expect(stub.orderCustomers()).toEqual(Array(3).fill(customerIds[1]));
+  expect(stub.sent("OrderGenerationCustomers")).toEqual([
+    { ids: [customerIds[1]] },
+  ]);
+});
+
+test("keeps the recorded customers when a run is resumed", async () => {
+  const store = setup("resumed-customers");
+  seedCustomers(store, customerIds);
+  shopifyStub(store);
+  const runId = queueOrders(store, 3);
+  // The second order is throttled, so the run stops after the first one.
+  let orders = 0;
+  const stubbed = store.graphql.getMockImplementation()!;
+  store.graphql.mockImplementation(async (operation, options) =>
+    String(operation).includes("GenerateTestOrder") && ++orders === 2
+      ? Response.json({ errors: [{ extensions: { code: "THROTTLED" } }] })
+      : stubbed(operation, options),
+  );
+  await store.runWorker();
+  expect(getGenerationJob(store.shop, runId)).toMatchObject({
+    error: "throttled",
+  });
+  const assigned = getOrderRun(store.shop, runId).map((row) => row.customerId);
+  expect(new Set(assigned).size).toBe(3);
+
+  enqueueOrderJob(store.shop, runId, { mode: "resume" });
+  const stub = shopifyStub(store);
+  await store.runWorker();
+  expect(getGenerationJob(store.shop, runId)?.status).toBe("completed");
+  expect(stub.orderCustomers()).toEqual(assigned.slice(1));
+  expect(getOrderRun(store.shop, runId).map((row) => row.customerId)).toEqual(
+    assigned,
+  );
+});
+
+test("ships only to customers with an address and restores every default address", async () => {
+  const store = setup("customer-addresses");
+  seedCustomers(store, customerIds);
+  const address = {
+    address1: "西新宿（テスト用・配送不可）",
+    address2: null,
+    city: "新宿区",
+    provinceCode: "JP-13",
+    zip: "160-0023",
+    countryCodeV2: "JP",
+  };
+  const stub = shopifyStub(store, {
+    addresses: { [customerIds[0]]: address, [customerIds[2]]: address },
+  });
+  const runId = queueOrders(store, 3, { shippingAddress: "customer" });
+  await store.runWorker();
+  expect(getGenerationJob(store.shop, runId)?.status).toBe("completed");
+  const used = stub.orderCustomers();
+  expect(new Set(used)).toEqual(new Set([customerIds[0], customerIds[2]]));
+  for (const order of stub.sent("GenerateTestOrder").map(({ order }) => order))
+    expect(order.shippingAddress).toMatchObject({
+      lastName: order.customer.toAssociate.id.slice(-2),
+      city: "新宿区",
+    });
+
+  // Generated addresses: each customer's default address is read before its
+  // first order and set back at the end.
+  const defaults = Object.fromEntries(
+    customerIds.map((id) => [
+      id,
+      `gid://shopify/MailingAddress/${id.slice(-2)}`,
+    ]),
+  );
+  const generated = shopifyStub(store, { defaults });
+  const generatedRun = queueOrders(store, 3, { shippingAddress: "generated" });
+  await store.runWorker();
+  expect(getGenerationJob(store.shop, generatedRun)).toMatchObject({
+    status: "completed",
+    error: null,
+  });
+  expect(generated.sent("OrderCustomerDefaultAddress")).toHaveLength(3);
+  expect(
+    generated
+      .sent("customerUpdateDefaultAddress")
+      .map(({ customerId, addressId }) => [customerId, addressId])
+      .sort(),
+  ).toEqual(Object.entries(defaults));
+  expect(getGenerationJob(store.shop, generatedRun)?.restoreAddress).toEqual(
+    expect.arrayContaining(
+      customerIds.map((customerId) => ({
+        customerId,
+        addressId: defaults[customerId],
+        restored: true,
+      })),
+    ),
+  );
+});
+
+test("sends no order once the job is stopped while reading the default address", async () => {
+  const store = setup("uninstalled-restore");
+  seedCustomers(store, customerIds.slice(0, 1));
+  const stub = shopifyStub(store, {
+    defaults: { [customerIds[0]]: originalAddressId },
+  });
+  const stubbed = store.graphql.getMockImplementation()!;
+  store.graphql.mockImplementation(async (operation, options) => {
+    // The webhook arrives while the default address is being read.
+    if (String(operation).includes("OrderCustomerDefaultAddress"))
+      stopUninstalledShopJobs(store.shop, new Date(Date.now() + 1000));
+    return stubbed(operation, options);
+  });
+  const runId = queueOrders(store, 1, { shippingAddress: "generated" });
+  await store.runWorker();
+
+  expect(stub.sent("OrderCustomerDefaultAddress")).toHaveLength(1);
+  expect(stub.sent("GenerateTestOrder")).toEqual([]);
+  // A stopped job sends nothing more, not even the restore.
+  expect(stub.sent("customerUpdateDefaultAddress")).toEqual([]);
+  expect(getGenerationJob(store.shop, runId)).toMatchObject({
+    status: "failed",
+    error: "uninstalled",
+  });
+  expect(getOrderRun(store.shop, runId)).toMatchObject([
+    { status: "pending", orderId: null },
+  ]);
+});
+
+test("still restores a single address saved by an earlier version", () => {
+  const entry = { customerId, addressId: originalAddressId, restored: false };
+  expect(restoreAddressList(null)).toEqual([]);
+  expect(restoreAddressList(entry)).toEqual([entry]);
+  expect(restoreAddressList([entry])).toEqual([entry]);
 });

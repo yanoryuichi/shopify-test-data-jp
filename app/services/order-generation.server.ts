@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import { getGeneratedCustomerIds } from "../db/generated-customers.server";
 import {
+  assignOrderCustomer,
   getLastOrderAttempt,
   getOrderRun,
   transitionOrder,
@@ -14,15 +15,16 @@ import {
   isGenerationJobRunning,
   saveRestoreAddress,
 } from "../db/generation-jobs.server";
+import { restoreAddressList } from "../db/schema";
 import { makeTestShippingAddress } from "./order-shipping-address.server";
 import {
   createTestOrder,
-  findAvailableGeneratedCustomer,
   findTestOrder,
-  getCustomerShippingAddress,
   getOrderGenerationVariant,
   getDefaultAddressId,
   getOrderRejection,
+  type OrderCustomer,
+  readGeneratedCustomers,
   restoreDefaultAddress,
 } from "./shopify/order-write.server";
 
@@ -103,34 +105,181 @@ function finishOrderJob(
   finishGenerationJob(job, status, error);
 }
 
+type OrderRow = ReturnType<typeof getOrderRun>[number];
+
+/** A shuffled copy; casual randomness is enough for test data. */
+export function shuffle<T>(items: T[], random = Math.random) {
+  const result = [...items];
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [result[i], result[j]] = [result[j], result[i]];
+  }
+  return result;
+}
+
+/**
+ * Picks a customer for each pending order, in the same order. A customer
+ * still eligible is kept, so that a resumed run keeps its assignment. The
+ * others take customers the run has not used yet, in the given order, and
+ * reuse them in turn once every one is used.
+ */
+export function planOrderCustomers(
+  pending: { customerId: string | null }[],
+  eligible: string[],
+  used: string[],
+) {
+  if (!eligible.length) return null;
+  const valid = new Set(eligible);
+  const kept = (id: string | null): id is string => !!id && valid.has(id);
+  const taken = new Set(
+    [...used, ...pending.map(({ customerId }) => customerId)].filter(kept),
+  );
+  const turn = [
+    ...eligible.filter((id) => !taken.has(id)),
+    ...eligible.filter((id) => taken.has(id)),
+  ];
+  let next = 0;
+  return pending.map(({ customerId }) =>
+    kept(customerId) ? customerId : turn[next++ % turn.length],
+  );
+}
+
+/**
+ * Assigns and records a customer for each pending order: the chosen one for
+ * every order, or otherwise generated customers in random order, a different
+ * one for each order while there are enough. With the customer's own address
+ * as the shipping address, only customers with a default address qualify.
+ */
+async function assignCustomers(
+  admin: AdminApiContext,
+  job: GenerationJob,
+  run: OrderRow[],
+  pending: OrderRow[],
+): Promise<
+  | { error: NonNullable<GenerationJob["error"]> }
+  | { customers: Map<number, OrderCustomer> }
+> {
+  const withAddress = job.shippingAddress === "customer";
+  const generated = getGeneratedCustomerIds(job.shop);
+  // A chosen customer is never replaced with another one.
+  const assigned = job.customerId
+    ? generated.filter((id) => id === job.customerId)
+    : [
+        ...new Set(
+          pending.flatMap(({ customerId }) =>
+            customerId && generated.includes(customerId) ? [customerId] : [],
+          ),
+        ),
+      ];
+  const others = job.customerId
+    ? []
+    : shuffle(generated.filter((id) => !assigned.includes(id)));
+  const used = run.flatMap((row) =>
+    row.status !== "pending" && row.customerId ? [row.customerId] : [],
+  );
+
+  const found: OrderCustomer[] = [];
+  let read = 0;
+  for await (const batch of readGeneratedCustomers(
+    admin,
+    [...assigned, ...others],
+    withAddress,
+  )) {
+    found.push(...batch.customers);
+    read += batch.ids.length;
+    const fresh = found.filter(
+      ({ id, address }) =>
+        (address || !withAddress) &&
+        !assigned.includes(id) &&
+        !used.includes(id),
+    );
+    // Enough once the assigned ones are confirmed and every order could get
+    // a customer of its own.
+    if (read >= assigned.length && fresh.length >= pending.length) break;
+  }
+
+  const eligible = found.filter(({ address }) => address || !withAddress);
+  const plan = planOrderCustomers(
+    pending,
+    eligible.map(({ id }) => id),
+    used,
+  );
+  if (!plan) {
+    if (job.customerId && !found.length) return { error: "selected_customer" };
+    return {
+      error:
+        withAddress && found.length ? "customer_address" : "missing_customer",
+    };
+  }
+  const byId = new Map(eligible.map((customer) => [customer.id, customer]));
+  const customers = new Map<number, OrderCustomer>();
+  for (const [index, row] of pending.entries()) {
+    const id = plan[index];
+    if (row.customerId !== id) assignOrderCustomer(row, id);
+    customers.set(row.position, byId.get(id)!);
+  }
+  return { customers };
+}
+
 export async function processOrderJob(
   admin: AdminApiContext,
   job: GenerationJob,
 ) {
   // Shopify makes each order's shipping address the customer's default one,
-  // so generated addresses would replace it. It is set back before finishing.
-  let restore = job.shippingAddress === "generated" ? job.restoreAddress : null;
+  // so generated addresses would replace it. They are set back before
+  // finishing.
+  let restores =
+    job.shippingAddress === "generated"
+      ? restoreAddressList(job.restoreAddress)
+      : [];
+  const saveRestore = (entry: (typeof restores)[number]) => {
+    restores = [
+      ...restores.filter(({ customerId }) => customerId !== entry.customerId),
+      entry,
+    ];
+    saveRestoreAddress(job, restores);
+  };
   // True when there is nothing left to restore. Never throws, so that the
   // job is finished whatever happens here.
   const restoreAddress = async () => {
-    if (!restore?.addressId || restore.restored) return true;
-    // A job stopped meanwhile, for example by an uninstall, sends nothing.
-    if (!isGenerationJobRunning(job.shop, job.runId)) return false;
-    try {
-      if (
-        !(await restoreDefaultAddress(
-          admin,
-          restore.customerId,
-          restore.addressId,
-        ))
-      )
-        return false;
-    } catch {
-      return false;
+    let restored = true;
+    for (const entry of restores) {
+      if (!entry.addressId || entry.restored) continue;
+      // A job stopped meanwhile, for example by an uninstall, sends nothing.
+      if (!isGenerationJobRunning(job.shop, job.runId)) return false;
+      try {
+        if (
+          !(await restoreDefaultAddress(
+            admin,
+            entry.customerId,
+            entry.addressId,
+          ))
+        ) {
+          restored = false;
+          continue;
+        }
+      } catch {
+        restored = false;
+        continue;
+      }
+      saveRestore({ ...entry, restored: true });
     }
-    restore = { ...restore, restored: true };
-    saveRestoreAddress(job, restore);
-    return true;
+    return restored;
+  };
+  // Read before the customer's first order only, so a resumed run keeps the
+  // original.
+  const prepareRestore = async (customerId: string) => {
+    const entry = restores.find((saved) => saved.customerId === customerId);
+    if (entry?.restored === false) return;
+    saveRestore(
+      entry
+        ? { ...entry, restored: false }
+        : {
+            customerId,
+            addressId: await getDefaultAddressId(admin, customerId),
+            restored: false,
+          },
+    );
   };
   const finish = async (error: GenerationJob["error"] = null) => {
     if (!(await restoreAddress()) && !error) error = "address_restore";
@@ -139,9 +288,8 @@ export async function processOrderJob(
 
   try {
     await reconcileOrderRun(admin, job);
-    const pending = getOrderRun(job.shop, job.runId).filter(
-      (row) => row.status === "pending",
-    );
+    const run = getOrderRun(job.shop, job.runId);
+    const pending = run.filter((row) => row.status === "pending");
     if (job.mode === "reconcile" || !pending.length) return await finish();
     // The inputs are gone: the rest cannot be made like the others.
     if (job.customAttributesErased) return await finish("uninstalled");
@@ -152,35 +300,8 @@ export async function processOrderJob(
       job.lineItems ?? (variantId ? [{ variantId, quantity: 1 }] : []);
     if (!lineItems.length) return await finish("missing_variant");
 
-    const generated = getGeneratedCustomerIds(job.shop);
-    // A chosen customer is never replaced with another one.
-    const ids = job.customerId
-      ? generated.filter((id) => id === job.customerId)
-      : generated;
-    const customerId = await findAvailableGeneratedCustomer(admin, ids);
-    if (!customerId) {
-      return await finish(
-        job.customerId ? "selected_customer" : "missing_customer",
-      );
-    }
-    const customerAddress =
-      job.shippingAddress === "customer"
-        ? await getCustomerShippingAddress(admin, customerId)
-        : null;
-    if (job.shippingAddress === "customer" && !customerAddress)
-      return await finish("customer_address");
-    // Read before the first order only, so a resumed run keeps the original.
-    if (job.shippingAddress === "generated") {
-      restore =
-        restore?.customerId === customerId
-          ? { ...restore, restored: false }
-          : {
-              customerId,
-              addressId: await getDefaultAddressId(admin, customerId),
-              restored: false,
-            };
-      saveRestoreAddress(job, restore);
-    }
+    const assignment = await assignCustomers(admin, job, run, pending);
+    if ("error" in assignment) return await finish(assignment.error);
 
     for (const row of pending) {
       const lastAttempt = getLastOrderAttempt(job.shop);
@@ -189,12 +310,16 @@ export async function processOrderJob(
         : 0;
       if (wait > 0) await setTimeout(wait);
 
-      // Stopped while waiting or by an earlier order: the stop stays.
+      const customer = assignment.customers.get(row.position)!;
+      if (job.shippingAddress === "generated")
+        await prepareRestore(customer.id);
+      // Stopped while waiting, while reading the address or by an earlier
+      // order: the stop stays.
       if (!isGenerationJobRunning(job.shop, job.runId)) return;
       const claimed = transitionOrder(row, "creating");
       if (!claimed) continue;
       const result = await createTestOrder(admin, {
-        customerId,
+        customerId: customer.id,
         lineItems,
         tag: orderTag(row),
         processedAt: job.processedAt,
@@ -205,7 +330,7 @@ export async function processOrderJob(
         shippingAddress:
           job.shippingAddress === "generated"
             ? makeTestShippingAddress()
-            : customerAddress,
+            : customer.address,
         shippingLine: job.shippingLine,
       });
       switch (result.status) {
