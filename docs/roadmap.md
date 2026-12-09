@@ -86,6 +86,7 @@ MVPはWSL1のDebianで進める。コンテナが必要な場合はWSL2上のDoc
 - [ ] 商品名の文字画像付きテスト商品の生成（[#44](https://github.com/yanoryuichi/shopify-test-data-jp/issues/44)、作業中）
   - 注文テスト用の商品を1件ずつ作成する補助機能としてMVPに含める（F08）。商品名の文字だけを描いたPNGをサーバーで生成してメイン画像にし、生成履歴から商品を削除できる。仕様は[要件定義](requirements.md#商品)、設計は[アーキテクチャ](architecture.md#テスト商品の生成44)に記載した。
   - 商品生成は `productSet`、画像の送信は `stagedUploadsCreate`、画像生成は `@napi-rs/canvas` を第一候補とし、試作で確認する。スコープの `read_products` を `write_products` に置き換える。
+  - `@napi-rs/canvas` とNoto Sans JP Boldによる画像生成を追加し、WSL1とDocker（`node:26-alpine`）でPNGの生成を確認した。スコープを `write_products` に置き換え、開発ストアで画像の送信、`productSet` による商品作成、テスト注文での利用、`productDelete` による商品と画像の削除を確認した。詳細は[アーキテクチャ](architecture.md#テスト商品の生成44)に記載した。
 - [ ] ストア分離・安全性・異常系の確認
 
 少量のデータで顧客・注文生成の成立性を先に検証する。長時間の生成を有効化する前にジョブ管理を実装する。

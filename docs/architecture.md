@@ -123,7 +123,7 @@ Admin GraphQLと型生成は `2026-07`、Webhookは `2027-01`、SDKの配布設�
 | 顧客削除 | customerDelete | 開発ストア向けMVPで採用（#18） |
 | 注文生成・削除 | orderCreate / orderDelete | 開発ストア向けMVPで採用（#14） |
 | 将来の下書き注文 | draftOrderCreate / draftOrderDelete | 候補 |
-| 商品生成・削除 | stagedUploadsCreate / productSet / productDelete | 開発ストア向けMVPで採用予定（#44）。試作で確認して確定する |
+| 商品生成・削除 | stagedUploadsCreate / productSet / productDelete | 開発ストア向けMVPで採用（#44）。開発ストアで作成・注文での利用・削除を確認済み |
 
 ### テスト注文の調査結果
 
@@ -191,7 +191,7 @@ Shopifyが注文作成を拒否した場合は、取得できたエラーコー�
 
 ### テスト商品の生成（#44）
 
-要件は[要件定義の商品](requirements.md#商品)を参照。以下は実装前の設計で、APIとライブラリーは試作で確認して確定する。
+要件は[要件定義の商品](requirements.md#商品)を参照。以下は実装前の設計で、APIとライブラリーは試作で確認して確定する。開発ストアでの確認結果は節の末尾に記載した。
 
 - **画像生成**: サーバーで `@napi-rs/canvas` を使い、1024×1024pxのPNGをメモリ上で生成する。フォントはNoto Sans JP Bold（固定ウェイト版、SIL Open Font License）を同梱し、ライセンス文も同梱する。文字の大きさは約120px・約80px・約56pxの順に試し、`measureText` で測った描画幅で1文字単位に折り返して5行以内に収まる最大のものを使う。収まらない場合は約56pxで5行目の末尾を「…」で省略する。禁則処理は行わない。WSL1、Docker（`node:26-alpine`）、Fly.ioでの動作を確認する。ネイティブバイナリなどに問題があれば `satori` と `@resvg/resvg-wasm` を代替候補として相談する。[@napi-rs/canvas](https://github.com/Brooooooklyn/canvas)
 - **画像の送信**: `stagedUploadsCreate` で送信先を発行し、生成したPNGをサーバーから送信する。返された `resourceUrl` を商品作成時の画像の `originalSource` に指定する。必要な権限と入力は試作で確認する。[stagedUploadsCreate](https://shopify.dev/docs/api/admin-graphql/2026-07/mutations/stagedUploadsCreate)
@@ -201,6 +201,14 @@ Shopifyが注文作成を拒否した場合は、取得できたエラーコー�
 - **画像の処理状態**: `productSet` の同期応答だけで画像の処理完了とはみなさない。商品のメディアの処理状態を数秒間隔で照会し、処理完了で成功、処理失敗でエラーとする。合計60秒程度（試作で調整）で確認を打ち切り、処理失敗とは区別した時間切れとして記録する。確認中もジョブの停止・再開とAPIの制限に関する既存の方針に従う。失敗・時間切れでも商品GIDを保持し、生成履歴から削除できる。
 - **削除**: `productDelete` を使い、同じストアでアプリが記録した商品GIDだけを対象とする。注文で使われていても商品だけを削除し、注文は削除・変更しない。Shopifyの説明では、他の商品から参照されていない商品メディアは商品と一緒に削除される。開発ストアで、`productSet` で登録した画像が削除後に管理画面の「ファイル」に残らないことを確認する。[productDelete](https://shopify.dev/docs/api/admin-graphql/2026-07/mutations/productDelete)・[ProductDeleteOperation](https://shopify.dev/docs/api/admin-graphql/2026-07/objects/ProductDeleteOperation)
 - **注文生成での利用**: 販売チャネルに公開していない有効な商品のバリエーションを `orderCreate` の明細に使えるかを開発ストアで確認する。
+
+2026年12月10日に、Shopify AI Toolkitで `stagedUploadsCreate`・`productSet`・`productDelete`・商品メディアと識別タグの照会をAdmin GraphQL `2026-07` のスキーマに照らして検証した。開発ストアのプレビューのスコープを `write_customers,write_products,write_orders,read_shipping` に変更し、ユーザーがアプリを開いた後に `currentAppInstallation.accessScopes` で `write_products` の付与を確認した。続いて `shopify app execute` で次を確認した。
+
+- `stagedUploadsCreate`（`resource: IMAGE`、`httpMethod: POST`、`fileSize` 指定）は `write_products` だけで使え、試作で生成したPNG（19KB）を送信先にPOSTするとHTTP 201が返った。
+- `productSet`（同期モード）で、オプション `Title` と値 `Default Title` を指定した既定のバリエーション1つの商品を作成できた。`status: ACTIVE`、`publishedAt` と `onlineStoreUrl` は `null`、`hasOnlyDefaultVariant: true`、価格1000、SKUなし、`tracked: false`、`requiresShipping: true`、タグと説明文は指定どおりだった。画像は1024×1024、代替テキストは商品名で、作成から約30秒後の照会では `READY` だった。処理に要した正確な時間は未計測。
+- 販売チャネルに公開していない商品のバリエーションと生成済み顧客で、`orderCreate` のテスト注文（#1048、JPY 1,000）を作成できた。
+- 注文が残る状態で `productDelete`（同期モード）により商品を削除すると、注文と明細の商品名・数量は残り、明細の `variant`・`product` は `null` になった。商品の画像（`MediaImage`）の照会も `null` になり、ユーザーが管理画面の「ファイル」に画像が残っていないことを確認した。テスト注文は `orderDelete` で削除し、削除後の照会が `null` であることを確認した。
+- `productSet` の応答で `read_publications` が必要な `resourcePublicationsCount` を選択すると、応答はアクセス拒否のエラーになったが、商品は作成されていた。エラーの確認のため同じ操作を再実行したため商品が2件作成され、2件とも削除した。実装では、応答にエラーがある書き込みを結果不明として扱い、作成を再送せずに識別タグで照合する。権限のない項目を照会しない。
 
 ### 生成履歴
 
