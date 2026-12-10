@@ -885,26 +885,52 @@ test("copies the source line items read again on the server", async () => {
     ).status,
   ).toBe(409);
   expect(getGenerationJob(store.shop, changedRun)).toBeUndefined();
-  // So must the metafields, values included.
-  const changedMetafieldsRun = randomUUID();
-  expect(
-    (
-      await submit(
-        changedMetafieldsRun,
+  // Metafields must be those the source offers, and values of types that
+  // cannot be edited must be as read.
+  for (const [status, metafields] of <[number, unknown[]][]>[
+    [
+      409,
+      [
+        copiedMetafields[0],
+        { ...copiedMetafields[1], value: "gid://shopify/Product/6" },
+      ],
+    ],
+    // Other apps' metafields and references to buyers are never copied.
+    [
+      409,
+      [
         {
-          sourceOrderId,
-          inheritMetafields: "true",
-          metafields: JSON.stringify([
-            { ...copiedMetafields[0], value: "古い値" },
-            copiedMetafields[1],
-          ]),
+          namespace: "custom",
+          key: "buyer",
+          type: "customer_reference",
+          value: "gid://shopify/Customer/1",
         },
-        response({ shop: shopCurrency, order: sourceOrder() }),
-      )
-    ).status,
-  ).toBe(409);
-  expect(getGenerationJob(store.shop, changedMetafieldsRun)).toBeUndefined();
+      ],
+    ],
+    [409, [{ ...copiedMetafields[0], type: "single_line_text_field" }]],
+    // Entered values are checked again.
+    [400, [{ ...copiedMetafields[0], value: " " }]],
+    [400, [copiedMetafields[0], copiedMetafields[0]]],
+  ]) {
+    const changedMetafieldsRun = randomUUID();
+    expect(
+      (
+        await submit(
+          changedMetafieldsRun,
+          {
+            sourceOrderId,
+            inheritMetafields: "true",
+            metafields: JSON.stringify(metafields),
+          },
+          response({ shop: shopCurrency, order: sourceOrder() }),
+        )
+      ).status,
+    ).toBe(status);
+    expect(getGenerationJob(store.shop, changedMetafieldsRun)).toBeUndefined();
+  }
 
+  // An edited value is set; a metafield left out is not.
+  const editedMetafields = [{ ...copiedMetafields[0], value: "編集した\n値" }];
   const editedAttributes = [
     { key: "配送希望日", value: "2026-12-25" },
     { key: "のし", value: "" },
@@ -924,7 +950,7 @@ test("copies the source line items read again on the server", async () => {
       inheritTags: "true",
       tags: JSON.stringify(["VIP"]),
       inheritMetafields: "true",
-      metafields: JSON.stringify(copiedMetafields),
+      metafields: JSON.stringify(editedMetafields),
     },
     response({ shop: shopCurrency, order: sourceOrder() }),
   );
@@ -941,7 +967,7 @@ test("copies the source line items read again on the server", async () => {
     customAttributes: editedAttributes,
     note: "編集したメモ",
     tags: ["VIP"],
-    metafields: copiedMetafields,
+    metafields: editedMetafields,
     shippingAddress: null,
     shippingLine: null,
   });
@@ -983,7 +1009,7 @@ test("copies the source line items read again on the server", async () => {
       financialStatus: "PENDING",
       customAttributes: editedAttributes,
       note: "編集したメモ",
-      metafields: copiedMetafields,
+      metafields: editedMetafields,
     });
   }
 
@@ -1851,6 +1877,44 @@ test("keeps the recorded customers when a run is resumed", async () => {
   expect(getOrderRun(store.shop, runId).map((row) => row.customerId)).toEqual(
     assigned,
   );
+});
+
+test("keeps the confirmed metafields when a run is resumed", async () => {
+  const store = setup("resumed-metafields");
+  seedCustomers(store, customerIds);
+  shopifyStub(store);
+  const metafields = [
+    {
+      namespace: "custom",
+      key: "gift_message",
+      type: "multi_line_text_field",
+      value: "編集した値",
+    },
+  ];
+  const runId = queueOrders(store, 2, {
+    lineItems: [{ variantId: "gid://shopify/ProductVariant/11", quantity: 1 }],
+    metafields,
+  });
+  let orders = 0;
+  const stubbed = store.graphql.getMockImplementation()!;
+  store.graphql.mockImplementation(async (operation, options) =>
+    String(operation).includes("GenerateTestOrder") && ++orders === 2
+      ? Response.json({ errors: [{ extensions: { code: "THROTTLED" } }] })
+      : stubbed(operation, options),
+  );
+  await store.runWorker();
+  expect(getGenerationJob(store.shop, runId)).toMatchObject({
+    error: "throttled",
+  });
+
+  enqueueOrderJob(store.shop, runId, { mode: "resume" });
+  // The stub refuses any other operation, so the source is never read again.
+  const stub = shopifyStub(store);
+  await store.runWorker();
+  expect(getGenerationJob(store.shop, runId)?.status).toBe("completed");
+  expect(
+    stub.sent("GenerateTestOrder").map(({ order }) => order.metafields),
+  ).toEqual([metafields]);
 });
 
 test("ships only to customers with an address and restores every default address", async () => {

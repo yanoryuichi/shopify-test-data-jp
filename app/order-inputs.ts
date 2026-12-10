@@ -111,6 +111,166 @@ export function inheritableMetafields(
   return { metafields: copied, excluded };
 }
 
+/** Types whose copied value can be edited; the others are copied as read. */
+export const editableMetafieldTypes = [
+  "single_line_text_field",
+  "multi_line_text_field",
+  "number_integer",
+  "number_decimal",
+  "boolean",
+  "date",
+  "date_time",
+  "json",
+  "list.single_line_text_field",
+  "list.number_integer",
+  "list.number_decimal",
+  "list.date",
+  "list.date_time",
+] as const;
+
+export type EditableMetafieldType = (typeof editableMetafieldTypes)[number];
+
+export function isEditableMetafieldType(
+  type: string,
+): type is EditableMetafieldType {
+  return (editableMetafieldTypes as readonly string[]).includes(type);
+}
+
+// Shopify's limits: 128KB for `json`, 65,536 characters for most others.
+export const metafieldJsonMaxBytes = 128 * 1024;
+export const metafieldValueMaxLength = 65536;
+
+export type MetafieldValueProblem = "blank" | "format" | "length";
+
+const integerLimit = 9007199254740991n;
+
+function isCalendarDate(value: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return false;
+  const [year, month, day] = match.slice(1).map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  );
+}
+
+function isDateTime(value: string) {
+  const match =
+    /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|[+-](\d{2}):(\d{2}))?$/.exec(
+      value,
+    );
+  if (!match || !isCalendarDate(match[1])) return false;
+  const [hour, minute, second = "0", offsetHour = "0", offsetMinute = "0"] =
+    match.slice(2);
+  return (
+    Number(hour) < 24 &&
+    Number(minute) < 60 &&
+    Number(second) < 60 &&
+    Number(offsetHour) < 24 &&
+    Number(offsetMinute) < 60
+  );
+}
+
+function parsesAsJson(value: string) {
+  try {
+    return { value: JSON.parse(value) as unknown };
+  } catch {
+    return null;
+  }
+}
+
+/** What is wrong with an entered value of an editable type, or null. */
+export function metafieldValueProblem(
+  type: EditableMetafieldType,
+  value: string,
+): MetafieldValueProblem | null {
+  if (!value.trim()) return "blank";
+  if (
+    type === "json"
+      ? new TextEncoder().encode(value).length > metafieldJsonMaxBytes
+      : value.length > metafieldValueMaxLength
+  )
+    return "length";
+  switch (type) {
+    case "single_line_text_field":
+    case "multi_line_text_field":
+      return null;
+    case "number_integer":
+      return /^[+-]?\d+$/.test(value) &&
+        BigInt(value) <= integerLimit &&
+        BigInt(value) >= -integerLimit
+        ? null
+        : "format";
+    case "number_decimal":
+      return /^[+-]?\d{1,13}(\.\d{1,9})?$/.test(value) ? null : "format";
+    case "boolean":
+      return value === "true" || value === "false" ? null : "format";
+    case "date":
+      return isCalendarDate(value) ? null : "format";
+    case "date_time":
+      return isDateTime(value) ? null : "format";
+    case "json":
+      return parsesAsJson(value) ? null : "format";
+    default:
+      // Lists: Shopify checks the items against the definition.
+      return Array.isArray(parsesAsJson(value)?.value) ? null : "format";
+  }
+}
+
+/**
+ * Checks a metafield to copy against the one read from the source order. An
+ * unchanged value is Shopify's own and is not checked again.
+ */
+export function copiedMetafieldProblem(
+  source: OrderMetafield,
+  value: string,
+): MetafieldValueProblem | "read_only" | null {
+  if (value === source.value) return null;
+  if (!isEditableMetafieldType(source.type)) return "read_only";
+  return metafieldValueProblem(source.type, value);
+}
+
+/**
+ * Checks the final list of metafields to copy, as the user confirmed it,
+ * against those the source order offers now. Metafields may be left out and
+ * values of editable types changed; nothing else may differ.
+ */
+export function confirmMetafields(
+  source: OrderMetafield[],
+  confirmed: OrderMetafield[],
+):
+  | { metafields: OrderMetafield[]; problem?: never }
+  | { problem: "changed" | "invalid" } {
+  const seen = new Set<string>();
+  let changed = false;
+  for (const { namespace, key, type, value } of confirmed) {
+    const id = JSON.stringify([namespace, key]);
+    if (seen.has(id)) return { problem: "invalid" };
+    seen.add(id);
+    const read = source.find(
+      (metafield) => metafield.namespace === namespace && metafield.key === key,
+    );
+    if (!read || read.type !== type) {
+      changed = true;
+      continue;
+    }
+    const problem = copiedMetafieldProblem(read, value);
+    if (problem === "read_only") changed = true;
+    else if (problem) return { problem: "invalid" };
+  }
+  if (changed) return { problem: "changed" };
+  return {
+    metafields: confirmed.map(({ namespace, key, type, value }) => ({
+      namespace,
+      key,
+      type,
+      value,
+    })),
+  };
+}
+
 /** Characters of a metafield value shown before it is shortened. */
 export const metafieldPreviewLength = 100;
 
