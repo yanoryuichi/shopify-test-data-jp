@@ -18,22 +18,29 @@ import {
   AttributeEditor,
   AttributeList,
   ExcludedMetafields,
+  MetafieldEditor,
   MetafieldList,
   NoteField,
   NoteText,
   attributesReady,
+  confirmedMetafields,
+  metafieldRows as toMetafieldRows,
+  metafieldsReady,
   useAttributeRows,
   type AttributeRow,
+  type MetafieldRow,
 } from "../components/order-inputs";
 import { RunTargets } from "../components/run-targets";
 import { customerRunIdSchema } from "../customer-generation";
 import { currentSourceSearch } from "../order-duplication";
 import {
+  confirmMetafields,
   defaultInheritance,
   initialDuplicateInputs,
   orderAttributesSchema,
   orderNoteMaxLength,
   orderNoteSchema,
+  sourceMetafieldsMax,
   type Inheritance,
 } from "../order-inputs";
 import {
@@ -92,13 +99,16 @@ const jsonInput = (value: FormDataEntryValue | null | undefined) => {
   }
 };
 const tagsInputSchema = v.array(v.string());
-const metafieldsInputSchema = v.array(
-  v.object({
-    namespace: v.string(),
-    key: v.string(),
-    type: v.string(),
-    value: v.string(),
-  }),
+const metafieldsInputSchema = v.pipe(
+  v.array(
+    v.object({
+      namespace: v.string(),
+      key: v.string(),
+      type: v.string(),
+      value: v.string(),
+    }),
+  ),
+  v.maxLength(sourceMetafieldsMax),
 );
 
 const shippingAddressLabels = {
@@ -349,11 +359,13 @@ export const action = developmentStoreAction(
           if (order.tags.length) tags = order.tags;
         }
         if (inheritMetafields) {
-          // Read again here; they must be those the user confirmed.
-          if (
-            JSON.stringify(order.metafields) !==
-            JSON.stringify(confirmedMetafields.output)
-          ) {
+          // Read again here. Only values of editable types may differ, and
+          // metafields may be left out; nothing may be added.
+          const checked = confirmMetafields(
+            order.metafields,
+            confirmedMetafields.output,
+          );
+          if (checked.problem === "changed") {
             return Response.json(
               {
                 message:
@@ -362,7 +374,13 @@ export const action = developmentStoreAction(
               { status: 409 },
             );
           }
-          if (order.metafields.length) metafields = order.metafields;
+          if (checked.problem) {
+            return Response.json(
+              { message: "メタフィールドの値を正しく入力してください。" },
+              { status: 400 },
+            );
+          }
+          if (checked.metafields.length) metafields = checked.metafields;
         }
       }
       enqueueOrderJob(session.shop, id.output, {
@@ -531,6 +549,7 @@ function OrderForm({
   const makeRows = useAttributeRows();
   const [attributeRows, setAttributeRows] = useState<AttributeRow[]>([]);
   const [note, setNote] = useState("");
+  const [metafieldRows, setMetafieldRows] = useState<MetafieldRow[]>([]);
   const [inherit, setInherit] = useState<Inheritance>(defaultInheritance);
   // The choices and inputs start over whenever another source order is
   // found, or duplicating starts again. Edits for the same source are kept.
@@ -543,16 +562,24 @@ function OrderForm({
     setInherit(initial.inherit);
     setAttributeRows(makeRows(initial.attributes));
     setNote(initial.note);
+    setMetafieldRows(toMetafieldRows(sourceOrder.metafields));
   }
   const inheritedTags = sourceOrder && inherit.tags ? sourceOrder.tags : [];
-  const inheritedMetafields =
-    sourceOrder && inherit.metafields ? sourceOrder.metafields : [];
+  const metafieldChoices =
+    sourceOrder && inherit.metafields
+      ? confirmedMetafields(sourceOrder.metafields, metafieldRows)
+      : { copied: [], excluded: [] };
+  const inheritedMetafields = metafieldChoices.copied;
   const confirmedAttributes = attributeRows.map(({ key, value }) => ({
     key: key.trim(),
     value,
   }));
   const inputsReady =
-    attributesReady(attributeRows) && note.length <= orderNoteMaxLength;
+    attributesReady(attributeRows) &&
+    note.length <= orderNoteMaxLength &&
+    (!sourceOrder ||
+      !inherit.metafields ||
+      metafieldsReady(sourceOrder.metafields, metafieldRows));
   const [shippingAddress, setShippingAddress] = useState<
     "" | keyof typeof shippingAddressLabels
   >("");
@@ -859,7 +886,7 @@ function OrderForm({
                   sourceOrder.tooManyMetafields
                     ? "複製元のメタフィールドが多すぎるため引き継げません。"
                     : sourceOrder.metafields.length
-                      ? `引き継げるメタフィールド ${sourceOrder.metafields.length}件。値は確認画面に表示します。`
+                      ? `引き継げるメタフィールド ${sourceOrder.metafields.length}件。オンにすると値を編集したり、個別に引き継がないことを選べます。`
                       : "引き継げるメタフィールドはありません。"
                 }
                 checked={inherit.metafields}
@@ -870,13 +897,22 @@ function OrderForm({
                     ...current,
                     metafields: checked,
                   }));
+                  setMetafieldRows(toMetafieldRows(sourceOrder.metafields));
                 }}
               />
               {inherit.metafields && sourceOrder.metafields.length > 0 && (
-                <s-banner tone="warning">
-                  メタフィールドを引き継ぐと、その値を条件とするShopify
-                  Flowのワークフローや外部アプリの処理が実行される可能性があります。値はそのまま新しい注文に書き込むため、実在する個人情報を含むメタフィールドは引き継がないでください。
-                </s-banner>
+                <>
+                  <s-banner tone="warning">
+                    メタフィールドを引き継ぐと、その値を条件とするShopify
+                    Flowのワークフローや外部アプリの処理が実行される可能性があります。実在する個人情報を含むメタフィールドは引き継がず、入力欄にも実在する個人情報（氏名・住所・電話番号・メールアドレスなど）を入力しないでください。
+                  </s-banner>
+                  <MetafieldEditor
+                    metafields={sourceOrder.metafields}
+                    rows={metafieldRows}
+                    onChange={setMetafieldRows}
+                    disabled={busy}
+                  />
+                </>
               )}
               <ExcludedMetafields
                 excluded={sourceOrder.excludedMetafields}
@@ -1012,6 +1048,14 @@ function OrderForm({
                   {inherit.metafields ? "なし" : "引き継がない"}
                 </s-paragraph>
               )}
+              {metafieldChoices.excluded.length > 0 && (
+                <s-paragraph>
+                  引き継がないことを選んだメタフィールド{" "}
+                  {metafieldChoices.excluded
+                    .map(({ namespace, key }) => `${namespace}.${key}`)
+                    .join(", ")}
+                </s-paragraph>
+              )}
               <ExcludedMetafields
                 excluded={sourceOrder.excludedMetafields}
                 tooMany={sourceOrder.tooManyMetafields}
@@ -1072,7 +1116,16 @@ function OrderForm({
                 tags: JSON.stringify(inheritedTags),
                 inheritMetafields:
                   sourceOrder && inherit.metafields ? "true" : "",
-                metafields: JSON.stringify(inheritedMetafields),
+                metafields: JSON.stringify(
+                  inheritedMetafields.map(
+                    ({ namespace, key, type, value }) => ({
+                      namespace,
+                      key,
+                      type,
+                      value,
+                    }),
+                  ),
+                ),
                 shippingAddress: mode === "default" ? shippingAddress : "",
                 shippingMethodId:
                   mode === "default" && shippingMethod ? shippingMethodId : "",
