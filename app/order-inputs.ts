@@ -195,6 +195,8 @@ export function metafieldValueProblem(
     return "length";
   switch (type) {
     case "single_line_text_field":
+      // LF, CR and CRLF are refused; only multi-line text may break lines.
+      return /[\r\n]/.test(value) ? "format" : null;
     case "multi_line_text_field":
       return null;
     case "number_integer":

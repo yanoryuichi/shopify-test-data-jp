@@ -144,6 +144,8 @@ test("checks entered metafield values by type", () => {
   const valid: [Parameters<typeof metafieldValueProblem>[0], string][] = [
     ["single_line_text_field", "テスト"],
     ["multi_line_text_field", "一行目\n二行目"],
+    ["multi_line_text_field", "一行目\r二行目"],
+    ["multi_line_text_field", "一行目\r\n二行目"],
     ["number_integer", "-9007199254740991"],
     ["number_integer", "+10"],
     ["number_decimal", "9999999999999.999999999"],
@@ -171,6 +173,11 @@ test("checks entered metafield values by type", () => {
   ][] = [
     // Blank values are never turned into leaving the metafield out.
     ["single_line_text_field", " ", "blank"],
+    // Only multi-line text may break lines.
+    ["single_line_text_field", "一行目\n二行目", "format"],
+    ["single_line_text_field", "一行目\r二行目", "format"],
+    ["single_line_text_field", "一行目\r\n二行目", "format"],
+    ["single_line_text_field", "末尾\n", "format"],
     ["json", "", "blank"],
     ["list.date", "\n", "blank"],
     ["number_integer", "9007199254740992", "format"],
@@ -280,4 +287,19 @@ test("confirms metafields left out or edited, and nothing else", () => {
       { ...source[1], value: "gid://shopify/Product/6" },
     ]),
   ).toEqual({ problem: "changed" });
+
+  // Line breaks sent straight to the action are refused for single-line text.
+  const singleLine = {
+    namespace: "custom",
+    key: "label",
+    type: "single_line_text_field",
+    value: "一行",
+  };
+  for (const value of ["改\n行", "改\r行", "改\r\n行"])
+    expect(confirmMetafields([singleLine], [{ ...singleLine, value }])).toEqual(
+      { problem: "invalid" },
+    );
+  expect(
+    confirmMetafields(source, [{ ...source[0], value: "改\r\n行" }]),
+  ).toEqual({ metafields: [{ ...source[0], value: "改\r\n行" }] });
 });

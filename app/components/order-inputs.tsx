@@ -231,7 +231,7 @@ const valueHints: Partial<Record<EditableMetafieldType, string>> = {
 };
 
 const formatMessages: Record<EditableMetafieldType, string> = {
-  single_line_text_field: "値を入力してください。",
+  single_line_text_field: "改行を含めずに1行で入力してください。",
   multi_line_text_field: "値を入力してください。",
   number_integer: "整数を入力してください（±9,007,199,254,740,991の範囲）。",
   number_decimal: "数値を入力してください（整数部13桁・小数部9桁まで）。",
