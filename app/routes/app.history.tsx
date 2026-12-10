@@ -86,6 +86,12 @@ const targetsSchema = v.pipe(
 );
 
 type ActionResult = { message: string } | { recorded: number };
+type CleanupSnapshot = {
+  kind: keyof typeof kindLabels;
+  runId: string;
+  count: number;
+  confirmation: string;
+}[];
 
 export const action = developmentStoreAction(
   async ({ request }, { admin, session }) => {
@@ -166,27 +172,36 @@ export default function History() {
   const selectedRuns = runs.filter(
     (run) => selected.has(run.runId) && run.deletable,
   );
+  // What the dialog shows and submits is fixed when it opens, so a reload
+  // while it is open cannot change the confirmed targets. If they changed,
+  // the server rejects the stale confirmation.
+  const [confirming, setConfirming] = useState<CleanupSnapshot | null>(null);
   const counts = kindOrder
     .map((kind) => ({
       kind,
-      count: selectedRuns
-        .filter((run) => run.kind === kind)
-        .reduce((sum, run) => sum + (run.deletable?.count ?? 0), 0),
+      count: (confirming ?? [])
+        .filter((target) => target.kind === kind)
+        .reduce((sum, target) => sum + target.count, 0),
     }))
     .filter(({ count }) => count > 0);
-  const selectedKinds = new Set(selectedRuns.map(({ kind }) => kind));
+  const confirmingKinds = new Set(confirming?.map(({ kind }) => kind));
   const message =
     actionData && "message" in actionData ? actionData.message : undefined;
   const recorded =
     actionData && "recorded" in actionData ? actionData.recorded : undefined;
 
   // Selection is limited to the page shown.
-  useEffect(() => setSelected(new Set()), [page]);
+  useEffect(() => {
+    setSelected(new Set());
+    setConfirming(null);
+    modal.current?.hideOverlay?.();
+  }, [page]);
 
   // The dialog stays open on errors and closes once the deletion is recorded.
   useEffect(() => {
     if (!recorded) return;
     setSelected(new Set());
+    setConfirming(null);
     modal.current?.hideOverlay?.();
   }, [recorded]);
 
@@ -198,13 +213,18 @@ export default function History() {
       return next;
     });
 
-  const deleteSelected = () => {
+  const confirmSelected = () =>
+    setConfirming(
+      selectedRuns.flatMap(({ kind, runId, deletable }) =>
+        deletable ? [{ kind, runId, ...deletable }] : [],
+      ),
+    );
+
+  const deleteConfirmed = () => {
+    if (!confirming?.length) return;
     const form = new FormData();
-    for (const run of selectedRuns)
-      form.append(
-        "target",
-        `${run.kind}:${run.runId}:${run.deletable?.confirmation}`,
-      );
+    for (const { kind, runId, confirmation } of confirming)
+      form.append("target", `${kind}:${runId}:${confirmation}`);
     void submit(form, { method: "post" });
   };
 
@@ -248,6 +268,7 @@ export default function History() {
                   commandFor="confirm-bulk-cleanup"
                   command="--show"
                   disabled={busy || active || selectedRuns.length === 0}
+                  onClick={confirmSelected}
                 >
                   選択した生成データを削除
                 </s-button>
@@ -418,7 +439,7 @@ export default function History() {
               {message && <s-banner tone="critical">{message}</s-banner>}
               <s-paragraph>対象ストア {shop}</s-paragraph>
               <s-paragraph>
-                選択した生成実行 {selectedRuns.length}件
+                選択した生成実行 {confirming?.length ?? 0}件
               </s-paragraph>
               <s-unordered-list>
                 {counts.map(({ kind, count }) => (
@@ -430,17 +451,17 @@ export default function History() {
               <s-paragraph>
                 件数はアプリが生成を記録し、まだ削除していない対象です。注文→顧客→商品の順に削除します。Shopifyの削除条件などにより、削除できない対象があります。削除後は元に戻せません。
               </s-paragraph>
-              {selectedKinds.has("orders") && (
+              {confirmingKinds.has("orders") && (
                 <s-paragraph>
                   注文はテスト注文の場合だけ削除します。
                 </s-paragraph>
               )}
-              {selectedKinds.has("customers") && (
+              {confirmingKinds.has("customers") && (
                 <s-paragraph>
                   注文が残っている顧客は削除できません。関連する注文の生成実行も選ぶと、注文を先に削除します。
                 </s-paragraph>
               )}
-              {selectedKinds.has("products") && (
+              {confirmingKinds.has("products") && (
                 <s-paragraph>
                   商品と、商品のために生成した画像を削除します。この商品を使ったテスト注文は削除・変更しません。
                 </s-paragraph>
@@ -451,8 +472,8 @@ export default function History() {
               variant="primary"
               tone="critical"
               loading={busy}
-              disabled={busy || active || selectedRuns.length === 0}
-              onClick={deleteSelected}
+              disabled={busy || active || !confirming?.length}
+              onClick={deleteConfirmed}
             >
               削除を実行
             </s-button>

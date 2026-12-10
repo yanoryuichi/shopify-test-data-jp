@@ -470,3 +470,33 @@ test("does not delete selected runs while a generation job is in progress", asyn
   finishGenerationJob(job, "completed");
   expect(store.operations()).toEqual(["DevelopmentStorePlan"]);
 });
+
+test("rejects a stale confirmation when a target's deletion status changed, before any Shopify lookup", async () => {
+  const single = setup("status-change-cleanup", "customers");
+  const [row] = reserveCustomerRun(single.shop, single.runId, 1);
+  transitionCustomer(row, "completed", customerId(1));
+  const before = getCleanupPlan(single.shop, single.runId, "customers")!;
+  const [target] = getCleanupRows(single.shop, single.runId, "customers");
+  recordDeletion(single.shop, single.runId, "customers", target, "unknown");
+  const after = getCleanupPlan(single.shop, single.runId, "customers")!;
+  // Same target IDs, different deletion status.
+  expect(after.ids).toEqual(before.ids);
+  expect(after.confirmation).not.toBe(before.confirmation);
+  expect((await single.submit(before.confirmation)).status).toBe(409);
+  expect(single.graphql).toHaveBeenCalledTimes(1);
+  expect(single.statuses()).toEqual(["unknown"]);
+
+  const store = bulkStore("bulk-status-change");
+  const orders = store.orders([7]);
+  const customers = store.customers(1);
+  const confirmedOrders = store.target(orders);
+  const confirmedCustomers = store.target(customers);
+  const [order] = getCleanupRows(store.shop, orders.runId, "orders");
+  recordDeletion(store.shop, orders.runId, "orders", order, "blocked");
+  expect(
+    (await store.submit([confirmedOrders, confirmedCustomers])).status,
+  ).toBe(409);
+  expect(store.operations()).toEqual(["DevelopmentStorePlan"]);
+  expect(store.statuses(orders)).toEqual(["blocked"]);
+  expect(store.statuses(customers)).toEqual([null]);
+});

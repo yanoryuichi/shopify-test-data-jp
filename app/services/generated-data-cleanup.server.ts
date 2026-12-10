@@ -40,7 +40,11 @@ export function getCleanupPlan(shop: string, runId: string, kind: CleanupKind) {
         shop,
         runId,
         kind,
-        rows.map(({ position, id }) => [position, id]),
+        rows.map(({ position, id, deletionStatus }) => [
+          position,
+          id,
+          deletionStatus,
+        ]),
       ]),
     )
     .digest("hex");
