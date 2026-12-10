@@ -10,7 +10,7 @@ import { summarizeCustomerRun } from "./customer-generation.server";
 import { summarizeOrderRun } from "./order-generation.server";
 import { summarizeProductRun } from "./product-generation.server";
 
-const historyPageSize = 20;
+export const historyPageSize = 20;
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 

@@ -40,12 +40,22 @@ export function getCleanupPlan(shop: string, runId: string, kind: CleanupKind) {
         shop,
         runId,
         kind,
-        rows.map(({ position, id }) => [position, id]),
+        rows.map(({ position, id, deletionStatus }) => [
+          position,
+          id,
+          deletionStatus,
+        ]),
       ]),
     )
     .digest("hex");
   return { rows, ids, confirmation };
 }
+
+type CleanupPlan = NonNullable<ReturnType<typeof getCleanupPlan>>;
+export type CleanupTarget = { runId: string; kind: CleanupKind };
+
+// Orders go first so that customers whose orders were deleted can be deleted.
+const cleanupOrder: CleanupKind[] = ["orders", "customers", "products"];
 
 export async function cleanGeneratedData(
   admin: AdminApiContext,
@@ -54,56 +64,92 @@ export async function cleanGeneratedData(
   kind: CleanupKind,
   confirmation: string,
 ) {
+  return cleanSelectedGeneratedData(admin, shop, [
+    { runId, kind, confirmation },
+  ]);
+}
+
+/**
+ * Deletes the selected runs' recorded data in the order orders → customers →
+ * products. Every run must still match the plan the user confirmed.
+ */
+export async function cleanSelectedGeneratedData(
+  admin: AdminApiContext,
+  shop: string,
+  targets: (CleanupTarget & { confirmation: string })[],
+) {
   if (shopsInCleanup.has(shop) || hasRunningGenerationJob(shop))
     return "busy" as const;
-  const plan = getCleanupPlan(shop, runId, kind);
-  if (!plan || plan.confirmation !== confirmation) return "stale" as const;
+  if (new Set(targets.map(({ runId }) => runId)).size !== targets.length)
+    return "stale" as const;
+  const plans: { runId: string; kind: CleanupKind; plan: CleanupPlan }[] = [];
+  for (const { runId, kind, confirmation } of targets) {
+    const plan = getCleanupPlan(shop, runId, kind);
+    if (!plan || plan.confirmation !== confirmation) return "stale" as const;
+    plans.push({ runId, kind, plan });
+  }
+  if (!plans.length) return "stale" as const;
+  plans.sort(
+    (a, b) => cleanupOrder.indexOf(a.kind) - cleanupOrder.indexOf(b.kind),
+  );
   shopsInCleanup.add(shop);
   try {
-    const nodes = await readCleanupTargets(admin, kind, plan.ids);
-    for (const [index, row] of plan.rows.entries()) {
-      const node = nodes?.[index];
-      if (node === null) {
-        // An order outside the standard read window may be invisible even if it still exists.
-        const age = row.attemptedAt
-          ? Date.now() - row.attemptedAt.getTime()
-          : Infinity;
-        const orderInWindow = age >= 0 && age < orderLookupWindowMs;
-        recordDeletion(
-          shop,
-          runId,
-          kind,
-          row,
-          kind !== "orders" || orderInWindow ? "absent" : "unknown",
-        );
-        continue;
-      }
-
-      // Products are deleted on their own, even when orders refer to them.
-      const eligible =
-        kind === "orders"
-          ? node?.test
-          : kind === "customers"
-            ? node?.canDelete
-            : node && true;
-      if (eligible !== true) {
-        recordDeletion(
-          shop,
-          runId,
-          kind,
-          row,
-          eligible === false ? "blocked" : "unknown",
-        );
-        continue;
-      }
-
-      // After an interruption, a fresh lookup is required before trying again.
-      recordDeletion(shop, runId, kind, row, "unknown");
-      const result = await deleteGeneratedResource(admin, kind, row.id);
-      recordDeletion(shop, runId, kind, row, result);
-    }
+    // Each run is looked up just before its deletion, after the runs before it.
+    for (const { runId, kind, plan } of plans)
+      await cleanRun(admin, shop, runId, kind, plan);
     return "recorded" as const;
   } finally {
     shopsInCleanup.delete(shop);
+  }
+}
+
+async function cleanRun(
+  admin: AdminApiContext,
+  shop: string,
+  runId: string,
+  kind: CleanupKind,
+  plan: CleanupPlan,
+) {
+  const nodes = await readCleanupTargets(admin, kind, plan.ids);
+  for (const [index, row] of plan.rows.entries()) {
+    const node = nodes?.[index];
+    if (node === null) {
+      // An order outside the standard read window may be invisible even if it still exists.
+      const age = row.attemptedAt
+        ? Date.now() - row.attemptedAt.getTime()
+        : Infinity;
+      const orderInWindow = age >= 0 && age < orderLookupWindowMs;
+      recordDeletion(
+        shop,
+        runId,
+        kind,
+        row,
+        kind !== "orders" || orderInWindow ? "absent" : "unknown",
+      );
+      continue;
+    }
+
+    // Products are deleted on their own, even when orders refer to them.
+    const eligible =
+      kind === "orders"
+        ? node?.test
+        : kind === "customers"
+          ? node?.canDelete
+          : node && true;
+    if (eligible !== true) {
+      recordDeletion(
+        shop,
+        runId,
+        kind,
+        row,
+        eligible === false ? "blocked" : "unknown",
+      );
+      continue;
+    }
+
+    // After an interruption, a fresh lookup is required before trying again.
+    recordDeletion(shop, runId, kind, row, "unknown");
+    const result = await deleteGeneratedResource(admin, kind, row.id);
+    recordDeletion(shop, runId, kind, row, result);
   }
 }
