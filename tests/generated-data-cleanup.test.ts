@@ -18,6 +18,7 @@ import {
 } from "../app/db/generated-customers.server";
 import {
   getCleanupRows,
+  recordDeletion,
   type CleanupKind,
 } from "../app/db/generated-data-cleanup.server";
 import {
@@ -25,10 +26,16 @@ import {
   transitionOrder,
 } from "../app/db/generated-orders.server";
 import {
+  getProductRun,
+  transitionProduct,
+} from "../app/db/generated-products.server";
+import {
   claimGenerationJob,
   enqueueOrderJob,
+  enqueueProductJob,
   finishGenerationJob,
 } from "../app/db/generation-jobs.server";
+import { action as bulkAction } from "../app/routes/app.history";
 import Cleanup, { action, loader } from "../app/routes/app.history_.cleanup";
 import {
   getCleanupPlan,
@@ -268,4 +275,198 @@ test("prevents a simultaneous delete or generation job in the same shop", async 
   expect((await first).status).toBe(303);
   expect(store.statuses()).toEqual(["absent"]);
   expect(claimGenerationJob(getShopsInCleanup())?.runId).toBe(queuedRun);
+});
+
+const productId = (number: number) => `gid://shopify/Product/${number}`;
+
+function bulkStore(name: string) {
+  const shop = `${name}.myshopify.com`;
+  const graphql = vi.fn<AdminApiContext["graphql"]>();
+  const operations = () =>
+    graphql.mock.calls.map(([query, options]) => {
+      const name = /(?:query|mutation) (\w+)/.exec(String(query))?.[1];
+      const id = options?.variables?.id;
+      return id ? `${name} ${id}` : name;
+    });
+  return {
+    shop,
+    graphql,
+    operations,
+    customers(count: number) {
+      const runId = randomUUID();
+      for (const row of reserveCustomerRun(shop, runId, count))
+        transitionCustomer(row, "completed", customerId(row.position));
+      return { runId, kind: "customers" as const };
+    },
+    orders(ids: number[]) {
+      const runId = randomUUID();
+      enqueueOrderJob(shop, runId, { mode: "generate", count: ids.length });
+      const job = claimGenerationJob()!;
+      expect(job.runId).toBe(runId);
+      for (const [index, row] of getOrderRun(shop, runId).entries())
+        transitionOrder(
+          transitionOrder(row, "creating")!,
+          "completed",
+          orderId(ids[index]),
+        );
+      finishGenerationJob(job, "completed");
+      return { runId, kind: "orders" as const };
+    },
+    product(id: number) {
+      const runId = randomUUID();
+      enqueueProductJob(shop, runId, {
+        mode: "generate",
+        title: "テスト商品",
+        price: "1000",
+        currencyCode: "JPY",
+      });
+      const job = claimGenerationJob()!;
+      expect(job.runId).toBe(runId);
+      transitionProduct(
+        getProductRun(shop, runId)!,
+        "completed",
+        productId(id),
+      );
+      finishGenerationJob(job, "completed");
+      return { runId, kind: "products" as const };
+    },
+    target(
+      { runId, kind }: { runId: string; kind: CleanupKind },
+      confirmation = getCleanupPlan(shop, runId, kind)?.confirmation,
+    ) {
+      return `${kind}:${runId}:${confirmation}`;
+    },
+    async submit(targets: string[]) {
+      vi.mocked(authenticate.admin).mockResolvedValueOnce({
+        admin: { graphql },
+        session: { shop },
+      } as unknown as Awaited<ReturnType<typeof authenticate.admin>>);
+      graphql.mockResolvedValueOnce(devStore());
+      const body = new URLSearchParams();
+      for (const target of targets) body.append("target", target);
+      body.append("shop", "untrusted.myshopify.com");
+      const request = new Request(
+        "https://app.example/app/history?host=example",
+        {
+          method: "POST",
+          body,
+        },
+      );
+      return (await bulkAction({ request } as ActionFunctionArgs)) as Response;
+    },
+    statuses({ runId, kind }: { runId: string; kind: CleanupKind }) {
+      return getCleanupRows(shop, runId, kind).map(
+        ({ deletionStatus }) => deletionStatus,
+      );
+    },
+  };
+}
+
+const deleted = (key: string, idKey: string, id: string) =>
+  Response.json({ data: { [key]: { [idKey]: id, userErrors: [] } } });
+
+test("deletes the selected runs in the order orders, customers, products and looks up customers after their orders", async () => {
+  const store = bulkStore("bulk-cleanup");
+  const product = store.product(1);
+  const customers = store.customers(2);
+  const orders = store.orders([1, 2]);
+  const untouched = store.customers(1);
+  // Selected in display order; deletion follows the dependency order.
+  const pending = store.submit([
+    store.target(product),
+    store.target(customers),
+    store.target(orders),
+  ]);
+  store.graphql
+    .mockResolvedValueOnce(
+      lookup("orders", [
+        { id: orderId(1), test: true },
+        { id: orderId(2), test: true },
+      ]),
+    )
+    .mockResolvedValueOnce(deleted("orderDelete", "deletedId", orderId(1)))
+    .mockResolvedValueOnce(
+      Response.json({
+        data: { orderDelete: { deletedId: null, userErrors: [{ code: "x" }] } },
+      }),
+    )
+    .mockResolvedValueOnce(
+      lookup("customers", [
+        { id: customerId(1), canDelete: true },
+        { id: customerId(2), canDelete: false },
+      ]),
+    )
+    .mockResolvedValueOnce(
+      deleted("customerDelete", "deletedCustomerId", customerId(1)),
+    )
+    .mockResolvedValueOnce(lookup("products", [{ id: productId(1) }]))
+    .mockResolvedValueOnce(
+      deleted("productDelete", "deletedProductId", productId(1)),
+    );
+  const response = await pending;
+  expect(response.status).toBe(200);
+  expect(store.operations()).toEqual([
+    "DevelopmentStorePlan",
+    "CleanupOrders",
+    `DeleteGeneratedOrder ${orderId(1)}`,
+    `DeleteGeneratedOrder ${orderId(2)}`,
+    "CleanupCustomers",
+    `DeleteGeneratedCustomer ${customerId(1)}`,
+    "CleanupProducts",
+    `DeleteGeneratedProduct ${productId(1)}`,
+  ]);
+  expect(store.statuses(orders)).toEqual(["deleted", "rejected"]);
+  expect(store.statuses(customers)).toEqual(["deleted", "blocked"]);
+  expect(store.statuses(product)).toEqual(["deleted"]);
+  expect(store.statuses(untouched)).toEqual([null]);
+  expect(getCleanupPlan(store.shop, product.runId, "products")).toBeUndefined();
+});
+
+test("rejects the whole selection before Shopify data access when any run changed", async () => {
+  const store = bulkStore("bulk-stale");
+  const customers = store.customers(2);
+  const orders = store.orders([3]);
+  const confirmed = store.target(customers);
+  const [first] = getCleanupRows(store.shop, customers.runId, "customers");
+  recordDeletion(store.shop, customers.runId, "customers", first, "absent");
+  expect((await store.submit([store.target(orders), confirmed])).status).toBe(
+    409,
+  );
+  expect(
+    (
+      await store.submit([
+        store.target(orders),
+        store.target(customers, "0".repeat(64)),
+      ])
+    ).status,
+  ).toBe(409);
+  const duplicate = store.target(orders);
+  expect((await store.submit([duplicate, duplicate])).status).toBe(409);
+  expect((await store.submit([])).status).toBe(400);
+  expect((await store.submit(["orders:not-a-run:x"])).status).toBe(400);
+  expect(
+    (await store.submit(Array.from({ length: 21 }, () => duplicate))).status,
+  ).toBe(400);
+  const foreign = bulkStore("bulk-foreign");
+  expect((await foreign.submit([store.target(orders)])).status).toBe(409);
+  expect(
+    store.operations().every((name) => name === "DevelopmentStorePlan"),
+  ).toBe(true);
+  expect(foreign.operations()).toEqual(["DevelopmentStorePlan"]);
+  expect(store.statuses(orders)).toEqual([null]);
+  expect(store.statuses(customers)).toEqual(["absent", null]);
+});
+
+test("does not delete selected runs while a generation job is in progress", async () => {
+  const store = bulkStore("bulk-busy");
+  const customers = store.customers(1);
+  const target = store.target(customers);
+  const queued = randomUUID();
+  enqueueOrderJob(store.shop, queued, { mode: "generate", count: 1 });
+  const job = claimGenerationJob()!;
+  expect(job.runId).toBe(queued);
+  expect((await store.submit([target])).status).toBe(409);
+  expect(getCleanupPlan(store.shop, queued, "orders")).toBeUndefined();
+  finishGenerationJob(job, "completed");
+  expect(store.operations()).toEqual(["DevelopmentStorePlan"]);
 });
