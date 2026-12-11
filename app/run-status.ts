@@ -256,6 +256,9 @@ export const jobErrorSummaries: Record<string, string> = {
   customer_address: "テスト顧客に住所が登録されていませんでした。",
   address_restore: "テスト顧客の既定の住所を元に戻せませんでした。",
   missing_variant: "利用できる商品バリエーションがありません。",
+  line_item_unavailable:
+    "指定した商品バリエーションの一部を利用できなくなりました。",
+  line_item_changed: "指定した商品の価格などが確認時から変わりました。",
   uninstalled: "アプリのアンインストールにより停止しました。",
   email_erased: "受信先メールアドレスを消去したため、再開できません。",
   product_access: "商品生成に必要なアクセス権限を確認できませんでした。",

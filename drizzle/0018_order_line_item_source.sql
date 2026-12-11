@@ -1,0 +1,1 @@
+ALTER TABLE `generation_job` ADD `lineItemSource` text;

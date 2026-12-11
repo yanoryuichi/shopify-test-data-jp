@@ -3,6 +3,7 @@ import type { AdminApiContext } from "@shopify/shopify-app-react-router/server";
 import * as v from "valibot";
 
 import { getGeneratedCustomerIds } from "../db/generated-customers.server";
+import { getGeneratedProductIds } from "../db/generated-products.server";
 import {
   assignOrderCustomer,
   getLastOrderAttempt,
@@ -16,7 +17,9 @@ import {
   saveRestoreAddress,
 } from "../db/generation-jobs.server";
 import { restoreAddressList } from "../db/schema";
+import { checkConfirmedLines } from "../order-products";
 import { makeTestShippingAddress } from "./order-shipping-address.server";
+import { readOrderVariants } from "./shopify/order-products.server";
 import {
   createTestOrder,
   findTestOrder,
@@ -106,6 +109,35 @@ function finishOrderJob(
 }
 
 type OrderRow = ReturnType<typeof getOrderRun>[number];
+
+/**
+ * Checks chosen line items against the store before an order is made: every
+ * variant must still exist at the confirmed price, in the same currency and
+ * as the same kind of product. Nothing is ever replaced.
+ */
+async function checkChosenLines(admin: AdminApiContext, job: GenerationJob) {
+  const lineItems = job.lineItems ?? [];
+  const { variants, currencyCode } = await readOrderVariants(
+    admin,
+    lineItems.map(({ variantId }) => variantId),
+    getGeneratedProductIds(job.shop),
+  );
+  // The prices were confirmed in the currency recorded with the job.
+  const checked = checkConfirmedLines(
+    lineItems.map(({ variantId, quantity, unitPrice, testProduct }) => ({
+      variantId,
+      quantity,
+      unitPrice: unitPrice ?? "",
+      currencyCode: job.currencyCode ?? "",
+      testProduct: testProduct ?? false,
+    })),
+    variants,
+  );
+  if (checked.problem === "unavailable") return "line_item_unavailable";
+  if (checked.problem || currencyCode !== job.currencyCode)
+    return "line_item_changed";
+  return null;
+}
 
 /** A shuffled copy; casual randomness is enough for test data. */
 export function shuffle<T>(items: T[], random = Math.random) {
@@ -294,11 +326,13 @@ export async function processOrderJob(
     // The inputs are gone: the rest cannot be made like the others.
     if (job.customAttributesErased) return await finish("uninstalled");
 
-    // Also confirms the scopes, so it runs for copied line items as well.
+    // Also confirms the scopes, so it runs for given line items as well.
+    // Only runs recorded before line items were chosen use the variant.
     const variantId = await getOrderGenerationVariant(admin);
     const lineItems =
       job.lineItems ?? (variantId ? [{ variantId, quantity: 1 }] : []);
     if (!lineItems.length) return await finish("missing_variant");
+    const chosen = job.lineItemSource === "selected";
 
     const assignment = await assignCustomers(admin, job, run, pending);
     if ("error" in assignment) return await finish(assignment.error);
@@ -313,14 +347,20 @@ export async function processOrderJob(
       const customer = assignment.customers.get(row.position)!;
       if (job.shippingAddress === "generated")
         await prepareRestore(customer.id);
+      // Each order uses the line items as confirmed, or none is made.
+      const changed = chosen ? await checkChosenLines(admin, job) : null;
       // Stopped while waiting, while reading the address or by an earlier
       // order: the stop stays.
       if (!isGenerationJobRunning(job.shop, job.runId)) return;
+      if (changed) return await finish(changed);
       const claimed = transitionOrder(row, "creating");
       if (!claimed) continue;
       const result = await createTestOrder(admin, {
         customerId: customer.id,
-        lineItems,
+        lineItems: lineItems.map(({ variantId, quantity }) => ({
+          variantId,
+          quantity,
+        })),
         tag: orderTag(row),
         processedAt: job.processedAt,
         customAttributes: job.customAttributes,

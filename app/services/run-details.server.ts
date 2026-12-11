@@ -102,8 +102,25 @@ export function describeRunJob(job: GenerationJob | undefined | null) {
   if (job.kind === "orders")
     return {
       kind: job.kind,
-      duplicated: !!job.lineItems,
+      // Runs recorded before line items were chosen have no source; their
+      // line items, if any, were copied.
+      lineItemSource:
+        job.lineItemSource ?? (job.lineItems ? "duplicate" : "auto"),
       lineItemCount: job.lineItems?.length ?? 0,
+      // The chosen line items as confirmed, with the price at confirmation.
+      chosenLines:
+        job.lineItemSource === "selected"
+          ? (job.lineItems ?? []).map(
+              ({ label, sku, quantity, unitPrice, testProduct }) => ({
+                label: label ?? "",
+                sku: sku ?? null,
+                quantity,
+                unitPrice: unitPrice ?? "0",
+                testProduct: testProduct ?? false,
+              }),
+            )
+          : [],
+      currencyCode: job.currencyCode,
       processedAt: job.processedAt?.toISOString() ?? null,
       customerSelected: !!job.customerId,
       customAttributes: job.customAttributes ?? [],

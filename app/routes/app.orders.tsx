@@ -31,6 +31,12 @@ import {
   type MetafieldRow,
 } from "../components/order-inputs";
 import {
+  AddProductsButton,
+  ChosenLinesTable,
+  NormalProductWarning,
+  OrderLinesEditor,
+} from "../components/order-products";
+import {
   RunConditionRows,
   formatPrice,
   formatShippingLine,
@@ -48,6 +54,18 @@ import {
   RunItemsTable,
 } from "../components/run-view";
 import { customerRunIdSchema } from "../customer-generation";
+import { getGeneratedProductIds } from "../db/generated-products.server";
+import {
+  checkConfirmedLines,
+  confirmedLines,
+  confirmedLinesSchema,
+  orderLinesMax,
+  orderLinesReady,
+  orderQuantityMax,
+  variantLabel,
+  type OrderLine,
+} from "../order-products";
+import { readOrderVariants } from "../services/shopify/order-products.server";
 import { currentSourceSearch } from "../order-duplication";
 import {
   confirmMetafields,
@@ -308,8 +326,62 @@ export const action = developmentStoreAction(
         shippingLine = { title, amount, currencyCode };
       }
       let lineItems: OrderLineItem[] | undefined;
+      let currencyCode: string | undefined;
       let tags: string[] | undefined;
       let metafields: OrderMetafield[] | undefined;
+      if (!source) {
+        // New orders use the variants the user chose; none is picked here.
+        const lines = v.safeParse(
+          confirmedLinesSchema,
+          jsonInput(form?.get("lineItems")),
+        );
+        if (!lines.success) {
+          return Response.json(
+            {
+              message: `商品バリエーションを1〜${orderLinesMax}行選び、数量を1〜${orderQuantityMax}の整数で指定してください。通貨の異なる商品は同じ注文に含められません。`,
+            },
+            { status: 400 },
+          );
+        }
+        // Read again here: the variants must exist in this store at the
+        // confirmed price and be the same kind of product.
+        let current: Awaited<ReturnType<typeof readOrderVariants>>;
+        try {
+          current = await readOrderVariants(
+            admin,
+            lines.output.map(({ variantId }) => variantId),
+            getGeneratedProductIds(session.shop),
+          );
+        } catch (error) {
+          if (error instanceof Response && error.status !== 403) throw error;
+          return Response.json(
+            {
+              message:
+                "商品を確認できませんでした。時間をおいて再度お試しください。",
+            },
+            { status: 503 },
+          );
+        }
+        const checked = checkConfirmedLines(lines.output, current.variants);
+        if (checked.problem) {
+          return Response.json(
+            {
+              message:
+                checked.problem === "unavailable"
+                  ? "選んだ商品バリエーションの一部が見つかりません。削除された可能性があります。商品を選び直してください。"
+                  : checked.problem === "price"
+                    ? "選んだ商品の価格が変更されました。商品を削除して追加し直し、確認し直してください。"
+                    : checked.problem === "kind"
+                      ? "選んだ商品のテスト商品・通常商品の区分が変わりました。商品を削除して追加し直し、確認し直してください。"
+                      : "ストアの通貨が確認時から変わりました。商品を削除して追加し直し、確認し直してください。",
+            },
+            { status: 409 },
+          );
+        }
+        lineItems = checked.lineItems;
+        // The currency the prices were confirmed in, checked above.
+        currencyCode = lines.output[0].currencyCode;
+      }
       if (source) {
         // The line items are read again here, never taken from the client.
         const sourceId = v.safeParse(sourceOrderIdSchema, source);
@@ -385,6 +457,8 @@ export const action = developmentStoreAction(
         count: count.output,
         customerId,
         lineItems,
+        lineItemSource: source ? "duplicate" : "selected",
+        currencyCode,
         processedAt,
         customAttributes: attributes.output.length
           ? attributes.output
@@ -429,6 +503,10 @@ const jobMessages: Partial<
     "テスト顧客の既定の住所を元に戻せませんでした。処理を再開すると、元に戻す処理を再試行します。",
   missing_variant:
     "利用できる商品バリエーションがありません。商品生成でテスト商品を作成するか、Shopify管理画面で商品を用意してください。",
+  line_item_unavailable:
+    "指定した商品バリエーションの一部が削除されたか、利用できなくなったため、処理を停止しました。別の商品には置き換えません。商品を選び直す場合は、新しく注文を生成してください。",
+  line_item_changed:
+    "指定した商品の価格、テスト商品・通常商品の区分、またはストアの通貨が確認時から変わったため、処理を停止しました。確認時と同じ条件に戻すと再開できます。条件を変える場合は、新しく注文を生成してください。",
   processing: "処理を続行できませんでした。記録済みの進捗から再開できます。",
   throttled:
     "Shopify APIの利用制限に達しました。しばらく待ってから再開してください。",
@@ -580,6 +658,8 @@ function OrderForm({
     (!sourceOrder ||
       !inherit.metafields ||
       metafieldsReady(sourceOrder.metafields, metafieldRows));
+  const [lines, setLines] = useState<OrderLine[]>([]);
+  const [productDialogOpened, setProductDialogOpened] = useState(0);
   const [shippingAddress, setShippingAddress] = useState<
     "" | keyof typeof shippingAddressLabels
   >("");
@@ -591,7 +671,9 @@ function OrderForm({
     shippingMethods.find(({ id }) => id === shippingMethodId) ?? null;
   const shippingReady = !shippingMethodId || !!shippingMethod;
   const ready =
-    (mode === "default" ? shippingReady : !!sourceOrder?.items.length) &&
+    (mode === "default"
+      ? shippingReady && orderLinesReady(lines)
+      : !!sourceOrder?.items.length) &&
     processedReady &&
     inputsReady;
   const loadShipping = shipping.load;
@@ -657,7 +739,7 @@ function OrderForm({
           <s-choice value="default">
             新規作成
             <s-text slot="details">
-              既存の商品バリエーションを使い、1注文につき商品1点のテスト注文を作成します。
+              商品バリエーションと数量を選んで、テスト注文を作成します。
             </s-text>
           </s-choice>
           <s-choice value="duplicate">
@@ -874,10 +956,21 @@ function OrderForm({
       </Card>
       {mode === "default" && (
         <>
-          <Card heading="商品構成">
-            <s-paragraph>
-              既存の商品バリエーションから自動で選び、1注文につき商品1点のテスト注文を作成します。
-            </s-paragraph>
+          <Card
+            heading="商品構成"
+            action={
+              <AddProductsButton
+                disabled={busy || lines.length >= orderLinesMax}
+                onOpen={() => setProductDialogOpened((count) => count + 1)}
+              />
+            }
+          >
+            <OrderLinesEditor
+              lines={lines}
+              onChange={setLines}
+              disabled={busy}
+              openSignal={productDialogOpened}
+            />
           </Card>
           <Card heading="配送">
             <s-stack gap="base">
@@ -1187,9 +1280,22 @@ function OrderForm({
               </s-paragraph>
             </>
           ) : (
-            <s-paragraph>
-              既存の商品バリエーションを使い、1注文につき商品1点のテスト注文を作成します。
-            </s-paragraph>
+            <>
+              <s-paragraph>商品構成（全件同じ）</s-paragraph>
+              <ChosenLinesTable
+                lines={lines.map((line) => ({
+                  label: variantLabel(line),
+                  sku: line.sku,
+                  quantity: Number(line.quantity),
+                  unitPrice: line.price,
+                  testProduct: line.testProduct,
+                }))}
+                currencyCode={lines[0]?.currencyCode ?? "JPY"}
+              />
+              {lines.some(({ testProduct }) => !testProduct) && (
+                <NormalProductWarning />
+              )}
+            </>
           )}
           {confirmedAttributes.length > 0 ? (
             <>
@@ -1217,6 +1323,10 @@ function OrderForm({
                 count,
                 customerId: customer?.id ?? "",
                 sourceOrderId: sourceOrder?.id ?? "",
+                lineItems:
+                  mode === "default"
+                    ? JSON.stringify(confirmedLines(lines))
+                    : "",
                 processedAt: processedAt ? processedInput : "",
                 customAttributes: JSON.stringify(confirmedAttributes),
                 note,

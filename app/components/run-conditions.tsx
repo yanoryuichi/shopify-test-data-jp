@@ -1,7 +1,9 @@
 import type { OrderShippingLine } from "../db/schema";
 import { formatJstLabel } from "../order-processed-at";
+import { formatPrice } from "../order-products";
 import type { RunConditions } from "../services/run-details.server";
 import { AttributeList, NoteText } from "./order-inputs";
+import { ChosenLinesTable } from "./order-products";
 import { ConditionRow, FormRows } from "./run-view";
 
 export const shippingAddressLabels = {
@@ -9,16 +11,7 @@ export const shippingAddressLabels = {
   generated: "注文ごとに架空の住所を生成（テスト用・配送不可）",
 } as const;
 
-export function formatPrice(amount: string, currency: string) {
-  try {
-    return new Intl.NumberFormat("ja-JP", {
-      style: "currency",
-      currency,
-    }).format(Number(amount));
-  } catch {
-    return `${amount} ${currency}`;
-  }
-}
+export { formatPrice };
 
 export const formatShippingLine = ({
   title,
@@ -50,7 +43,9 @@ export function RunConditionRows({
     <FormRows>
       {conditions?.kind === "orders" && (
         <ConditionRow label="作成方法">
-          {conditions.duplicated ? "既存注文の複製" : "新規作成"}
+          {conditions.lineItemSource === "duplicate"
+            ? "既存注文の複製"
+            : "新規作成"}
         </ConditionRow>
       )}
       {conditions?.kind === "products" ? (
@@ -87,7 +82,7 @@ export function RunConditionRows({
               ? "指定したテスト顧客"
               : "自動で選択（注文ごとに別の顧客）"}
           </ConditionRow>
-          {conditions.duplicated ? (
+          {conditions.lineItemSource === "duplicate" ? (
             <>
               <ConditionRow label="商品構成">
                 {`複製元の明細 ${conditions.lineItemCount}件（現在の商品価格）`}
@@ -104,7 +99,14 @@ export function RunConditionRows({
           ) : (
             <>
               <ConditionRow label="商品構成">
-                既存の商品1点（自動で選択）
+                {conditions.lineItemSource === "selected" ? (
+                  <ChosenLinesTable
+                    lines={conditions.chosenLines}
+                    currencyCode={conditions.currencyCode ?? "JPY"}
+                  />
+                ) : (
+                  "既存の商品1点（自動で選択）"
+                )}
               </ConditionRow>
               <ConditionRow label="配送先">
                 {conditions.shippingAddress

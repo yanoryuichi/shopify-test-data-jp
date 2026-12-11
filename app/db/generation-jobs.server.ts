@@ -25,6 +25,7 @@ import {
   type OrderAttribute,
   type OrderMetafield,
   type OrderLineItem,
+  type orderLineItemSources,
   type OrderShippingLine,
   type orderShippingAddresses,
 } from "./schema";
@@ -144,6 +145,9 @@ export function enqueueOrderJob(
         count: number;
         customerId?: string;
         lineItems?: OrderLineItem[];
+        lineItemSource?: (typeof orderLineItemSources)[number];
+        // Store currency of the chosen line items' prices.
+        currencyCode?: string;
         processedAt?: Date;
         customAttributes?: OrderAttribute[];
         note?: string;
@@ -172,6 +176,8 @@ export function enqueueOrderJob(
             mode: "generate",
             customerId: request.customerId,
             lineItems: request.lineItems,
+            lineItemSource: request.lineItemSource,
+            currencyCode: request.currencyCode,
             processedAt: request.processedAt,
             customAttributes: request.customAttributes,
             note: request.note,

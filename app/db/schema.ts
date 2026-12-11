@@ -7,7 +7,17 @@ import {
   text,
 } from "drizzle-orm/sqlite-core";
 
-export type OrderLineItem = { variantId: string; quantity: number };
+export type OrderLineItem = {
+  variantId: string;
+  quantity: number;
+  // Set for chosen variants only: what the user confirmed, kept so that a
+  // resumed run can tell a changed price and the run can be shown later.
+  label?: string;
+  sku?: string | null;
+  unitPrice?: string;
+  testProduct?: boolean;
+};
+export const orderLineItemSources = ["duplicate", "selected"] as const;
 export type OrderAttribute = { key: string; value: string };
 export type OrderMetafield = {
   namespace: string;
@@ -126,6 +136,8 @@ export const generationJobTable = sqliteTable(
         "customer_address",
         "address_restore",
         "missing_variant",
+        "line_item_unavailable",
+        "line_item_changed",
         "uninstalled",
         "email_erased",
         "product_access",
@@ -142,9 +154,13 @@ export const generationJobTable = sqliteTable(
     baseEmailErased: integer({ mode: "boolean" }).notNull().default(false),
     // Customer chosen for an order run. Empty when the worker picks one.
     customerId: text(),
-    // Variants and quantities copied from a source order. Empty for the
-    // default single-variant orders. The source order itself is not stored.
+    // Variants and quantities copied from a source order or chosen by the
+    // user. Empty for runs recorded before choosing, which used one variant
+    // picked by the worker. The source order itself is not stored.
     lineItems: text({ mode: "json" }).$type<OrderLineItem[]>(),
+    // Where the line items came from. Empty for runs recorded before it,
+    // whose line items, if any, were copied.
+    lineItemSource: text({ enum: orderLineItemSources }),
     // Processed date given to every order of the run. Empty for the current
     // time at creation.
     processedAt: integer({ mode: "timestamp_ms" }),
@@ -172,7 +188,8 @@ export const generationJobTable = sqliteTable(
       OrderRestoreAddress | OrderRestoreAddress[]
     >(),
     // Title and price of a generated product, as confirmed by the user. The
-    // price is a decimal string in the store currency recorded with it.
+    // price is a decimal string in the store currency recorded with it. The
+    // currency is also recorded for the prices of chosen order line items.
     productTitle: text(),
     productPrice: text(),
     currencyCode: text(),
