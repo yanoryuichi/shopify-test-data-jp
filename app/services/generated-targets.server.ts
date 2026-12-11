@@ -5,7 +5,10 @@ import {
   isRemoved,
   type CleanupKind,
 } from "../db/generated-data-cleanup.server";
-import { readResourceLabels } from "./shopify/resource-labels.server";
+import {
+  formatResourceLabel,
+  readResourceLabels,
+} from "./shopify/resource-labels.server";
 
 type Run = { runId: string; kind: CleanupKind };
 
@@ -39,7 +42,9 @@ export async function getRunTargets(
   return recorded.map(({ rows }) =>
     rows.map(({ id, position, deletionStatus }) => ({
       position,
-      label: labels.get(id) ?? `ID ${id.split("/").at(-1)}`,
+      label: labels.has(id)
+        ? formatResourceLabel(labels.get(id)!)
+        : `ID ${id.split("/").at(-1)}`,
       deletionStatus,
     })),
   );

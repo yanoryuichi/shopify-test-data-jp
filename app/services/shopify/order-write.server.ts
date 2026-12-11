@@ -15,6 +15,7 @@ import {
   sdkQueryError,
   writeShopifyResource,
 } from "./resource-write.server";
+import { familyFirstName } from "./resource-labels.server";
 
 const orderInputQuery = `#graphql
   query OrderGenerationInputs {
@@ -412,9 +413,10 @@ export async function searchGeneratedCustomers(
       ];
       if (!candidates.some((value) => normalize(value).includes(needle)))
         continue;
+      const name = familyFirstName(node) ?? displayName;
       matches.push({
         id: node.id,
-        label: email ? `${displayName}（${email}）` : displayName,
+        label: email ? `${name}（${email}）` : name,
       });
     }
   }

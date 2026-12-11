@@ -4,7 +4,14 @@ import type { AdminApiContext } from "@shopify/shopify-app-react-router/server";
 import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
-import type { ActionFunctionArgs } from "react-router";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import {
+  createStaticHandler,
+  createStaticRouter,
+  StaticRouterProvider,
+  type ActionFunctionArgs,
+} from "react-router";
 import { afterAll, expect, test, vi } from "vitest";
 import * as v from "valibot";
 
@@ -26,7 +33,7 @@ import {
   getGenerationJob,
   recoverRunningJobs,
 } from "../app/db/generation-jobs.server";
-import { action, loader } from "../app/routes/app.customers";
+import Customers, { action, loader } from "../app/routes/app.customers";
 import {
   generateCustomers,
   retryCustomerAddresses,
@@ -206,6 +213,30 @@ test("uses only the authenticated shop and rejects out-of-range counts at the ro
     completed: 1,
     total: 1,
   });
+
+  // The accepted run replaces the form with its result.
+  const handler = createStaticHandler([
+    { path: "/app/customers", Component: Customers, loader },
+  ]);
+  const render = async (url: string) => {
+    const context = await handler.query(new Request(url));
+    if (context instanceof Response)
+      throw new Error("Expected the customers route to render");
+    return renderToStaticMarkup(
+      createElement(StaticRouterProvider, {
+        router: createStaticRouter(handler.dataRoutes, context),
+        context,
+        hydrate: false,
+      }),
+    );
+  };
+  const resultMarkup = await render(location);
+  expect(resultMarkup).toContain("顧客の生成が完了しました");
+  expect(resultMarkup).toContain("住所登録済み");
+  expect(resultMarkup).not.toContain("内容を確認");
+  const formMarkup = await render("https://app.example/app/customers");
+  expect(formMarkup).toContain("内容を確認");
+  expect(formMarkup).not.toContain("顧客の生成が完了しました");
 });
 
 test("blocks customer creation before writing when the SDK reports missing protected customer data access", async () => {

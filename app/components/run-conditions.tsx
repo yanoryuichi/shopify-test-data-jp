@@ -1,0 +1,123 @@
+import type { OrderShippingLine } from "../db/schema";
+import { formatJstLabel } from "../order-processed-at";
+import type { RunConditions } from "../services/run-details.server";
+import { AttributeList, NoteText } from "./order-inputs";
+import { ConditionRow, FormRows } from "./run-view";
+
+export const shippingAddressLabels = {
+  customer: "テスト顧客の住所",
+  generated: "注文ごとに架空の住所を生成（テスト用・配送不可）",
+} as const;
+
+export function formatPrice(amount: string, currency: string) {
+  try {
+    return new Intl.NumberFormat("ja-JP", {
+      style: "currency",
+      currency,
+    }).format(Number(amount));
+  } catch {
+    return `${amount} ${currency}`;
+  }
+}
+
+export const formatShippingLine = ({
+  title,
+  amount,
+  currencyCode,
+}: OrderShippingLine) =>
+  `${title}（${formatPrice(amount, currencyCode)}、ストア設定の料金）`;
+
+/**
+ * The confirmed conditions of a run, read-only. Values the job does not keep,
+ * such as the address for email aliases, are not shown.
+ */
+export function RunConditionRows({
+  conditions,
+  total,
+  shop,
+}: {
+  conditions: RunConditions | null;
+  total: number;
+  shop?: string;
+}) {
+  return (
+    <FormRows>
+      {conditions?.kind === "orders" && (
+        <ConditionRow label="作成方法">
+          {conditions.duplicated ? "既存注文の複製" : "新規作成"}
+        </ConditionRow>
+      )}
+      {conditions?.kind === "products" ? (
+        <>
+          <ConditionRow label="商品名">{conditions.title ?? "—"}</ConditionRow>
+          <ConditionRow label="価格">
+            {conditions.price && conditions.currencyCode
+              ? formatPrice(conditions.price, conditions.currencyCode)
+              : "—"}
+          </ConditionRow>
+          <ConditionRow label="通貨">
+            {conditions.currencyCode ?? "—"}
+          </ConditionRow>
+        </>
+      ) : (
+        <ConditionRow label="件数">{`${total}件`}</ConditionRow>
+      )}
+      {conditions?.kind === "orders" && (
+        <>
+          <ConditionRow label="注文日時">
+            {conditions.processedAt
+              ? `${formatJstLabel(new Date(conditions.processedAt))}（全件同じ日時）`
+              : "指定なし（注文生成時の日時）"}
+          </ConditionRow>
+          <ConditionRow label="顧客">
+            {conditions.customerSelected
+              ? "指定したテスト顧客"
+              : "自動で選択（注文ごとに別の顧客）"}
+          </ConditionRow>
+          {conditions.duplicated ? (
+            <>
+              <ConditionRow label="商品構成">
+                {`複製元の明細 ${conditions.lineItemCount}件（現在の商品価格）`}
+              </ConditionRow>
+              <ConditionRow label="引き継いだタグ">
+                {conditions.tags.length ? conditions.tags.join(", ") : "なし"}
+              </ConditionRow>
+              <ConditionRow label="メタフィールド">
+                {conditions.metafields.length
+                  ? conditions.metafields.join(", ")
+                  : "なし"}
+              </ConditionRow>
+            </>
+          ) : (
+            <>
+              <ConditionRow label="商品構成">
+                既存の商品1点（自動で選択）
+              </ConditionRow>
+              <ConditionRow label="配送先">
+                {conditions.shippingAddress
+                  ? shippingAddressLabels[conditions.shippingAddress]
+                  : "指定なし"}
+              </ConditionRow>
+              <ConditionRow label="配送方法">
+                {conditions.shippingLine
+                  ? formatShippingLine(conditions.shippingLine)
+                  : "指定なし（送料なし）"}
+              </ConditionRow>
+            </>
+          )}
+          <ConditionRow label="追加の詳細">
+            {conditions.customAttributes.length ? (
+              <AttributeList attributes={conditions.customAttributes} />
+            ) : (
+              "なし"
+            )}
+          </ConditionRow>
+          <ConditionRow label="注文メモ">
+            {conditions.note ? <NoteText note={conditions.note} /> : "なし"}
+          </ConditionRow>
+        </>
+      )}
+      {shop && <ConditionRow label="対象ストア">{shop}</ConditionRow>}
+    </FormRows>
+  );
+}

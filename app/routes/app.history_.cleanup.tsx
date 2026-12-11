@@ -20,6 +20,9 @@ import {
 import { getRunTargets } from "../services/generated-targets.server";
 import { authenticate } from "../shopify.server";
 import { developmentStoreAction } from "../store-write-action.server";
+import { AppPage } from "../components/app-page";
+import { Card } from "../components/run-view";
+import { pageIcon } from "../app-pages";
 
 export { headers } from "../app-page.server";
 export { AppPageErrorBoundary as ErrorBoundary } from "../components/app-page-error";
@@ -132,8 +135,8 @@ export default function Cleanup() {
   const message = useActionData<{ message: string }>()?.message;
   const busy = useNavigation().state !== "idle";
   return (
-    <s-page heading="生成データの削除">
-      <s-section heading="削除対象と結果">
+    <AppPage title="生成データの削除" icon={pageIcon("/app/history")}>
+      <Card heading="削除対象と結果">
         <s-stack gap="base">
           <Link to={back}>生成履歴に戻る</Link>
           {message && <s-banner tone="critical">{message}</s-banner>}
@@ -194,7 +197,7 @@ export default function Cleanup() {
             </s-paragraph>
           )}
         </s-stack>
-      </s-section>
-    </s-page>
+      </Card>
+    </AppPage>
   );
 }

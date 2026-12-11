@@ -14,6 +14,7 @@ Use the [Shopify AI Toolkit](https://shopify.dev/docs/apps/build/ai-toolkit) for
 
 - 機能・仕様: [docs/requirements.md](docs/requirements.md)
 - 技術選定・設計: [docs/architecture.md](docs/architecture.md)
+- 画面構成・UI: [docs/ui-design.md](docs/ui-design.md)
 - 開発・Git運用: [docs/development.md](docs/development.md)
 - 実装順序・進捗: [docs/roadmap.md](docs/roadmap.md)
 

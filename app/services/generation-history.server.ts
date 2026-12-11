@@ -57,11 +57,28 @@ export function getGenerationHistory(shop: string) {
   return db.transaction((tx) => readRuns(tx, shop, -1, 0));
 }
 
+/** One run of the shop, as listed in the history, or nothing. */
+export function getGenerationRun(shop: string, runId: string) {
+  return db.transaction((tx) => {
+    const keys = tx.all<{ runId: string; at: number }>(sql`
+      select runId, at from (${runKeys(shop)}) where runId = ${runId}`);
+    return summarizeRuns(tx, shop, keys)[0];
+  });
+}
+
 function readRuns(tx: Tx, shop: string, limit: number, offset: number) {
   const keys = tx.all<{ runId: string; at: number }>(sql`
     select runId, at from (${runKeys(shop)})
     order by at desc, runId desc
     limit ${limit} offset ${offset}`);
+  return summarizeRuns(tx, shop, keys);
+}
+
+function summarizeRuns(
+  tx: Tx,
+  shop: string,
+  keys: { runId: string; at: number }[],
+) {
   if (keys.length === 0) return [];
 
   const jobRuns = new Map(

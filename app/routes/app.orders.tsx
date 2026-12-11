@@ -30,7 +30,23 @@ import {
   type AttributeRow,
   type MetafieldRow,
 } from "../components/order-inputs";
-import { RunTargets } from "../components/run-targets";
+import {
+  RunConditionRows,
+  formatPrice,
+  formatShippingLine,
+  shippingAddressLabels,
+} from "../components/run-conditions";
+import {
+  Actions,
+  Card,
+  ConditionRow,
+  FormRow,
+  FormRows,
+  Metrics,
+  ProgressPanel,
+  RunHeading,
+  RunItemsTable,
+} from "../components/run-view";
 import { customerRunIdSchema } from "../customer-generation";
 import { currentSourceSearch } from "../order-duplication";
 import {
@@ -56,12 +72,12 @@ import {
 } from "../db/generation-jobs.server";
 import {
   orderShippingAddresses,
-  restoreAddressList,
   type OrderLineItem,
   type OrderMetafield,
   type OrderShippingLine,
 } from "../db/schema";
-import { getRunTargets } from "../services/generated-targets.server";
+import { describeRunJob, getRunItems } from "../services/run-details.server";
+import { runProgress, runState } from "../run-status";
 import {
   getRecentOrderErrors,
   summarizeOrderRun,
@@ -81,6 +97,8 @@ import { developmentStoreAction } from "../store-write-action.server";
 import type { action as searchAction } from "./app.orders_.customers";
 import type { loader as shippingLoader } from "./app.orders_.shipping";
 import type { action as sourceSearchAction } from "./app.orders_.source";
+import { AppPage } from "../components/app-page";
+import { pageIcon } from "../app-pages";
 
 export { headers } from "../app-page.server";
 export { AppPageErrorBoundary as ErrorBoundary } from "../components/app-page-error";
@@ -111,11 +129,6 @@ const metafieldsInputSchema = v.pipe(
   v.maxLength(sourceMetafieldsMax),
 );
 
-const shippingAddressLabels = {
-  customer: "テスト顧客の住所",
-  generated: "注文ごとに架空の住所を生成（テスト用・配送不可）",
-} as const;
-
 export async function loader({ request }: LoaderFunctionArgs) {
   const { admin, session } = await authenticate.admin(request);
   const id = v.safeParse(
@@ -123,52 +136,36 @@ export async function loader({ request }: LoaderFunctionArgs) {
     new URL(request.url).searchParams.get("runId"),
   );
   const job = id.success ? getGenerationJob(session.shop, id.output) : null;
-  const [targets = []] =
-    job?.kind === "orders"
-      ? await getRunTargets(
-          admin,
-          session.shop,
-          [{ runId: job.runId, kind: "orders" }],
-          { readLabels: job.status !== "pending" && job.status !== "running" },
-        )
-      : [];
+  const orderJob = job?.kind === "orders" ? job : null;
+  const active =
+    orderJob?.status === "pending" || orderJob?.status === "running";
+  // Names are read only once the run stopped, not on every poll.
+  const items = orderJob
+    ? await getRunItems(
+        active ? null : admin,
+        session.shop,
+        orderJob.runId,
+        "orders",
+      )
+    : [];
+  const conditions = describeRunJob(orderJob);
   return data(
     {
-      targets,
+      items,
       shop: session.shop,
       runId: randomUUID(),
-      job:
-        job?.kind === "orders"
-          ? {
-              status: job.status,
-              error: job.error,
-              processedAt: job.processedAt?.toISOString() ?? null,
-              customAttributes: job.customAttributes ?? [],
-              note: job.note,
-              tags: job.tags ?? [],
-              // Names only: the values were shown when the user confirmed.
-              metafields: (job.metafields ?? []).map(
-                ({ namespace, key }) => `${namespace}.${key}`,
-              ),
-              customAttributesErased: job.customAttributesErased,
-              shippingAddress: job.shippingAddress,
-              shippingLine: job.shippingLine,
-              // Orders may have replaced it and it was not set back yet.
-              addressRestorePending: restoreAddressList(
-                job.restoreAddress,
-              ).some(
-                ({ addressId, restored }) => !!addressId && restored === false,
-              ),
-            }
-          : null,
-      result:
-        job?.kind === "orders"
-          ? summarizeOrderRun(session.shop, job.runId)
-          : null,
-      recentErrors:
-        job?.kind === "orders"
-          ? getRecentOrderErrors(session.shop, job.runId)
-          : {},
+      job: orderJob
+        ? {
+            status: orderJob.status,
+            at: orderJob.queuedAt.toISOString(),
+            error: orderJob.error,
+            conditions: conditions?.kind === "orders" ? conditions : null,
+          }
+        : null,
+      result: orderJob ? summarizeOrderRun(session.shop, orderJob.runId) : null,
+      recentErrors: orderJob
+        ? getRecentOrderErrors(session.shop, orderJob.runId)
+        : {},
     },
     { headers: { "Cache-Control": "private, no-store" } },
   );
@@ -445,38 +442,45 @@ const minutes = Array.from({ length: 60 }, (_, value) =>
   String(value).padStart(2, "0"),
 );
 
-const formatPrice = (amount: string, currency: string) =>
-  new Intl.NumberFormat("ja-JP", { style: "currency", currency }).format(
-    Number(amount),
-  );
-
-const formatShippingLine = ({
-  title,
-  amount,
-  currencyCode,
-}: OrderShippingLine) =>
-  `${title}（${formatPrice(amount, currencyCode)}、ストア設定の料金）`;
+type LoaderData = ReturnType<typeof useLoaderData<typeof loader>>;
 
 function SourceOrderSummary({ order }: { order: SourceOrder }) {
   const { giftCards, missingVariants } = order.excluded;
   return (
     <s-stack gap="small-200">
-      <s-paragraph>
+      <s-text type="strong">
         複製元 {order.name}
         {order.test ? "（テスト注文）" : "（通常注文）"}
-      </s-paragraph>
+      </s-text>
       {order.items.length > 0 && (
         <>
-          <s-unordered-list>
-            {order.items.map((item, index) => (
-              <s-list-item key={index}>
-                {item.label} × {item.quantity}（単価{" "}
-                {formatPrice(item.unitPrice, order.currencyCode)}）
-              </s-list-item>
-            ))}
-          </s-unordered-list>
+          <s-table>
+            <s-table-header-row>
+              <s-table-header listSlot="primary">商品</s-table-header>
+              <s-table-header listSlot="labeled" format="numeric">
+                数量
+              </s-table-header>
+              <s-table-header listSlot="labeled" format="currency">
+                現在の単価
+              </s-table-header>
+            </s-table-header-row>
+            <s-table-body>
+              {order.items.map((item, index) => (
+                <s-table-row key={index}>
+                  <s-table-cell>{item.label}</s-table-cell>
+                  <s-table-cell>{item.quantity}</s-table-cell>
+                  <s-table-cell>
+                    {formatPrice(item.unitPrice, order.currencyCode)}
+                  </s-table-cell>
+                </s-table-row>
+              ))}
+            </s-table-body>
+          </s-table>
           <s-paragraph>
-            商品小計 {formatPrice(order.subtotal, order.currencyCode)}
+            商品小計{" "}
+            <s-text type="strong">
+              {formatPrice(order.subtotal, order.currencyCode)}
+            </s-text>
             （現在の商品価格。税・送料・割引を含みません）
           </s-paragraph>
         </>
@@ -506,18 +510,14 @@ function SourceOrderSummary({ order }: { order: SourceOrder }) {
 function OrderForm({
   shop,
   runId,
-  resultRunId,
-  busy,
-  submitting,
   message,
 }: {
   shop: string;
   runId: string;
-  resultRunId?: string;
-  busy: boolean;
-  submitting: boolean;
   message?: string;
 }) {
+  const navigation = useNavigation();
+  const busy = navigation.state !== "idle";
   const [count, setCount] = useState("1");
   const [timing, setTiming] = useState<"now" | "custom">("now");
   const [processedDate, setProcessedDate] = useState("");
@@ -613,186 +613,320 @@ function OrderForm({
     customer && !found.some(({ id }) => id === customer.id)
       ? [customer, ...found]
       : found;
+  const showDetails = mode === "default" || !!sourceOrder?.items.length;
 
-  // The dialog stays open on errors and closes once the run appears.
+  // The page shows the run instead once it is accepted.
   useEffect(() => {
-    if (resultRunId) modal.current?.hideOverlay?.();
-  }, [resultRunId]);
+    const current = modal.current;
+    return () => current?.hideOverlay?.();
+  }, []);
+
+  const searchSource = () => {
+    setSearchedNumber(orderNumber.trim());
+    void sourceSearch.submit(
+      { orderNumber },
+      { method: "post", action: "/app/orders/source" },
+    );
+  };
 
   return (
     <>
-      <s-section heading="生成条件">
-        <s-stack gap="base">
-          <s-select
-            label="生成件数"
-            value={count}
-            disabled={busy}
-            onChange={(event) => setCount(event.currentTarget.value)}
-          >
-            {orderCounts.map((value) => (
-              <s-option key={value} value={value}>
-                {value}件
-              </s-option>
-            ))}
-          </s-select>
-          <s-select
-            label="注文日時"
-            value={timing}
-            disabled={busy}
-            onChange={(event) =>
-              setTiming(
-                event.currentTarget.value === "custom" ? "custom" : "now",
-              )
-            }
-          >
-            <s-option value="now">指定しない（注文生成時の日時）</s-option>
-            <s-option value="custom">過去の日時を指定（日本時間）</s-option>
-          </s-select>
+      {message && (
+        <s-section>
+          <s-banner tone="critical">{message}</s-banner>
+        </s-section>
+      )}
+      <Card heading="作成方法">
+        <s-choice-list
+          label="作成方法"
+          labelAccessibilityVisibility="exclusive"
+          values={[mode]}
+          disabled={busy}
+          onChange={(event) => {
+            setMode(
+              event.currentTarget.values.includes("duplicate")
+                ? "duplicate"
+                : "default",
+            );
+            // Each mode starts from its own initial inputs.
+            setAttributeRows([]);
+            setNote("");
+            setInitializedSource(null);
+          }}
+        >
+          <s-choice value="default">
+            新規作成
+            <s-text slot="details">
+              既存の商品バリエーションを使い、1注文につき商品1点のテスト注文を作成します。
+            </s-text>
+          </s-choice>
+          <s-choice value="duplicate">
+            既存注文の複製
+            <s-text slot="details">
+              注文番号で検索した注文の商品バリエーションと数量を引き継ぎます。
+            </s-text>
+          </s-choice>
+        </s-choice-list>
+      </Card>
+      {mode === "duplicate" && (
+        <Card heading="複製元">
+          <s-stack gap="base">
+            <FormRows>
+              <FormRow label="注文番号" width="360px">
+                <s-grid gridTemplateColumns="minmax(0, 200px) auto" gap="base">
+                  <s-text-field
+                    label="複製元の注文番号"
+                    labelAccessibilityVisibility="exclusive"
+                    placeholder="#1001"
+                    value={orderNumber}
+                    disabled={busy}
+                    onInput={(event) =>
+                      setOrderNumber(event.currentTarget.value)
+                    }
+                  />
+                  <s-button
+                    type="button"
+                    icon="search"
+                    loading={sourceSearching}
+                    disabled={busy || sourceSearching}
+                    onClick={searchSource}
+                  >
+                    注文を検索
+                  </s-button>
+                </s-grid>
+              </FormRow>
+            </FormRows>
+            <s-text color="subdued">
+              このストアの通常注文・テスト注文を検索します。作成から60日以内の注文が対象です。商品バリエーションと数量を引き継ぎ、追加の詳細・注文メモ・タグ・メタフィールドは選んで引き継げます。顧客情報・配送先・割引・送料・決済や配送の状態は複製しません。
+            </s-text>
+            <div aria-live="polite">
+              {sourceResult?.message && (
+                <s-banner tone="critical">{sourceResult.message}</s-banner>
+              )}
+              {sourceOrder && <SourceOrderSummary order={sourceOrder} />}
+            </div>
+          </s-stack>
+        </Card>
+      )}
+      <Card heading="基本設定">
+        <FormRows>
+          <FormRow label="件数" width="120px">
+            <s-select
+              label="生成件数"
+              labelAccessibilityVisibility="exclusive"
+              value={count}
+              disabled={busy}
+              onChange={(event) => setCount(event.currentTarget.value)}
+            >
+              {orderCounts.map((value) => (
+                <s-option key={value} value={value}>
+                  {value}件
+                </s-option>
+              ))}
+            </s-select>
+          </FormRow>
+          <FormRow label="注文日時" width="320px">
+            <s-select
+              label="注文日時"
+              labelAccessibilityVisibility="exclusive"
+              value={timing}
+              disabled={busy}
+              onChange={(event) =>
+                setTiming(
+                  event.currentTarget.value === "custom" ? "custom" : "now",
+                )
+              }
+            >
+              <s-option value="now">指定しない（注文生成時の日時）</s-option>
+              <s-option value="custom">過去の日時を指定（日本時間）</s-option>
+            </s-select>
+          </FormRow>
           {timing === "custom" && (
-            <>
-              <s-date-field
-                label="注文日"
-                details="日本時間で指定します。未来の日時は指定できません。生成する全件に同じ日時を設定します。"
-                value={processedDate}
-                allow={`--${formatJstInput(now).slice(0, 10)}`}
-                disabled={busy}
-                onChange={(event) =>
-                  setProcessedDate(event.currentTarget.value)
-                }
-              />
-              <s-grid gridTemplateColumns="1fr 1fr" gap="base">
-                <s-select
-                  label="時"
-                  value={processedHour}
+            <FormRow label="日付・時刻" width="520px">
+              <s-stack gap="small-200">
+                <s-grid
+                  gridTemplateColumns="@container (inline-size > 400px) 2fr 1fr 1fr, 1fr"
+                  gap="base"
+                  alignItems="start"
+                >
+                  <s-date-field
+                    label="注文日"
+                    value={processedDate}
+                    allow={`--${formatJstInput(now).slice(0, 10)}`}
+                    disabled={busy}
+                    onChange={(event) =>
+                      setProcessedDate(event.currentTarget.value)
+                    }
+                  />
+                  <s-select
+                    label="時"
+                    value={processedHour}
+                    disabled={busy}
+                    onChange={(event) =>
+                      setProcessedHour(event.currentTarget.value)
+                    }
+                  >
+                    {hours.map((value) => (
+                      <s-option key={value} value={value}>
+                        {value}時
+                      </s-option>
+                    ))}
+                  </s-select>
+                  <s-select
+                    label="分"
+                    value={processedMinute}
+                    disabled={busy}
+                    onChange={(event) =>
+                      setProcessedMinute(event.currentTarget.value)
+                    }
+                  >
+                    {minutes.map((value) => (
+                      <s-option key={value} value={value}>
+                        {value}分
+                      </s-option>
+                    ))}
+                  </s-select>
+                </s-grid>
+                <s-text color="subdued">
+                  日本時間で指定します。未来の日時は指定できません。生成する全件に同じ日時を設定します。
+                </s-text>
+                <div aria-live="polite">
+                  {futureProcessedAt && (
+                    <s-banner tone="critical">
+                      未来の日時は指定できません。
+                    </s-banner>
+                  )}
+                  {processedInput && !processedAt && (
+                    <s-banner tone="critical">
+                      注文日時を正しく指定してください。
+                    </s-banner>
+                  )}
+                </div>
+              </s-stack>
+            </FormRow>
+          )}
+          <FormRow label="顧客" width="400px">
+            <s-select
+              label="注文するテスト顧客"
+              labelAccessibilityVisibility="exclusive"
+              value={customer?.id ?? "auto"}
+              disabled={busy}
+              onChange={(event) => {
+                const id = event.currentTarget.value;
+                setCustomer(options.find((option) => option.id === id) ?? null);
+              }}
+            >
+              <s-option value="auto">
+                指定しない（注文ごとに自動で選択）
+              </s-option>
+              {options.map(({ id, label }) => (
+                <s-option key={id} value={id}>
+                  {label}
+                </s-option>
+              ))}
+            </s-select>
+          </FormRow>
+          <FormRow label="テスト顧客の検索" width="500px">
+            <s-stack gap="small-200">
+              <s-grid gridTemplateColumns="minmax(0, 1fr) auto" gap="base">
+                <s-text-field
+                  label="テスト顧客の検索"
+                  labelAccessibilityVisibility="exclusive"
+                  value={term}
                   disabled={busy}
-                  onChange={(event) =>
-                    setProcessedHour(event.currentTarget.value)
+                  onInput={(event) => setTerm(event.currentTarget.value)}
+                />
+                <s-button
+                  type="button"
+                  icon="search"
+                  loading={searching}
+                  disabled={busy || searching}
+                  onClick={() =>
+                    void search.submit(
+                      { term },
+                      { method: "post", action: "/app/orders/customers" },
+                    )
                   }
                 >
-                  {hours.map((value) => (
-                    <s-option key={value} value={value}>
-                      {value}時
-                    </s-option>
-                  ))}
-                </s-select>
-                <s-select
-                  label="分"
-                  value={processedMinute}
-                  disabled={busy}
-                  onChange={(event) =>
-                    setProcessedMinute(event.currentTarget.value)
-                  }
-                >
-                  {minutes.map((value) => (
-                    <s-option key={value} value={value}>
-                      {value}分
-                    </s-option>
-                  ))}
-                </s-select>
+                  顧客を検索
+                </s-button>
               </s-grid>
+              <s-text color="subdued">
+                このアプリで生成した顧客を、氏名またはメールアドレスの一部で検索します。空欄の場合は新しい順に表示します。検索結果は「顧客」の選択肢に追加されます。
+              </s-text>
               <div aria-live="polite">
-                {futureProcessedAt && (
-                  <s-banner tone="critical">
-                    未来の日時は指定できません。
-                  </s-banner>
+                {!searching && search.data?.message && (
+                  <s-banner tone="critical">{search.data.message}</s-banner>
                 )}
-                {processedInput && !processedAt && (
-                  <s-banner tone="critical">
-                    注文日時を正しく指定してください。
-                  </s-banner>
+                {!searching && search.data && !search.data.message && (
+                  <s-paragraph>
+                    {found.length === 0
+                      ? "該当するテスト顧客がいません。"
+                      : search.data.truncated
+                        ? `該当する顧客のうち${found.length}人を表示しています。検索語で絞り込んでください。`
+                        : `${found.length}人が該当しました。`}
+                  </s-paragraph>
                 )}
               </div>
-            </>
-          )}
-          <s-select
-            label="商品構成"
-            value={mode}
-            disabled={busy}
-            onChange={(event) => {
-              setMode(
-                event.currentTarget.value === "duplicate"
-                  ? "duplicate"
-                  : "default",
-              );
-              // Each mode starts from its own initial inputs.
-              setAttributeRows([]);
-              setNote("");
-              setInitializedSource(null);
-            }}
-          >
-            <s-option value="default">既存の商品1点（自動で選択）</s-option>
-            <s-option value="duplicate">注文番号から複製</s-option>
-          </s-select>
-          {mode === "duplicate" && (
-            <>
-              <s-text-field
-                label="複製元の注文番号"
-                details="このストアの通常注文・テスト注文を検索します。作成から60日以内の注文が対象です。商品バリエーションと数量を引き継ぎ、追加の詳細・注文メモ・タグ・メタフィールドは選んで引き継げます。顧客情報・配送先・割引・送料・決済や配送の状態は複製しません。"
-                placeholder="#1001"
-                value={orderNumber}
-                disabled={busy}
-                onInput={(event) => setOrderNumber(event.currentTarget.value)}
-              />
-              <s-button
-                type="button"
-                loading={sourceSearching}
-                disabled={busy || sourceSearching}
-                onClick={() => {
-                  setSearchedNumber(orderNumber.trim());
-                  void sourceSearch.submit(
-                    { orderNumber },
-                    { method: "post", action: "/app/orders/source" },
-                  );
-                }}
-              >
-                注文を検索
-              </s-button>
-              <div aria-live="polite">
-                {sourceResult?.message && (
-                  <s-banner tone="critical">{sourceResult.message}</s-banner>
-                )}
-                {sourceOrder && <SourceOrderSummary order={sourceOrder} />}
-              </div>
-            </>
-          )}
-          {mode === "default" && (
-            <>
-              <s-select
-                label="配送先"
-                details="生成する住所には「テスト用・配送不可」と記載し、番地は含めません。生成した住所はテスト顧客の住所録にも追加されます。既定の住所は実行の最後に元に戻します。"
-                value={shippingAddress}
-                disabled={busy}
-                onChange={(event) => {
-                  const value = event.currentTarget.value;
-                  setShippingAddress(
-                    value === "customer" || value === "generated" ? value : "",
-                  );
-                }}
-              >
-                <s-option value="">指定しない</s-option>
-                <s-option value="customer">
-                  {shippingAddressLabels.customer}
-                </s-option>
-                <s-option value="generated">
-                  {shippingAddressLabels.generated}
-                </s-option>
-              </s-select>
-              <s-select
-                label="配送方法"
-                details="ストアの配送設定にある、日本向けの固定料金の配送方法から選びます。条件付きの料金や市場別の設定により、実際のチェックアウトの送料とは異なる場合があります。"
-                value={shippingMethod ? shippingMethodId : ""}
-                disabled={busy || shippingLoading}
-                onChange={(event) =>
-                  setShippingMethodId(event.currentTarget.value)
-                }
-              >
-                <s-option value="">指定しない（送料なし）</s-option>
-                {shippingMethods.map((method) => (
-                  <s-option key={method.id} value={method.id}>
-                    {formatShippingLine(method)}
-                  </s-option>
-                ))}
-              </s-select>
+            </s-stack>
+          </FormRow>
+        </FormRows>
+      </Card>
+      {mode === "default" && (
+        <>
+          <Card heading="商品構成">
+            <s-paragraph>
+              既存の商品バリエーションから自動で選び、1注文につき商品1点のテスト注文を作成します。
+            </s-paragraph>
+          </Card>
+          <Card heading="配送">
+            <s-stack gap="base">
+              <FormRows>
+                <FormRow label="配送先" width="400px">
+                  <s-select
+                    label="配送先"
+                    labelAccessibilityVisibility="exclusive"
+                    details="生成する住所には「テスト用・配送不可」と記載し、番地は含めません。生成した住所はテスト顧客の住所録にも追加されます。既定の住所は実行の最後に元に戻します。"
+                    value={shippingAddress}
+                    disabled={busy}
+                    onChange={(event) => {
+                      const value = event.currentTarget.value;
+                      setShippingAddress(
+                        value === "customer" || value === "generated"
+                          ? value
+                          : "",
+                      );
+                    }}
+                  >
+                    <s-option value="">指定しない</s-option>
+                    <s-option value="customer">
+                      {shippingAddressLabels.customer}
+                    </s-option>
+                    <s-option value="generated">
+                      {shippingAddressLabels.generated}
+                    </s-option>
+                  </s-select>
+                </FormRow>
+                <FormRow label="配送方法" width="400px">
+                  <s-select
+                    label="配送方法"
+                    labelAccessibilityVisibility="exclusive"
+                    details="ストアの配送設定にある、日本向けの固定料金の配送方法から選びます。条件付きの料金や市場別の設定により、実際のチェックアウトの送料とは異なる場合があります。"
+                    value={shippingMethod ? shippingMethodId : ""}
+                    disabled={busy || shippingLoading}
+                    onChange={(event) =>
+                      setShippingMethodId(event.currentTarget.value)
+                    }
+                  >
+                    <s-option value="">指定しない（送料なし）</s-option>
+                    {shippingMethods.map((method) => (
+                      <s-option key={method.id} value={method.id}>
+                        {formatShippingLine(method)}
+                      </s-option>
+                    ))}
+                  </s-select>
+                </FormRow>
+              </FormRows>
               <div aria-live="polite">
                 {shipping.data?.message && (
                   <s-banner tone="critical">{shipping.data.message}</s-banner>
@@ -805,123 +939,136 @@ function OrderForm({
                     </s-paragraph>
                   )}
               </div>
-              <s-button
-                type="button"
-                loading={shippingLoading}
-                disabled={busy || shippingLoading}
-                onClick={() => void loadShipping("/app/orders/shipping")}
-              >
-                配送設定を再読み込み
-              </s-button>
-            </>
-          )}
-          {sourceOrder && sourceOrder.items.length > 0 && (
-            <s-stack gap="small-200">
-              <s-heading>複製元から引き継ぐ項目</s-heading>
-              <s-checkbox
-                label="商品バリエーション・数量（必須）"
-                checked
-                disabled
-              />
-              <s-checkbox
-                label="追加の詳細"
-                details={`複製元 ${sourceOrder.attributes.length}件。オフにすると空の一覧から入力できます。`}
-                checked={inherit.attributes}
+              <Actions>
+                <s-button
+                  type="button"
+                  icon="refresh"
+                  loading={shippingLoading}
+                  disabled={busy || shippingLoading}
+                  onClick={() => void loadShipping("/app/orders/shipping")}
+                >
+                  配送設定を再読み込み
+                </s-button>
+              </Actions>
+            </s-stack>
+          </Card>
+        </>
+      )}
+      {sourceOrder && sourceOrder.items.length > 0 && (
+        <Card heading="引き継ぎ項目">
+          <s-stack gap="small-200">
+            <s-checkbox
+              label="商品バリエーション・数量（必須）"
+              checked
+              disabled
+            />
+            <s-checkbox
+              label="追加の詳細"
+              details={`複製元 ${sourceOrder.attributes.length}件。オフにすると空の一覧から入力できます。`}
+              checked={inherit.attributes}
+              disabled={busy}
+              onChange={(event) => {
+                const checked = event.currentTarget.checked;
+                setInherit((current) => ({
+                  ...current,
+                  attributes: checked,
+                }));
+                setAttributeRows(
+                  checked ? makeRows(sourceOrder.attributes) : [],
+                );
+              }}
+            />
+            <s-checkbox
+              label="注文メモ"
+              details={
+                sourceOrder.note
+                  ? "オフにすると空欄から入力できます。"
+                  : "複製元に注文メモはありません。"
+              }
+              checked={inherit.note}
+              disabled={busy}
+              onChange={(event) => {
+                const checked = event.currentTarget.checked;
+                setInherit((current) => ({ ...current, note: checked }));
+                setNote(checked ? sourceOrder.note : "");
+              }}
+            />
+            <s-checkbox
+              label="タグ"
+              details={
+                sourceOrder.tags.length
+                  ? `引き継げるタグ: ${sourceOrder.tags.join(", ")}`
+                  : "引き継げるタグはありません。"
+              }
+              checked={inherit.tags}
+              disabled={busy}
+              onChange={(event) => {
+                const checked = event.currentTarget.checked;
+                setInherit((current) => ({ ...current, tags: checked }));
+              }}
+            />
+            {inherit.tags && sourceOrder.tags.length > 0 && (
+              <s-banner tone="warning">
+                タグを引き継ぐと、そのタグを条件とするShopify
+                Flowのワークフローや外部アプリの処理が実行される可能性があります。
+              </s-banner>
+            )}
+            {sourceOrder.excludedTags.length > 0 && (
+              <s-paragraph>
+                引き継がないタグ: {sourceOrder.excludedTags.join(", ")}
+                （このアプリが作成した注文の照合・削除に使う管理用タグのため。生成する注文には新しい管理用タグを付けます）
+              </s-paragraph>
+            )}
+            <s-checkbox
+              label="メタフィールド"
+              details={
+                sourceOrder.tooManyMetafields
+                  ? "複製元のメタフィールドが多すぎるため引き継げません。"
+                  : sourceOrder.metafields.length
+                    ? `引き継げるメタフィールド ${sourceOrder.metafields.length}件。オンにすると値を編集したり、個別に引き継がないことを選べます。`
+                    : "引き継げるメタフィールドはありません。"
+              }
+              checked={inherit.metafields}
+              disabled={busy || sourceOrder.tooManyMetafields}
+              onChange={(event) => {
+                const checked = event.currentTarget.checked;
+                setInherit((current) => ({
+                  ...current,
+                  metafields: checked,
+                }));
+                setMetafieldRows(toMetafieldRows(sourceOrder.metafields));
+              }}
+            />
+            <ExcludedMetafields
+              excluded={sourceOrder.excludedMetafields}
+              tooMany={sourceOrder.tooManyMetafields}
+            />
+          </s-stack>
+        </Card>
+      )}
+      {sourceOrder &&
+        sourceOrder.items.length > 0 &&
+        inherit.metafields &&
+        sourceOrder.metafields.length > 0 && (
+          <Card heading="メタフィールド">
+            <s-stack gap="base">
+              <s-banner tone="warning">
+                メタフィールドを引き継ぐと、その値を条件とするShopify
+                Flowのワークフローや外部アプリの処理が実行される可能性があります。実在する個人情報を含むメタフィールドは引き継がず、入力欄にも実在する個人情報（氏名・住所・電話番号・メールアドレスなど）を入力しないでください。
+              </s-banner>
+              <MetafieldEditor
+                metafields={sourceOrder.metafields}
+                rows={metafieldRows}
+                onChange={setMetafieldRows}
                 disabled={busy}
-                onChange={(event) => {
-                  const checked = event.currentTarget.checked;
-                  setInherit((current) => ({
-                    ...current,
-                    attributes: checked,
-                  }));
-                  setAttributeRows(
-                    checked ? makeRows(sourceOrder.attributes) : [],
-                  );
-                }}
-              />
-              <s-checkbox
-                label="注文メモ"
-                details={
-                  sourceOrder.note
-                    ? "オフにすると空欄から入力できます。"
-                    : "複製元に注文メモはありません。"
-                }
-                checked={inherit.note}
-                disabled={busy}
-                onChange={(event) => {
-                  const checked = event.currentTarget.checked;
-                  setInherit((current) => ({ ...current, note: checked }));
-                  setNote(checked ? sourceOrder.note : "");
-                }}
-              />
-              <s-checkbox
-                label="タグ"
-                details={
-                  sourceOrder.tags.length
-                    ? `引き継げるタグ: ${sourceOrder.tags.join(", ")}`
-                    : "引き継げるタグはありません。"
-                }
-                checked={inherit.tags}
-                disabled={busy}
-                onChange={(event) => {
-                  const checked = event.currentTarget.checked;
-                  setInherit((current) => ({ ...current, tags: checked }));
-                }}
-              />
-              {inherit.tags && sourceOrder.tags.length > 0 && (
-                <s-banner tone="warning">
-                  タグを引き継ぐと、そのタグを条件とするShopify
-                  Flowのワークフローや外部アプリの処理が実行される可能性があります。
-                </s-banner>
-              )}
-              {sourceOrder.excludedTags.length > 0 && (
-                <s-paragraph>
-                  引き継がないタグ: {sourceOrder.excludedTags.join(", ")}
-                  （このアプリが作成した注文の照合・削除に使う管理用タグのため。生成する注文には新しい管理用タグを付けます）
-                </s-paragraph>
-              )}
-              <s-checkbox
-                label="メタフィールド"
-                details={
-                  sourceOrder.tooManyMetafields
-                    ? "複製元のメタフィールドが多すぎるため引き継げません。"
-                    : sourceOrder.metafields.length
-                      ? `引き継げるメタフィールド ${sourceOrder.metafields.length}件。オンにすると値を編集したり、個別に引き継がないことを選べます。`
-                      : "引き継げるメタフィールドはありません。"
-                }
-                checked={inherit.metafields}
-                disabled={busy || sourceOrder.tooManyMetafields}
-                onChange={(event) => {
-                  const checked = event.currentTarget.checked;
-                  setInherit((current) => ({
-                    ...current,
-                    metafields: checked,
-                  }));
-                  setMetafieldRows(toMetafieldRows(sourceOrder.metafields));
-                }}
-              />
-              {inherit.metafields && sourceOrder.metafields.length > 0 && (
-                <>
-                  <s-banner tone="warning">
-                    メタフィールドを引き継ぐと、その値を条件とするShopify
-                    Flowのワークフローや外部アプリの処理が実行される可能性があります。実在する個人情報を含むメタフィールドは引き継がず、入力欄にも実在する個人情報（氏名・住所・電話番号・メールアドレスなど）を入力しないでください。
-                  </s-banner>
-                  <MetafieldEditor
-                    metafields={sourceOrder.metafields}
-                    rows={metafieldRows}
-                    onChange={setMetafieldRows}
-                    disabled={busy}
-                  />
-                </>
-              )}
-              <ExcludedMetafields
-                excluded={sourceOrder.excludedMetafields}
-                tooMany={sourceOrder.tooManyMetafields}
               />
             </s-stack>
-          )}
-          {(mode === "default" || !!sourceOrder?.items.length) && (
-            <>
+          </Card>
+        )}
+      {showDetails && (
+        <>
+          <Card heading="追加の詳細">
+            <s-stack gap="base">
               <s-banner tone="info">
                 追加の詳細・注文メモには、実在する個人情報（氏名・住所・電話番号・メールアドレスなど）を入力・引き継ぎしないでください。
               </s-banner>
@@ -931,82 +1078,57 @@ function OrderForm({
                 makeRows={makeRows}
                 disabled={busy}
               />
+            </s-stack>
+          </Card>
+          <Card heading="注文メモ">
+            <s-box maxInlineSize="800px">
               <NoteField value={note} onChange={setNote} disabled={busy} />
-            </>
-          )}
-          <s-text-field
-            label="テスト顧客の検索"
-            details="このアプリで生成した顧客を、氏名またはメールアドレスの一部で検索します。空欄の場合は新しい順に表示します。"
-            value={term}
-            disabled={busy}
-            onInput={(event) => setTerm(event.currentTarget.value)}
-          />
-          <s-button
-            type="button"
-            loading={searching}
-            disabled={busy || searching}
-            onClick={() =>
-              void search.submit(
-                { term },
-                { method: "post", action: "/app/orders/customers" },
-              )
-            }
-          >
-            顧客を検索
-          </s-button>
-          <div aria-live="polite">
-            {!searching && search.data?.message && (
-              <s-banner tone="critical">{search.data.message}</s-banner>
-            )}
-            {!searching && search.data && !search.data.message && (
-              <s-paragraph>
-                {found.length === 0
-                  ? "該当するテスト顧客がいません。"
-                  : search.data.truncated
-                    ? `該当する顧客のうち${found.length}人を表示しています。検索語で絞り込んでください。`
-                    : `${found.length}人が該当しました。`}
-              </s-paragraph>
-            )}
-          </div>
-          <s-select
-            label="注文するテスト顧客"
-            value={customer?.id ?? "auto"}
-            disabled={busy}
-            onChange={(event) => {
-              const id = event.currentTarget.value;
-              setCustomer(options.find((option) => option.id === id) ?? null);
-            }}
-          >
-            <s-option value="auto">指定しない（注文ごとに自動で選択）</s-option>
-            {options.map(({ id, label }) => (
-              <s-option key={id} value={id}>
-                {label}
-              </s-option>
-            ))}
-          </s-select>
-          <s-button
-            commandFor="confirm-orders"
-            command="--show"
-            disabled={busy || !ready}
-          >
-            内容を確認
-          </s-button>
-        </s-stack>
-      </s-section>
+            </s-box>
+          </Card>
+        </>
+      )}
+      <Actions>
+        <s-button
+          variant="primary"
+          commandFor="confirm-orders"
+          command="--show"
+          disabled={busy || !ready}
+        >
+          内容を確認
+        </s-button>
+      </Actions>
       <s-modal ref={modal} id="confirm-orders" heading="注文の生成内容を確認">
         <s-stack gap="base">
           {message && <s-banner tone="critical">{message}</s-banner>}
-          <s-paragraph>対象ストア {shop}</s-paragraph>
-          <s-paragraph>生成件数 {count}件</s-paragraph>
-          <s-paragraph>
-            注文日時{" "}
-            {processedAt
-              ? `${formatJstLabel(processedAt)}（全件同じ日時）`
-              : "指定なし（注文生成時の日時）"}
-          </s-paragraph>
-          <s-paragraph>
-            テスト顧客 {customer?.label ?? "自動で選択（注文ごとに別の顧客）"}
-          </s-paragraph>
+          <FormRows>
+            <ConditionRow label="対象ストア">{shop}</ConditionRow>
+            <ConditionRow label="作成方法">
+              {mode === "duplicate" ? "既存注文の複製" : "新規作成"}
+            </ConditionRow>
+            <ConditionRow label="生成件数">{`${count}件`}</ConditionRow>
+            <ConditionRow label="注文日時">
+              {processedAt
+                ? `${formatJstLabel(processedAt)}（全件同じ日時）`
+                : "指定なし（注文生成時の日時）"}
+            </ConditionRow>
+            <ConditionRow label="テスト顧客">
+              {customer?.label ?? "自動で選択（注文ごとに別の顧客）"}
+            </ConditionRow>
+            {mode === "default" && (
+              <>
+                <ConditionRow label="配送先">
+                  {shippingAddress
+                    ? shippingAddressLabels[shippingAddress]
+                    : "指定なし"}
+                </ConditionRow>
+                <ConditionRow label="配送方法">
+                  {shippingMethod
+                    ? `${formatShippingLine(shippingMethod)}（全件同じ）`
+                    : "指定なし（送料なし）"}
+                </ConditionRow>
+              </>
+            )}
+          </FormRows>
           {mode === "duplicate" && sourceOrder ? (
             <>
               <SourceOrderSummary order={sourceOrder} />
@@ -1065,23 +1187,9 @@ function OrderForm({
               </s-paragraph>
             </>
           ) : (
-            <>
-              <s-paragraph>
-                配送先{" "}
-                {shippingAddress
-                  ? shippingAddressLabels[shippingAddress]
-                  : "指定なし"}
-              </s-paragraph>
-              <s-paragraph>
-                配送方法{" "}
-                {shippingMethod
-                  ? `${formatShippingLine(shippingMethod)}（全件同じ）`
-                  : "指定なし（送料なし）"}
-              </s-paragraph>
-              <s-paragraph>
-                既存の商品バリエーションを使い、1注文につき商品1点のテスト注文を作成します。
-              </s-paragraph>
-            </>
+            <s-paragraph>
+              既存の商品バリエーションを使い、1注文につき商品1点のテスト注文を作成します。
+            </s-paragraph>
           )}
           {confirmedAttributes.length > 0 ? (
             <>
@@ -1099,7 +1207,7 @@ function OrderForm({
         <s-button
           slot="primary-action"
           variant="primary"
-          loading={submitting}
+          loading={busy}
           disabled={busy || !ready}
           onClick={() =>
             void submit(
@@ -1134,28 +1242,186 @@ function OrderForm({
             )
           }
         >
-          注文を生成
+          生成を実行
         </s-button>
         <s-button
           slot="secondary-actions"
           commandFor="confirm-orders"
           command="--hide"
         >
-          閉じる
+          キャンセル
         </s-button>
       </s-modal>
     </>
   );
 }
 
+function OrderRun({
+  shop,
+  job,
+  result,
+  items,
+  recentErrors,
+  message,
+}: Pick<LoaderData, "shop" | "items" | "recentErrors"> & {
+  job: NonNullable<LoaderData["job"]>;
+  result: NonNullable<LoaderData["result"]>;
+  message?: string;
+}) {
+  const navigation = useNavigation();
+  const active = job.status === "pending" || job.status === "running";
+  const busy = active || navigation.state !== "idle";
+  const conditions = job.conditions;
+  const state = runState({
+    status: job.status,
+    error: job.error,
+    unknown: result.unknown,
+  });
+  const progress = runProgress(
+    "orders",
+    items.map(({ status }) => status),
+  );
+  const breakdown = [
+    { label: "作成失敗", value: result.failed },
+    { label: active ? "作成中・結果不明" : "結果不明", value: result.unknown },
+    { label: "未処理", value: result.pending },
+  ].filter(({ value }) => value > 0);
+  // Shopify's reason for each rejected order, shown next to it.
+  const reasons: Record<number, string> = {};
+  for (const { position, code, field } of result.rejections)
+    reasons[position] = [code, field].filter(Boolean).join(" ");
+  for (const [position, messages] of Object.entries(recentErrors))
+    reasons[Number(position)] = [reasons[Number(position)], ...messages]
+      .filter(Boolean)
+      .join(" / ");
+  const recovery =
+    !busy &&
+    ((job.error && !conditions?.customAttributesErased) ||
+      (!job.error && result.unknown > 0))
+      ? job.error
+        ? "resume"
+        : "reconcile"
+      : null;
+
+  return (
+    <>
+      <s-section>
+        <div aria-live="polite">
+          <s-stack gap="base">
+            <RunHeading icon={state.icon} tone={state.tone} time={job.at}>
+              {active
+                ? job.status === "pending"
+                  ? "注文の生成を待っています"
+                  : "注文を生成しています"
+                : state.tone === "success"
+                  ? "注文の生成が完了しました"
+                  : `注文の生成結果: ${state.label}`}
+            </RunHeading>
+            {message && <s-banner tone="critical">{message}</s-banner>}
+            {job.error && (
+              <s-banner tone="critical">
+                {jobMessages[job.error] ?? jobMessages.processing}
+              </s-banner>
+            )}
+            {!active &&
+              conditions?.addressRestorePending &&
+              job.error !== "address_restore" && (
+                <s-banner tone="warning">
+                  テスト顧客の既定の住所を元に戻せていません。処理を再開すると、元に戻す処理を再試行します。
+                </s-banner>
+              )}
+            {conditions?.customAttributesErased && (
+              <s-banner tone="warning">
+                アプリのアンインストールにより、この実行の追加の詳細・注文メモ・引き継いだタグ・メタフィールドを消去しました。未作成の注文は再開できません。
+              </s-banner>
+            )}
+            {active ? (
+              <ProgressPanel
+                label="注文生成の進捗"
+                processed={progress.processed}
+                total={progress.total}
+                details={
+                  <s-text color="subdued">
+                    成功 {progress.succeeded}件・処理中 {progress.inProgress}
+                    件・未処理 {progress.pending}件
+                  </s-text>
+                }
+              />
+            ) : (
+              <Metrics
+                metrics={[
+                  { label: "生成依頼", value: result.total },
+                  { label: "成功", value: result.completed, tone: "success" },
+                  {
+                    label: "失敗・要確認",
+                    value: result.total - result.completed,
+                    tone: "critical",
+                  },
+                ]}
+              />
+            )}
+            {breakdown.length > 0 && (
+              <s-stack direction="inline" gap="base">
+                {breakdown.map(({ label, value }) => (
+                  <s-text key={label}>
+                    {label} <s-text type="strong">{value}件</s-text>
+                  </s-text>
+                ))}
+              </s-stack>
+            )}
+            {result.failed > 0 && (
+              <s-banner tone="critical">
+                Shopifyが注文の作成を拒否しました。理由は「生成された注文」の各行で確認できます。
+              </s-banner>
+            )}
+          </s-stack>
+        </div>
+      </s-section>
+      <Card heading="生成条件">
+        <RunConditionRows
+          conditions={conditions}
+          total={result.total}
+          shop={shop}
+        />
+      </Card>
+      <Card heading={`生成された注文（${result.total}件）`}>
+        <RunItemsTable
+          kind="orders"
+          items={items}
+          active={active}
+          reasons={reasons}
+        />
+      </Card>
+      <Actions>
+        {recovery && (
+          <Form method="post">
+            <input type="hidden" name="intent" value={recovery} />
+            <input type="hidden" name="runId" value={result.runId} />
+            <s-button type="submit" variant="primary">
+              {recovery === "resume" ? "処理を再開" : "Shopifyで実行結果を照合"}
+            </s-button>
+          </Form>
+        )}
+        <s-button
+          href="/app/orders"
+          variant={recovery ? "secondary" : "primary"}
+          disabled={busy}
+        >
+          新しく注文を生成
+        </s-button>
+        <s-button href="/app/history">生成履歴</s-button>
+      </Actions>
+    </>
+  );
+}
+
 export default function Orders() {
-  const { shop, runId, job, result, recentErrors, targets } =
+  const { shop, runId, job, result, recentErrors, items } =
     useLoaderData<typeof loader>();
   const message = useActionData<{ message: string }>()?.message;
   const navigation = useNavigation();
   const { state: revalidationState, revalidate } = useRevalidator();
   const active = job?.status === "pending" || job?.status === "running";
-  const busy = active || navigation.state !== "idle";
 
   useEffect(() => {
     if (!active || revalidationState !== "idle" || navigation.state !== "idle")
@@ -1165,126 +1431,19 @@ export default function Orders() {
   }, [active, navigation.state, revalidate, revalidationState]);
 
   return (
-    <s-page heading="注文生成">
-      <OrderForm
-        shop={shop}
-        runId={runId}
-        resultRunId={result?.runId}
-        busy={busy}
-        submitting={navigation.state !== "idle"}
-        message={message}
-      />
-      <div aria-live="polite">
-        {job?.status === "pending" && <s-paragraph>実行待ちです。</s-paragraph>}
-        {job?.status === "running" && <s-paragraph>処理中です。</s-paragraph>}
-        {message && <s-banner tone="critical">{message}</s-banner>}
-        {job?.error && (
-          <s-banner tone="critical">
-            {jobMessages[job.error] ?? jobMessages.processing}
-          </s-banner>
-        )}
-        {result && (
-          <s-section
-            heading={`${active ? "進捗" : "実行結果"}（${result.total}件）`}
-          >
-            {job?.processedAt && (
-              <s-paragraph>
-                注文日時 {formatJstLabel(new Date(job.processedAt))}
-              </s-paragraph>
-            )}
-            {job?.shippingAddress && (
-              <s-paragraph>
-                配送先 {shippingAddressLabels[job.shippingAddress]}
-              </s-paragraph>
-            )}
-            {job?.shippingLine && (
-              <s-paragraph>
-                配送方法 {formatShippingLine(job.shippingLine)}
-              </s-paragraph>
-            )}
-            {job && job.customAttributes.length > 0 && (
-              <>
-                <s-paragraph>追加の詳細</s-paragraph>
-                <AttributeList attributes={job.customAttributes} />
-              </>
-            )}
-            {job?.note && (
-              <>
-                <s-paragraph>注文メモ</s-paragraph>
-                <NoteText note={job.note} />
-              </>
-            )}
-            {job && job.tags.length > 0 && (
-              <s-paragraph>引き継いだタグ {job.tags.join(", ")}</s-paragraph>
-            )}
-            {job && job.metafields.length > 0 && (
-              <s-paragraph>
-                引き継いだメタフィールド {job.metafields.join(", ")}
-              </s-paragraph>
-            )}
-            {!active &&
-              job?.addressRestorePending &&
-              job.error !== "address_restore" && (
-                <s-banner tone="warning">
-                  テスト顧客の既定の住所を元に戻せていません。処理を再開すると、元に戻す処理を再試行します。
-                </s-banner>
-              )}
-            {job?.customAttributesErased && (
-              <s-banner tone="warning">
-                アプリのアンインストールにより、この実行の追加の詳細・注文メモ・引き継いだタグ・メタフィールドを消去しました。未作成の注文は再開できません。
-              </s-banner>
-            )}
-            <s-unordered-list>
-              <s-list-item>作成済み {result.completed}件</s-list-item>
-              <s-list-item>作成失敗 {result.failed}件</s-list-item>
-              <s-list-item>
-                {active ? "作成中・結果不明" : "結果不明"} {result.unknown}件
-              </s-list-item>
-              <s-list-item>未処理 {result.pending}件</s-list-item>
-            </s-unordered-list>
-            {targets.length > 0 && (
-              <>
-                <s-paragraph>作成した注文</s-paragraph>
-                <RunTargets targets={targets} />
-              </>
-            )}
-            {result.failed > 0 && (
-              <s-banner tone="critical">
-                Shopifyが注文の作成を拒否しました。
-                {result.rejections.length > 0 && (
-                  <s-unordered-list>
-                    {result.rejections.map(({ position, code, field }) => (
-                      <s-list-item key={position}>
-                        {position}件目 {code} {field}
-                      </s-list-item>
-                    ))}
-                  </s-unordered-list>
-                )}
-                {Object.entries(recentErrors).map(([position, messages]) => (
-                  <s-paragraph key={position}>
-                    {position}件目 {messages.join(" / ")}
-                  </s-paragraph>
-                ))}
-              </s-banner>
-            )}
-            {!busy &&
-              ((job?.error && !job.customAttributesErased) ||
-                (!job?.error && result.unknown > 0)) && (
-                <Form method="post">
-                  <input
-                    type="hidden"
-                    name="intent"
-                    value={job?.error ? "resume" : "reconcile"}
-                  />
-                  <input type="hidden" name="runId" value={result.runId} />
-                  <s-button type="submit">
-                    {job?.error ? "処理を再開" : "Shopifyで実行結果を照合"}
-                  </s-button>
-                </Form>
-              )}
-          </s-section>
-        )}
-      </div>
-    </s-page>
+    <AppPage title="注文生成" icon={pageIcon("/app/orders")}>
+      {job && result ? (
+        <OrderRun
+          shop={shop}
+          job={job}
+          result={result}
+          items={items}
+          recentErrors={recentErrors}
+          message={message}
+        />
+      ) : (
+        <OrderForm shop={shop} runId={runId} message={message} />
+      )}
+    </AppPage>
   );
 }

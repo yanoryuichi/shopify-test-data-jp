@@ -43,6 +43,10 @@ export function attributesReady(rows: AttributeRow[]) {
   );
 }
 
+// The name, the value and the delete button, also on narrow screens, so that
+// the column names above the rows stay right.
+const attributeColumns = "2fr 3fr auto";
+
 export function AttributeEditor({
   rows,
   onChange,
@@ -59,14 +63,32 @@ export function AttributeEditor({
     onChange(rows.map((row) => (row.id === id ? { ...row, ...change } : row)));
   return (
     <s-stack gap="small-200">
-      <s-heading>追加の詳細</s-heading>
       <s-paragraph>
         Shopify管理画面の「追加の詳細」に表示される項目です。生成する全件に同じ内容を設定します。値は空欄にできます。
       </s-paragraph>
+      {rows.length > 0 && (
+        // Visible names of the columns. Each field keeps its own label for
+        // assistive technology, so that an error under a field does not
+        // move the other fields of its row.
+        <s-grid gridTemplateColumns={attributeColumns} gap="base">
+          <s-text type="strong" accessibilityVisibility="hidden">
+            項目名
+          </s-text>
+          <s-text type="strong" accessibilityVisibility="hidden">
+            値
+          </s-text>
+        </s-grid>
+      )}
       {rows.map((row, index) => (
-        <s-grid key={row.id} gridTemplateColumns="1fr 1fr auto" gap="base">
+        <s-grid
+          key={row.id}
+          gridTemplateColumns={attributeColumns}
+          gap="base"
+          alignItems="start"
+        >
           <s-text-field
             label={`項目名 ${index + 1}`}
+            labelAccessibilityVisibility="exclusive"
             value={row.key}
             disabled={disabled}
             error={
@@ -78,6 +100,7 @@ export function AttributeEditor({
           />
           <s-text-field
             label={`値 ${index + 1}`}
+            labelAccessibilityVisibility="exclusive"
             value={row.value}
             disabled={disabled}
             onInput={(event) =>
@@ -87,6 +110,7 @@ export function AttributeEditor({
           <s-button
             type="button"
             tone="critical"
+            icon="delete"
             disabled={disabled}
             accessibilityLabel={`${index + 1}行目の追加の詳細を削除`}
             onClick={() => onChange(rows.filter(({ id }) => id !== row.id))}
@@ -102,6 +126,7 @@ export function AttributeEditor({
       )}
       <s-button
         type="button"
+        icon="plus"
         disabled={disabled || rows.length >= orderAttributesMax}
         onClick={() =>
           onChange([...rows, ...makeRows([{ key: "", value: "" }])])
@@ -125,6 +150,7 @@ export function NoteField({
   return (
     <s-text-area
       label="注文メモ"
+      labelAccessibilityVisibility="exclusive"
       details={`空欄の場合は注文メモなしで作成します。${orderNoteMaxLength}文字まで入力できます。生成する全件に同じ内容を設定します。`}
       value={value}
       rows={3}

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import {
   data,
-  Link,
   useActionData,
+  useFetcher,
   useLoaderData,
   useNavigation,
   useRevalidator,
@@ -12,46 +12,59 @@ import {
 } from "react-router";
 import * as v from "valibot";
 
-import { RunTargets } from "../components/run-targets";
+import { RunConditionRows } from "../components/run-conditions";
+import {
+  ConditionRow,
+  FormRows,
+  RunItemsTable,
+  Card,
+  StatusBadge,
+  itemName,
+} from "../components/run-view";
 import { customerRunIdSchema } from "../customer-generation";
-import { formatJstLabel } from "../order-processed-at";
+import {
+  cleanupState,
+  formatRunTime,
+  isActiveStatus,
+  isRemovedStatus,
+  jobErrorSummaries,
+  kindIcons,
+  kindLabels,
+  runState,
+} from "../run-status";
 import {
   cleanSelectedGeneratedData,
   getCleanupPlan,
 } from "../services/generated-data-cleanup.server";
-import { getRunTargets } from "../services/generated-targets.server";
 import {
   getGenerationHistoryPage,
   historyPageSize,
 } from "../services/generation-history.server";
 import { authenticate } from "../shopify.server";
+import type { loader as detailsLoader } from "./app.history_.details";
 import { developmentStoreAction } from "../store-write-action.server";
+import { AppPage } from "../components/app-page";
+import { pageIcon } from "../app-pages";
 
 export { headers } from "../app-page.server";
 export { AppPageErrorBoundary as ErrorBoundary } from "../components/app-page-error";
 
 export async function loader({ request }: LoaderFunctionArgs) {
-  const { admin, session } = await authenticate.admin(request);
+  const { session } = await authenticate.admin(request);
   const requestedPage = new URL(request.url).searchParams.get("page");
   const { runs, page, pageCount } = getGenerationHistoryPage(
     session.shop,
     requestedPage ? Number(requestedPage) : 1,
   );
-  // Only the runs on this page are looked up and polled. Avoid repeated
-  // lookups while the page is polling an active job.
-  const targets = await getRunTargets(admin, session.shop, runs, {
-    readLabels: !runs.some(
-      ({ status }) => status === "pending" || status === "running",
-    ),
-  });
+  // The list shows what the app recorded. Names are read from Shopify only
+  // in the detail dialog, so that polling an active job sends no lookup.
   return data(
     {
       shop: session.shop,
-      runs: runs.map((run, index) => {
+      runs: runs.map((run) => {
         const plan = getCleanupPlan(session.shop, run.runId, run.kind);
         return {
           ...run,
-          targets: targets[index],
           // Recorded targets not yet removed; Shopify may still refuse some.
           deletable: plan
             ? { count: plan.rows.length, confirmation: plan.confirmation }
@@ -119,54 +132,325 @@ export const action = developmentStoreAction(
   },
 );
 
-const kindLabels = { customers: "顧客", orders: "注文", products: "商品" };
 const kindOrder = ["orders", "customers", "products"] as const;
 
-const statuses = {
-  pending: "実行待ち",
-  running: "処理中",
-  completed: "完了",
-  partial_failed: "一部失敗",
-  failed: "失敗",
-};
+type Run = ReturnType<typeof useLoaderData<typeof loader>>["runs"][number];
+type DetailTarget = Pick<Run, "runId" | "kind">;
 
-const errors = {
-  store_access: "開発ストアであることを確認できませんでした。",
-  customer_access: "顧客データへのアクセスを確認できませんでした。",
-  session: "Shopifyの認証を確認できませんでした。",
-  processing: "処理を続行できませんでした。",
-  throttled: "Shopify APIの利用制限に達しました。",
-  order_access: "注文生成に必要なアクセス権限を確認できませんでした。",
-  missing_customer: "利用できる生成済み顧客がいません。",
-  selected_customer: "指定したテスト顧客を利用できませんでした。",
-  customer_address: "テスト顧客に住所が登録されていませんでした。",
-  address_restore: "テスト顧客の既定の住所を元に戻せませんでした。",
-  missing_variant: "利用できる商品バリエーションがありません。",
-  uninstalled: "アプリのアンインストールにより停止しました。",
-  email_erased: "受信先メールアドレスを消去したため、再開できません。",
-  product_access: "商品生成に必要なアクセス権限を確認できませんでした。",
-  product_currency:
-    "ストアの通貨が入力時から変わったため、作成しませんでした。",
-};
+function runConditionsLabel(run: Run) {
+  if (run.kind === "orders")
+    return [run.duplicated ? "複製" : "新規", run.processedAt && "日時指定"]
+      .filter(Boolean)
+      .join("・");
+  return "";
+}
 
-const dateFormat = new Intl.DateTimeFormat("ja-JP", {
-  dateStyle: "short",
-  timeStyle: "medium",
-  timeZone: "Asia/Tokyo",
-});
+function CleanupNotes({
+  kinds,
+  single = false,
+}: {
+  kinds: ReadonlySet<string>;
+  /** One run: its related orders cannot be chosen together. */
+  single?: boolean;
+}) {
+  return (
+    <>
+      <s-paragraph>
+        件数はアプリが生成を記録し、まだ削除していない対象です。注文→顧客→商品の順に削除します。Shopifyの削除条件などにより、削除できない対象があります。削除後は元に戻せません。
+      </s-paragraph>
+      {kinds.has("orders") && (
+        <s-paragraph>注文はテスト注文の場合だけ削除します。</s-paragraph>
+      )}
+      {kinds.has("customers") && (
+        <s-paragraph>
+          {single
+            ? "注文が残っている顧客は削除できません。関連するテスト注文は先に生成履歴から削除してください。"
+            : "注文が残っている顧客は削除できません。関連する注文の生成実行も選ぶと、注文を先に削除します。"}
+        </s-paragraph>
+      )}
+      {kinds.has("products") && (
+        <s-paragraph>
+          商品と、商品のために生成した画像を削除します。この商品を使ったテスト注文は削除・変更しません。
+        </s-paragraph>
+      )}
+    </>
+  );
+}
+
+const detailsUrl = ({ runId, kind }: DetailTarget, labels: boolean) =>
+  `/app/history/details?${new URLSearchParams({ runId, kind, labels: labels ? "1" : "0" })}`;
+
+/**
+ * The detail of one run, opened from the list without leaving it. Deleting
+ * the run's data is confirmed in the same dialog.
+ */
+function DetailDialog({
+  target,
+  onClosed,
+}: {
+  target: DetailTarget | null;
+  onClosed: () => void;
+}) {
+  const detail = useFetcher<typeof detailsLoader>();
+  const cleanup = useFetcher<ActionResult>();
+  const modal = useRef<HTMLElementTagNameMap["s-modal"]>(null);
+  const [labels, setLabels] = useState<
+    ReadonlyMap<string, { label: string; email: string | null }>
+  >(new Map());
+  // What the confirmation shows and submits is fixed when it opens.
+  const [confirming, setConfirming] = useState<{
+    count: number;
+    confirmation: string;
+  } | null>(null);
+  const [outcome, setOutcome] = useState<ActionResult | null>(null);
+  const handled = useRef<ActionResult | undefined>(undefined);
+  const loaded = detail.data?.details;
+  const details =
+    loaded && target && loaded.runId === target.runId ? loaded : null;
+  const active = isActiveStatus(details?.status);
+  const deleting = cleanup.state !== "idle";
+  const load = detail.load;
+
+  // Names are read once when the dialog opens.
+  useEffect(() => {
+    setConfirming(null);
+    setOutcome(null);
+    setLabels(new Map());
+    if (target) void load(detailsUrl(target, true));
+  }, [target, load]);
+
+  // Names read are kept for the status polls, which read none.
+  useEffect(() => {
+    if (!details) return;
+    const read = details.items.flatMap(({ id, label, email }) =>
+      id && label ? [[id, { label, email }] as const] : [],
+    );
+    if (read.length) setLabels((current) => new Map([...current, ...read]));
+  }, [details]);
+
+  // An active run is polled for its status only. Once it settles, the
+  // names are read with the final status.
+  const wasActive = useRef(false);
+  useEffect(() => {
+    if (!target || !details || detail.state !== "idle") return;
+    if (active) {
+      wasActive.current = true;
+      const timer = window.setTimeout(
+        () => void load(detailsUrl(target, false)),
+        1500,
+      );
+      return () => window.clearTimeout(timer);
+    }
+    if (wasActive.current) {
+      wasActive.current = false;
+      void load(detailsUrl(target, true));
+    }
+  }, [active, details, detail.state, load, target]);
+
+  useEffect(() => {
+    if (cleanup.state !== "idle" || !cleanup.data) return;
+    if (handled.current === cleanup.data) return;
+    handled.current = cleanup.data;
+    setOutcome(cleanup.data);
+    if ("recorded" in cleanup.data) {
+      setConfirming(null);
+      if (target) void load(detailsUrl(target, true));
+    }
+  }, [cleanup.state, cleanup.data, load, target]);
+
+  const items =
+    details?.items.map((item) => ({
+      ...item,
+      ...(!item.label && item.id && labels.get(item.id)),
+    })) ?? [];
+  const state = details
+    ? runState({
+        status: details.status,
+        error: details.error,
+        unknown: details.unknown,
+      })
+    : null;
+  const removed = details?.cleanup.removed ?? 0;
+  const unresolved = details?.cleanup.unresolved ?? 0;
+  const message = outcome && "message" in outcome ? outcome.message : undefined;
+
+  return (
+    <s-modal
+      ref={modal}
+      id="history-detail"
+      size="large"
+      heading={confirming ? "生成データの削除確認" : "生成履歴の詳細"}
+      onHide={onClosed}
+    >
+      {!target ? null : !details ? (
+        detail.state !== "idle" || !detail.data ? (
+          <s-stack direction="inline" gap="small-200" alignItems="center">
+            <s-spinner accessibilityLabel="読み込み中" />
+            <s-text>詳細を読み込んでいます。</s-text>
+          </s-stack>
+        ) : (
+          <s-banner tone="critical">
+            生成履歴の詳細を表示できませんでした。一覧を確認してください。
+          </s-banner>
+        )
+      ) : confirming ? (
+        <s-stack gap="base">
+          {message && <s-banner tone="critical">{message}</s-banner>}
+          <FormRows>
+            <ConditionRow label="対象ストア">{details.shop}</ConditionRow>
+            <ConditionRow label="対象実行">
+              {`${kindLabels[details.kind]}生成 ${formatRunTime(details.at)}`}
+            </ConditionRow>
+            <ConditionRow label="削除対象">
+              {`${kindLabels[details.kind]} ${confirming.count}件`}
+            </ConditionRow>
+            <ConditionRow label="対象一覧">
+              <s-unordered-list>
+                {items
+                  .filter(
+                    ({ id, deletionStatus }) =>
+                      id && !isRemovedStatus(deletionStatus),
+                  )
+                  .map((item) => (
+                    <s-list-item key={item.position}>
+                      {itemName(item)}
+                      {item.email && `（${item.email}）`}
+                    </s-list-item>
+                  ))}
+              </s-unordered-list>
+            </ConditionRow>
+          </FormRows>
+          <CleanupNotes kinds={new Set([details.kind])} single />
+        </s-stack>
+      ) : (
+        <div aria-live="polite">
+          <s-stack gap="base">
+            <s-stack direction="inline" gap="base" alignItems="center">
+              <s-icon type={kindIcons[details.kind]} />
+              <s-heading>
+                {kindLabels[details.kind]}生成 {formatRunTime(details.at)}
+              </s-heading>
+              {state && <StatusBadge label={state.label} tone={state.tone} />}
+            </s-stack>
+            {outcome && "recorded" in outcome && (
+              <s-banner tone="success">
+                削除を実行しました。対象ごとの結果は下の「削除状態」で確認できます。
+              </s-banner>
+            )}
+            {/* Key counts in large type, not a heading of the outline. */}
+            <s-heading accessibilityRole="presentation" fontSize="large-200">
+              <s-stack direction="inline" gap="large-200">
+                <span>生成依頼 {details.total}件</span>
+                <span>成功 {details.completed}件</span>
+                {details.total - details.completed > 0 && (
+                  <span>
+                    失敗・要確認 {details.total - details.completed}件
+                  </span>
+                )}
+              </s-stack>
+            </s-heading>
+            {details.error && (
+              <s-banner tone="critical">
+                {jobErrorSummaries[details.error] ??
+                  jobErrorSummaries.processing}
+              </s-banner>
+            )}
+            <s-heading fontSize="large-100">生成条件</s-heading>
+            <RunConditionRows
+              conditions={details.conditions}
+              total={details.total}
+              shop={details.shop}
+            />
+            <s-heading fontSize="large-100">生成結果</s-heading>
+            <RunItemsTable
+              kind={details.kind}
+              items={items}
+              active={active}
+              showDeletion
+            />
+            {(removed > 0 || unresolved > 0) && (
+              <s-paragraph>
+                削除結果: 削除済み {removed}件
+                {unresolved > 0 &&
+                  `・削除できなかった・未確認 ${unresolved}件（理由は各行の「削除状態」を参照）`}
+              </s-paragraph>
+            )}
+          </s-stack>
+        </div>
+      )}
+      {confirming ? (
+        <>
+          <s-button
+            slot="primary-action"
+            variant="primary"
+            tone="critical"
+            loading={deleting}
+            disabled={deleting}
+            onClick={() => {
+              if (!details) return;
+              setOutcome(null);
+              const form = new FormData();
+              form.append(
+                "target",
+                `${details.kind}:${details.runId}:${confirming.confirmation}`,
+              );
+              void cleanup.submit(form, {
+                method: "post",
+                action: "/app/history",
+              });
+            }}
+          >
+            削除を実行
+          </s-button>
+          <s-button
+            slot="secondary-actions"
+            disabled={deleting}
+            onClick={() => {
+              setOutcome(null);
+              setConfirming(null);
+            }}
+          >
+            戻る
+          </s-button>
+        </>
+      ) : (
+        <>
+          <s-button
+            slot="primary-action"
+            tone="critical"
+            disabled={!details?.deletable || active || deleting}
+            onClick={() => {
+              if (!details?.deletable) return;
+              setOutcome(null);
+              setConfirming(details.deletable);
+            }}
+          >
+            生成データを削除
+          </s-button>
+          <s-button
+            slot="secondary-actions"
+            commandFor="history-detail"
+            command="--hide"
+          >
+            閉じる
+          </s-button>
+        </>
+      )}
+    </s-modal>
+  );
+}
 
 export default function History() {
   const { shop, runs, page, pageCount } = useLoaderData<typeof loader>();
   const actionData = useActionData<ActionResult>();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [, setSearchParams] = useSearchParams();
   const { state: navigationState } = useNavigation();
   const { state: revalidationState, revalidate } = useRevalidator();
   const submit = useSubmit();
   const modal = useRef<HTMLElementTagNameMap["s-modal"]>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  const active = runs.some(
-    ({ status }) => status === "pending" || status === "running",
-  );
+  const [detail, setDetail] = useState<DetailTarget | null>(null);
+  const active = runs.some(({ status }) => isActiveStatus(status));
   const busy = navigationState !== "idle";
   // Rows that stopped being deletable, e.g. after a reload, drop out.
   const selectedRuns = runs.filter(
@@ -228,6 +512,7 @@ export default function History() {
     void submit(form, { method: "post" });
   };
 
+  // Polling reads only the app's records; it sends no Shopify lookup.
   useEffect(() => {
     if (!active || revalidationState !== "idle" || navigationState !== "idle")
       return;
@@ -245,13 +530,13 @@ export default function History() {
   };
 
   return (
-    <s-page heading="生成履歴">
+    <AppPage title="生成履歴" icon={pageIcon("/app/history")}>
       {runs.length === 0 ? (
-        <s-section heading="生成履歴はまだありません">
+        <Card heading="生成履歴はまだありません">
           <s-paragraph>
             顧客・商品・注文の生成を実行すると、結果がここに表示されます。
           </s-paragraph>
-        </s-section>
+        </Card>
       ) : (
         <s-section accessibilityLabel="生成履歴一覧" padding="none">
           <s-box padding="base">
@@ -259,12 +544,13 @@ export default function History() {
               {message && <s-banner tone="critical">{message}</s-banner>}
               {recorded && !message && (
                 <s-banner tone="success">
-                  選択した生成データの削除を実行しました。結果は各行の「削除」欄で確認できます。
+                  選択した生成データの削除を実行しました。結果は各行の「削除状態」と詳細で確認できます。
                 </s-banner>
               )}
               <s-stack direction="inline" gap="base" alignItems="center">
                 <s-button
                   tone="critical"
+                  icon="delete"
                   commandFor="confirm-bulk-cleanup"
                   command="--show"
                   disabled={busy || active || selectedRuns.length === 0}
@@ -290,45 +576,27 @@ export default function History() {
           >
             <s-table-header-row>
               <s-table-header>選択</s-table-header>
-              <s-table-header listSlot="primary">生成対象</s-table-header>
-              <s-table-header listSlot="labeled">
-                最新の実行受付（日本時間）
+              <s-table-header listSlot="primary">
+                実行日時（日本時間）
               </s-table-header>
-              <s-table-header listSlot="labeled">生成条件</s-table-header>
-              <s-table-header listSlot="labeled">
-                注文番号・顧客・商品
-              </s-table-header>
-              <s-table-header listSlot="secondary">状態</s-table-header>
-              <s-table-header listSlot="labeled">進捗・結果</s-table-header>
-              <s-table-header listSlot="labeled">エラー概要</s-table-header>
-              <s-table-header listSlot="labeled">削除</s-table-header>
+              <s-table-header listSlot="secondary">種別</s-table-header>
+              <s-table-header listSlot="labeled">件数・条件</s-table-header>
+              <s-table-header listSlot="labeled">生成結果</s-table-header>
+              <s-table-header listSlot="labeled">削除状態</s-table-header>
+              <s-table-header>詳細</s-table-header>
             </s-table-header-row>
             <s-table-body>
               {runs.map((run) => {
-                const isCustomer = run.kind === "customers";
-                const isProduct = run.kind === "products";
-                const inProgress =
-                  run.status === "pending" || run.status === "running";
-                const cleanupParams = new URLSearchParams(searchParams);
-                cleanupParams.set("runId", run.runId);
-                cleanupParams.set("kind", run.kind);
-                const rowErrors = [
-                  run.failed > 0 && "作成に失敗した項目があります。",
-                  !inProgress &&
-                    run.addressFailed > 0 &&
-                    "住所が未登録の顧客があります。",
-                  !inProgress &&
-                    run.unknown > 0 &&
-                    "結果を確認できない項目があります。",
-                  !inProgress &&
-                    run.imageIssues > 0 &&
-                    "商品画像の処理を確認できませんでした。",
-                ].filter(Boolean);
+                const inProgress = isActiveStatus(run.status);
+                const state = runState(run);
+                const cleanup = inProgress ? null : cleanupState(run.cleanup);
+                const conditions = runConditionsLabel(run);
+                const time = formatRunTime(run.at);
                 return (
                   <s-table-row key={run.runId}>
                     <s-table-cell>
                       <s-checkbox
-                        label={`${kindLabels[run.kind]}の生成実行（${dateFormat.format(new Date(run.at))}）を選択`}
+                        label={`${kindLabels[run.kind]}の生成実行（${time}）を選択`}
                         labelAccessibilityVisibility="exclusive"
                         checked={!!run.deletable && selected.has(run.runId)}
                         disabled={busy || inProgress || !run.deletable}
@@ -337,99 +605,59 @@ export default function History() {
                         }
                       />
                     </s-table-cell>
-                    <s-table-cell>{kindLabels[run.kind]}</s-table-cell>
                     <s-table-cell>
-                      <time dateTime={run.at}>
-                        {dateFormat.format(new Date(run.at))}
-                      </time>
+                      <time dateTime={run.at}>{time}</time>
                     </s-table-cell>
                     <s-table-cell>
-                      指定 {run.total}件
-                      <br />
-                      {isCustomer
-                        ? "日本語の氏名・テスト住所"
-                        : isProduct
-                          ? "テスト商品・商品名の文字画像"
-                          : run.duplicated
-                            ? "テスト注文・注文番号から複製"
-                            : "テスト注文・商品1点／注文"}
-                      {run.kind === "orders" && run.processedAt && (
-                        <>
-                          <br />
-                          注文日時 {formatJstLabel(new Date(run.processedAt))}
-                        </>
-                      )}
+                      <s-stack
+                        direction="inline"
+                        gap="small-200"
+                        alignItems="center"
+                      >
+                        <s-icon type={kindIcons[run.kind]} size="small" />
+                        <s-text>{kindLabels[run.kind]}</s-text>
+                      </s-stack>
                     </s-table-cell>
                     <s-table-cell>
-                      {run.targets.length > 0 ? (
-                        <RunTargets targets={run.targets} />
+                      {run.total}件{conditions && `・${conditions}`}
+                    </s-table-cell>
+                    <s-table-cell>
+                      <s-stack gap="small-200">
+                        <StatusBadge label={state.label} tone={state.tone} />
+                        <s-text color="subdued">
+                          成功 {run.completed} / {run.total}件
+                        </s-text>
+                      </s-stack>
+                    </s-table-cell>
+                    <s-table-cell>
+                      {cleanup ? (
+                        <StatusBadge
+                          label={cleanup.label}
+                          tone={cleanup.tone}
+                        />
                       ) : (
                         "—"
                       )}
                     </s-table-cell>
-                    <s-table-cell>{statuses[run.status]}</s-table-cell>
                     <s-table-cell>
-                      {isCustomer ? "住所まで登録済み" : "作成済み"}{" "}
-                      {run.completed}件
-                      <br />
-                      作成失敗 {run.failed}件・未処理 {run.pending}件
-                      {run.imageIssues > 0 && (
-                        <>
-                          <br />
-                          画像の処理を確認できず {run.imageIssues}件
-                        </>
-                      )}
-                      {run.addressFailed > 0 && (
-                        <>
-                          <br />
-                          顧客のみ作成済み {run.addressFailed}件
-                        </>
-                      )}
-                      {run.unknown > 0 && (
-                        <>
-                          <br />
-                          {inProgress ? "処理中・結果不明" : "結果不明"}{" "}
-                          {run.unknown}件
-                        </>
-                      )}
-                    </s-table-cell>
-                    <s-table-cell>
-                      {run.error
-                        ? (errors[run.error] ?? errors.processing)
-                        : rowErrors.join("") || "—"}
-                    </s-table-cell>
-                    <s-table-cell>
-                      {!inProgress && run.cleanup.total > 0 ? (
-                        <s-stack gap="small">
-                          {run.cleanup.removed > 0 && (
-                            <s-text>削除済み {run.cleanup.removed}件</s-text>
-                          )}
-                          {run.cleanup.unresolved > 0 && (
-                            <s-text>
-                              削除できなかった・未確認 {run.cleanup.unresolved}
-                              件
-                            </s-text>
-                          )}
-                          <Link
-                            to={{
-                              pathname: "/app/history/cleanup",
-                              search: cleanupParams.toString(),
-                            }}
-                          >
-                            {run.cleanup.total > run.cleanup.removed
-                              ? "削除内容を確認"
-                              : "削除結果を確認"}
-                          </Link>
-                        </s-stack>
-                      ) : (
-                        "—"
-                      )}
+                      <s-button
+                        variant="tertiary"
+                        commandFor="history-detail"
+                        command="--show"
+                        accessibilityLabel={`${kindLabels[run.kind]}の生成実行（${time}）の詳細を表示`}
+                        onClick={() =>
+                          setDetail({ runId: run.runId, kind: run.kind })
+                        }
+                      >
+                        確認
+                      </s-button>
                     </s-table-cell>
                   </s-table-row>
                 );
               })}
             </s-table-body>
           </s-table>
+          <DetailDialog target={detail} onClosed={() => setDetail(null)} />
           <s-modal
             ref={modal}
             id="confirm-bulk-cleanup"
@@ -437,35 +665,18 @@ export default function History() {
           >
             <s-stack gap="base">
               {message && <s-banner tone="critical">{message}</s-banner>}
-              <s-paragraph>対象ストア {shop}</s-paragraph>
-              <s-paragraph>
-                選択した生成実行 {confirming?.length ?? 0}件
-              </s-paragraph>
-              <s-unordered-list>
-                {counts.map(({ kind, count }) => (
-                  <s-list-item key={kind}>
-                    {kindLabels[kind]} {count}件
-                  </s-list-item>
-                ))}
-              </s-unordered-list>
-              <s-paragraph>
-                件数はアプリが生成を記録し、まだ削除していない対象です。注文→顧客→商品の順に削除します。Shopifyの削除条件などにより、削除できない対象があります。削除後は元に戻せません。
-              </s-paragraph>
-              {confirmingKinds.has("orders") && (
-                <s-paragraph>
-                  注文はテスト注文の場合だけ削除します。
-                </s-paragraph>
-              )}
-              {confirmingKinds.has("customers") && (
-                <s-paragraph>
-                  注文が残っている顧客は削除できません。関連する注文の生成実行も選ぶと、注文を先に削除します。
-                </s-paragraph>
-              )}
-              {confirmingKinds.has("products") && (
-                <s-paragraph>
-                  商品と、商品のために生成した画像を削除します。この商品を使ったテスト注文は削除・変更しません。
-                </s-paragraph>
-              )}
+              <FormRows>
+                <ConditionRow label="対象ストア">{shop}</ConditionRow>
+                <ConditionRow label="選択した生成実行">
+                  {`${confirming?.length ?? 0}件`}
+                </ConditionRow>
+                <ConditionRow label="削除対象">
+                  {counts
+                    .map(({ kind, count }) => `${kindLabels[kind]} ${count}件`)
+                    .join(" / ")}
+                </ConditionRow>
+              </FormRows>
+              <CleanupNotes kinds={confirmingKinds} />
             </s-stack>
             <s-button
               slot="primary-action"
@@ -482,7 +693,7 @@ export default function History() {
               commandFor="confirm-bulk-cleanup"
               command="--hide"
             >
-              閉じる
+              キャンセル
             </s-button>
           </s-modal>
           {pageCount > 1 && (
@@ -494,6 +705,6 @@ export default function History() {
           )}
         </s-section>
       )}
-    </s-page>
+    </AppPage>
   );
 }
