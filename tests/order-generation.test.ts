@@ -25,6 +25,7 @@ import {
   claimGenerationJob,
   enqueueCustomerJob,
   enqueueOrderJob,
+  enqueueProductJob,
   finishGenerationJob,
   getGenerationJob,
   recoverRunningJobs,
@@ -36,6 +37,12 @@ import Orders, { action, loader } from "../app/routes/app.orders";
 import { action as searchCustomers } from "../app/routes/app.orders_.customers";
 import { loader as shippingLoader } from "../app/routes/app.orders_.shipping";
 import { action as searchSourceOrders } from "../app/routes/app.orders_.source";
+import { action as searchProducts } from "../app/routes/app.orders_.products";
+import {
+  getProductRun,
+  transitionProduct,
+} from "../app/db/generated-products.server";
+import { describeRunJob } from "../app/services/run-details.server";
 import { restoreAddressList } from "../app/db/schema";
 import { getGenerationHistory } from "../app/services/generation-history.server";
 import {
@@ -83,17 +90,53 @@ const input = (variant: string | null = variantId) =>
 const availableCustomer = () => response({ nodes: [{ id: customerId }] });
 const created = () =>
   response({ orderCreate: { order: { id: orderId }, userErrors: [] } });
+const productId = "gid://shopify/Product/1";
+const variantNode = (
+  id = variantId,
+  overrides: { price?: string; product?: string } = {},
+) => ({
+  id,
+  title: "Default Title",
+  sku: null,
+  price: overrides.price ?? "1000.00",
+  inventoryItem: { tracked: false },
+  product: {
+    id: overrides.product ?? productId,
+    title: "テスト商品",
+    isGiftCard: false,
+    hasOnlyDefaultVariant: true,
+  },
+});
+const variantsRead = (nodes: (object | null)[] = [variantNode()]) =>
+  response({ shop: { currencyCode: "JPY" }, nodes });
+/** Line items as the confirmation dialog sends them. */
+const chosenLines = (
+  lines: object[] = [
+    { variantId, quantity: 1, unitPrice: "1000.00", testProduct: false },
+  ],
+) => JSON.stringify(lines);
 const search = (nodes: object[] = []) =>
   response({ orders: { nodes, pageInfo: { hasNextPage: false } } });
 
 function setup(name: string) {
   const shop = `${name}.myshopify.com`;
   const graphql = vi.fn<AdminApiContext["graphql"]>();
-  const admin = { graphql } as AdminApiContext;
+  // Chosen variants are read again before submitting and before each order.
+  // Those reads are answered separately, so the other calls keep their order.
+  const variants = vi.fn<AdminApiContext["graphql"]>(async () =>
+    variantsRead(),
+  );
+  const admin = {
+    graphql: ((operation, options) =>
+      String(operation).includes("query OrderVariants(")
+        ? variants(operation, options)
+        : graphql(operation, options)) as AdminApiContext["graphql"],
+  } as AdminApiContext;
   const context = { admin, session: { shop, isOnline: false } };
   return {
     shop,
     graphql,
+    variants,
     queue(count = 1) {
       const runId = randomUUID();
       enqueueOrderJob(shop, runId, { mode: "generate", count });
@@ -128,7 +171,12 @@ test("validates counts and scopes submissions and results to the authenticated s
     store.graphql.mockResolvedValueOnce(devStore());
     const request = new Request(url, {
       method: "POST",
-      body: new URLSearchParams({ intent: "generate", count, runId }),
+      body: new URLSearchParams({
+        intent: "generate",
+        count,
+        runId,
+        lineItems: chosenLines(),
+      }),
     });
     return action({ request, url } as ActionFunctionArgs);
   };
@@ -272,6 +320,7 @@ test("uses the chosen customer and never substitutes another", async () => {
         count: "1",
         runId: id,
         customerId: customer,
+        lineItems: chosenLines(),
       }),
     });
     return action({ request, url } as ActionFunctionArgs);
@@ -1115,6 +1164,7 @@ test("sets entered additional details and a note without a source order", async 
       intent: "generate",
       count: "1",
       runId,
+      lineItems: chosenLines(),
       customAttributes: JSON.stringify(attributes),
       note: "1行目\n2行目",
     }),
@@ -1159,6 +1209,7 @@ test("sets the processed date in Japan time on every order of the run", async ()
           count: "2",
           runId: id,
           processedAt,
+          lineItems: chosenLines(),
         }),
       });
       return action({ request, url } as ActionFunctionArgs);
@@ -1347,6 +1398,7 @@ test("sets the shipping address and the store's shipping rate on every order", a
         intent: "generate",
         count: "2",
         runId: id,
+        lineItems: chosenLines(),
         ...extra,
       }),
     });
@@ -2057,4 +2109,350 @@ test("still restores a single address saved by an earlier version", () => {
   expect(restoreAddressList(null)).toEqual([]);
   expect(restoreAddressList(entry)).toEqual([entry]);
   expect(restoreAddressList([entry])).toEqual([entry]);
+});
+
+function seedTestProduct(store: ReturnType<typeof setup>, id: string) {
+  const runId = randomUUID();
+  enqueueProductJob(store.shop, runId, {
+    mode: "generate",
+    title: "テスト商品",
+    price: "1000",
+    currencyCode: "JPY",
+  });
+  transitionProduct(getProductRun(store.shop, runId)!, "completed", id);
+}
+
+const variantPage = (nodes: object[], hasNextPage = false) =>
+  response({
+    shop: { currencyCode: "JPY" },
+    productVariants: {
+      nodes,
+      pageInfo: { hasNextPage, endCursor: hasNextPage ? "next" : null },
+    },
+  });
+
+test("lists variants of the signed-in store and tells test products apart by the app's records", async () => {
+  const store = setup("product-search");
+  const testProduct = "gid://shopify/Product/11";
+  seedTestProduct(store, testProduct);
+  // Another store's product is never a test product here.
+  seedTestProduct(setup("other-product-search"), productId);
+  const search = async (fields: Record<string, string>, target = store) => {
+    target.authenticate();
+    const request = new Request("https://test.example/app/orders/products", {
+      method: "POST",
+      body: new URLSearchParams(fields),
+    });
+    return (await searchProducts({ request } as ActionFunctionArgs)).data;
+  };
+  const testVariant = variantNode("gid://shopify/ProductVariant/11", {
+    product: testProduct,
+  });
+  const normalVariant = {
+    ...variantNode("gid://shopify/ProductVariant/12", {
+      product: "gid://shopify/Product/12",
+    }),
+    title: "M",
+    sku: "SKU-12",
+    inventoryItem: { tracked: true },
+    product: {
+      id: "gid://shopify/Product/12",
+      title: "Tシャツ",
+      isGiftCard: false,
+      hasOnlyDefaultVariant: false,
+    },
+  };
+  const giftCard = {
+    ...variantNode("gid://shopify/ProductVariant/13"),
+    product: { ...variantNode().product, isGiftCard: true },
+  };
+
+  store.graphql.mockResolvedValueOnce(variantPage([testVariant]));
+  expect(await search({ term: "", filter: "test" })).toMatchObject({
+    message: null,
+    variants: [{ id: testVariant.id, testProduct: true, variantTitle: null }],
+  });
+  expect(store.graphql.mock.lastCall?.[1]?.variables).toEqual({
+    query: "gift_card:false AND product_ids:11",
+    after: null,
+  });
+
+  store.graphql.mockResolvedValueOnce(
+    variantPage([testVariant, normalVariant, giftCard]),
+  );
+  const normal = await search({ term: "Tシャツ", filter: "normal" });
+  expect(normal.variants).toEqual([
+    {
+      id: normalVariant.id,
+      productId: "gid://shopify/Product/12",
+      productTitle: "Tシャツ",
+      variantTitle: "M",
+      sku: "SKU-12",
+      price: "1000.00",
+      currencyCode: "JPY",
+      tracked: true,
+      testProduct: false,
+    },
+  ]);
+  expect(store.graphql.mock.lastCall?.[1]?.variables?.query).toBe(
+    'gift_card:false AND ("Tシャツ" OR sku:"Tシャツ")',
+  );
+
+  // Pages are read until enough variants pass, and the next cursor is kept.
+  store.graphql
+    .mockResolvedValueOnce(variantPage([testVariant], true))
+    .mockResolvedValueOnce(variantPage([normalVariant], true));
+  store.graphql.mockResolvedValueOnce(variantPage([], true));
+  store.graphql.mockResolvedValueOnce(variantPage([], true));
+  const all = await search({ term: "", filter: "all", after: "cursor" });
+  expect(all.variants.map(({ testProduct }) => testProduct)).toEqual([
+    true,
+    false,
+  ]);
+  expect(all.nextCursor).toBe("next");
+  expect(store.graphql.mock.calls.at(-4)?.[1]?.variables?.after).toBe("cursor");
+
+  // Without test products of its own, a store gets none and no request.
+  const empty = setup("no-test-products");
+  expect((await search({ term: "", filter: "test" }, empty)).variants).toEqual(
+    [],
+  );
+  expect(empty.graphql).not.toHaveBeenCalled();
+  expect((await search({ term: "", filter: "unknown" })).message).toBe(
+    "検索条件を確認してください。",
+  );
+  store.graphql.mockRejectedValueOnce(new Error("network"));
+  expect((await search({ term: "", filter: "all" })).message).toContain(
+    "検索できませんでした",
+  );
+});
+
+test("creates every order with the chosen variants and quantities", async () => {
+  const store = setup("chosen-products");
+  const testProduct = "gid://shopify/Product/21";
+  seedTestProduct(store, testProduct);
+  // Only the product record is needed, not its job.
+  for (let job; (job = claimGenerationJob());)
+    finishGenerationJob(job, "failed");
+  const a = variantNode("gid://shopify/ProductVariant/21", {
+    product: testProduct,
+  });
+  const b = variantNode("gid://shopify/ProductVariant/22", {
+    price: "2500",
+    product: "gid://shopify/Product/22",
+  });
+  const lines = [
+    { variantId: a.id, quantity: 2, unitPrice: "1000.00", testProduct: true },
+    { variantId: b.id, quantity: 3, unitPrice: "2500", testProduct: false },
+  ];
+  store.variants.mockImplementation(async () => variantsRead([a, b]));
+  const submit = (runId: string, lineItems: string) => {
+    store.authenticate();
+    store.graphql.mockResolvedValueOnce(devStore());
+    const url = new URL("https://test.example/app/orders");
+    const request = new Request(url, {
+      method: "POST",
+      body: new URLSearchParams({
+        intent: "generate",
+        count: "2",
+        runId,
+        lineItems,
+      }),
+    });
+    return action({ request, url } as ActionFunctionArgs);
+  };
+
+  // No line, a bad quantity or a duplicated variant is refused.
+  for (const lineItems of [
+    "",
+    chosenLines([]),
+    chosenLines([{ ...lines[0], quantity: 0 }]),
+    chosenLines([{ ...lines[0], quantity: 1000 }]),
+    chosenLines([lines[0], lines[0]]),
+  ]) {
+    const rejected = randomUUID();
+    expect((await submit(rejected, lineItems)).status, lineItems).toBe(400);
+    expect(getGenerationJob(store.shop, rejected)).toBeUndefined();
+  }
+  // What the dialog showed must still hold on the server.
+  for (const lineItems of [
+    chosenLines([{ ...lines[0], unitPrice: "900" }]),
+    chosenLines([{ ...lines[0], testProduct: false }]),
+    chosenLines([
+      { ...lines[0], variantId: "gid://shopify/ProductVariant/99" },
+    ]),
+  ]) {
+    const rejected = randomUUID();
+    expect((await submit(rejected, lineItems)).status, lineItems).toBe(409);
+    expect(getGenerationJob(store.shop, rejected)).toBeUndefined();
+  }
+
+  const runId = randomUUID();
+  expect((await submit(runId, chosenLines(lines))).status).toBe(303);
+  expect(getGenerationJob(store.shop, runId)).toMatchObject({
+    lineItemSource: "selected",
+    currencyCode: "JPY",
+    lineItems: [
+      {
+        variantId: a.id,
+        quantity: 2,
+        label: "テスト商品",
+        unitPrice: "1000.00",
+        testProduct: true,
+      },
+      {
+        variantId: b.id,
+        quantity: 3,
+        label: "テスト商品",
+        unitPrice: "2500",
+        testProduct: false,
+      },
+    ],
+  });
+
+  store.seedCustomer();
+  store.graphql.mockClear();
+  store.graphql
+    .mockResolvedValueOnce(devStore())
+    .mockResolvedValueOnce(input())
+    .mockResolvedValueOnce(availableCustomer())
+    .mockResolvedValueOnce(created())
+    .mockResolvedValueOnce(
+      response({
+        orderCreate: { order: { id: "gid://shopify/Order/2" }, userErrors: [] },
+      }),
+    );
+  store.variants.mockClear();
+  await store.runWorker();
+  expect(getGenerationJob(store.shop, runId)?.status).toBe("completed");
+  const sent = store.graphql.mock.calls
+    .filter(([operation]) => String(operation).includes("GenerateTestOrder"))
+    .map(([, options]) => options?.variables);
+  expect(sent).toHaveLength(2);
+  for (const variables of sent) {
+    expect(variables?.order.lineItems).toEqual([
+      { variantId: a.id, quantity: 2 },
+      { variantId: b.id, quantity: 3 },
+    ]);
+    expect(variables?.options.inventoryBehaviour).toBe("BYPASS");
+  }
+  // Checked again before each order.
+  expect(store.variants).toHaveBeenCalledTimes(2);
+
+  const conditions = describeRunJob(getGenerationJob(store.shop, runId));
+  expect(conditions).toMatchObject({
+    lineItemSource: "selected",
+    currencyCode: "JPY",
+    chosenLines: [
+      { quantity: 2, unitPrice: "1000.00", testProduct: true },
+      { quantity: 3, unitPrice: "2500", testProduct: false },
+    ],
+  });
+  expect(
+    getGenerationHistory(store.shop).find((run) => run.runId === runId),
+  ).toMatchObject({ duplicated: false, completed: 2 });
+});
+
+test.each([
+  {
+    error: "line_item_changed",
+    read: () => variantsRead([variantNode(variantId, { price: "1200.00" })]),
+  },
+  { error: "line_item_unavailable", read: () => variantsRead([null]) },
+])(
+  "stops without substituting when a chosen variant changed ($error)",
+  async ({ error, read }) => {
+    const store = setup(`changed-${error.replaceAll("_", "-")}`);
+    for (let job; (job = claimGenerationJob());)
+      finishGenerationJob(job, "failed");
+    const runId = randomUUID();
+    enqueueOrderJob(store.shop, runId, {
+      mode: "generate",
+      count: 2,
+      lineItemSource: "selected",
+      currencyCode: "JPY",
+      lineItems: [
+        {
+          variantId,
+          quantity: 2,
+          label: "テスト商品",
+          unitPrice: "1000.00",
+          testProduct: false,
+        },
+      ],
+    });
+    store.seedCustomer();
+    // The first order is made; the price changes before the second.
+    store.variants
+      .mockResolvedValueOnce(variantsRead())
+      .mockResolvedValueOnce(read());
+    store.graphql
+      .mockResolvedValueOnce(devStore())
+      .mockResolvedValueOnce(input())
+      .mockResolvedValueOnce(availableCustomer())
+      .mockResolvedValueOnce(created());
+    await store.runWorker();
+    expect(getGenerationJob(store.shop, runId)).toMatchObject({
+      status: "partial_failed",
+      error,
+    });
+    expect(getOrderRun(store.shop, runId).map(({ status }) => status)).toEqual([
+      "completed",
+      "pending",
+    ]);
+    expect(
+      store.graphql.mock.calls.filter(([operation]) =>
+        String(operation).includes("GenerateTestOrder"),
+      ),
+    ).toHaveLength(1);
+
+    // Resumed with the same change, it stops again and still sends nothing.
+    store.authenticate();
+    store.graphql.mockResolvedValueOnce(devStore());
+    const url = new URL("https://test.example/app/orders");
+    await action({
+      request: new Request(url, {
+        method: "POST",
+        body: new URLSearchParams({ intent: "resume", runId }),
+      }),
+      url,
+    } as unknown as ActionFunctionArgs);
+    store.variants.mockResolvedValueOnce(read());
+    store.graphql.mockClear();
+    store.graphql
+      .mockResolvedValueOnce(devStore())
+      .mockResolvedValueOnce(input())
+      .mockResolvedValueOnce(availableCustomer());
+    await store.runWorker();
+    expect(getGenerationJob(store.shop, runId)?.error).toBe(error);
+    expect(
+      store.graphql.mock.calls.map(([operation]) => String(operation)),
+    ).not.toContainEqual(expect.stringContaining("GenerateTestOrder"));
+  },
+);
+
+test("shows runs recorded before line items were chosen as before", () => {
+  const store = setup("legacy-line-items");
+  // A copied run and an automatic one, recorded without a line item source.
+  const copiedRun = randomUUID();
+  enqueueOrderJob(store.shop, copiedRun, {
+    mode: "generate",
+    count: 1,
+    lineItems: [{ variantId, quantity: 3 }],
+  });
+  const autoRun = store.queue();
+  expect(describeRunJob(getGenerationJob(store.shop, copiedRun))).toMatchObject(
+    { lineItemSource: "duplicate", lineItemCount: 1, chosenLines: [] },
+  );
+  expect(describeRunJob(getGenerationJob(store.shop, autoRun))).toMatchObject({
+    lineItemSource: "auto",
+    chosenLines: [],
+  });
+  const history = getGenerationHistory(store.shop);
+  expect(history.find((run) => run.runId === copiedRun)).toMatchObject({
+    duplicated: true,
+  });
+  expect(history.find((run) => run.runId === autoRun)).toMatchObject({
+    duplicated: false,
+  });
 });

@@ -360,15 +360,25 @@ export function RunItemsTable({
  */
 export function Card({
   heading,
+  action,
   children,
 }: {
   heading: string;
+  /** A button at the end of the heading row, such as one opening a dialog. */
+  action?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <s-section accessibilityLabel={heading}>
       <s-stack gap="base">
-        <s-heading fontSize="large-200">{heading}</s-heading>
+        {action ? (
+          <s-grid gridTemplateColumns="1fr auto" gap="base" alignItems="center">
+            <s-heading fontSize="large-200">{heading}</s-heading>
+            {action}
+          </s-grid>
+        ) : (
+          <s-heading fontSize="large-200">{heading}</s-heading>
+        )}
         {children}
       </s-stack>
     </s-section>

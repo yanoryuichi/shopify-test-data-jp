@@ -88,9 +88,11 @@ function summarizeRuns(
         kind: jobs.kind,
         status: jobs.status,
         error: jobs.error,
-        duplicated: sql<boolean>`${jobs.lineItems} is not null`.mapWith(
-          Boolean,
-        ),
+        // Runs recorded before line items were chosen have no source.
+        duplicated:
+          sql<boolean>`${jobs.lineItems} is not null and coalesce(${jobs.lineItemSource}, 'duplicate') = 'duplicate'`.mapWith(
+            Boolean,
+          ),
         processedAt: jobs.processedAt,
       })
       .from(jobs)
