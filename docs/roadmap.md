@@ -105,13 +105,14 @@ MVP開発中は同じShopifyアプリ登録と開発ストアを使い、Fly.io�
 
 - 顧客10件の生成リクエストを受けた2秒後にMachineに停止シグナルが送られた。再起動後、同じ履歴は住所登録済み10件、失敗・未処理0件だった。ユーザーがFly.io版で10件を削除し、Shopifyに今回のテスト顧客が残っていないことを確認した。停止時点のジョブ状態は未確認。中断した顧客・注文の書き込みを二重送信せずに照合する挙動は、模擬応答を使う既存テストで確認済み。
 - Shopify CLIで `app/scopes_update` のサンプルを送信し、Fly.ioのハンドラーが受信してHTTP 200を返したことを確認した。実際の権限変更を起点とする購読からの配信と、GitHub Actionsからのデプロイは未検証。
+- 2026年12月12日、Fly.io上のアプリは稼働していたが、管理画面でexample.comの案内が表示された。Fly.io向け設定をバージョン `testdata-jp-4` としてリリースし直して復旧した。[#72](https://github.com/yanoryuichi/shopify-test-data-jp/issues/72) で、npm scriptsが使用するTOMLを `--config` で明示し、Shopify側の設定リリース（`deploy:shopify`）とFly.ioへのデプロイ（`deploy:flyio`）を分けた。曖昧な `deploy` scriptは削除した。切り替え・復旧手順は[運用手順](development.md#flyio-mvp検証環境)に記載した。誤更新を引き起こした操作は未特定。
 
 - [ ] Fly.ioの最新料金とリージョン・サイズ確認
 - [x] Dockerfile、fly.toml、Fly Volume、シークレット管理
 - [ ] DBマイグレーション・バックアップ・復元手順
 - [x] 単一MachineでWebとジョブ処理を起動し、自動停止設定を確認
 - [x] Shopify側のデプロイ用URL・Webhook設定を開発用設定と区別
-- [ ] デプロイ手順の整備
+- [x] デプロイ手順の整備（[#72](https://github.com/yanoryuichi/shopify-test-data-jp/issues/72)）
 - [ ] デプロイ先での動作確認
 
 ## MVP後の機能追加
