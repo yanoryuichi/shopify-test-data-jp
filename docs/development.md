@@ -30,6 +30,16 @@ npm run dev:wsl
 
 既に依存関係を導入済みなら毎回npm ciは不要。開発サーバーの起動には対象のShopifyアプリと開発ストアへのアクセス権が必要。
 
+開発用のnpm scriptsはローカル用の `shopify.app.toml` を `--config` で明示し、`npm run config:use` で切り替えた既定設定には依存しない。
+
+| コマンド | 実行内容 |
+| --- | --- |
+| `npm run dev` | `shopify app dev --config shopify.app.toml` |
+| `npm run dev:wsl` | `dev` にWSL1向けのHTTP/2トンネル指定（`TUNNEL_TRANSPORT_PROTOCOL=http2`）を追加 |
+| `npm run dev:clean` | `shopify app dev clean --config shopify.app.toml` で開発ストアのプレビューを解除 |
+
+`shopify.app.toml` はローカル開発専用で、Shopifyにリリースしない。`application_url` と `redirect_urls` の `example.com` はテンプレートの仮の値で、`automatically_update_urls_on_dev = true` により開発プレビューではトンネルのURLに置き換わる。この設定をリリースすると、Shopify管理画面でアプリが開けなくなる（[復旧手順](#examplecomが表示された場合の復旧)）。
+
 初期確認に使用した開発ストアでは、公式テンプレートの表示、商品生成（Yellow Snowboard）、Webhook受信を確認した。テンプレートの生成時点で初回コミット `5e2c919` を作成し、mainにpush済み。
 
 ### SQLiteの初期化と復旧
@@ -42,7 +52,21 @@ npm run dev:wsl
 
 ## Fly.io MVP検証環境
 
-Fly.ioの `personal` 組織にある `testdata-jp-mvp` を使用する。構成は東京リージョン（`nrt`）、共有CPU・512MBのMachine 1台、1GBのVolume。アプリ名を変更する場合は `fly.toml` のアプリ名と `shopify.app.flyio.toml` のアプリURL・認証リダイレクトURLを合わせる。既存のShopifyアプリ登録と開発ストアを共用する。24時間稼働の参考見積もりは30日で約5米ドル。自動停止を有効にするためCPU・RAMは稼働時間に応じて課金される。Volume、停止中のルートファイルシステム、通信量は別途料金に反映される。実際の請求は組織のプランと使用量による。[Fly.ioの料金](https://docs.fly.io/about/pricing)
+Fly.ioの `personal` 組織にある `testdata-jp-mvp` を使用する。構成は東京リージョン（`nrt`）、共有CPU・512MBのMachine 1台、1GBのVolume。アプリ名を変更する場合は `fly.toml` のアプリ名と `shopify.app.flyio.toml` のアプリURL・認証リダイレクトURLを合わせる。既存のShopifyアプリ登録（同一のclient_id）と開発ストアを共用する。24時間稼働の参考見積もりは30日で約5米ドル。自動停止を有効にするためCPU・RAMは稼働時間に応じて課金される。Volume、停止中のルートファイルシステム、通信量は別途料金に反映される。実際の請求は組織のプランと使用量による。[Fly.ioの料金](https://docs.fly.io/about/pricing)
+
+### デプロイ用のnpm scripts
+
+Shopify側の設定リリースとFly.ioへのアプリのデプロイは別の操作で、片方を実行してももう片方は更新されない。
+
+| コマンド | 実行内容 | 更新対象 |
+| --- | --- | --- |
+| `npm run deploy:shopify` | `shopify app deploy --config flyio` | Shopifyのアプリ設定（URL、スコープ、Webhook）を `shopify.app.flyio.toml` からリリース |
+| `npm run deploy:flyio` | `fly deploy --remote-only --ha=false` | Fly.io上のアプリのコード |
+
+- Shopify側へのリリースは必ず `npm run deploy:shopify` を使う。`--config` を指定せずに `shopify app deploy` を実行すると、既定の設定（通常はローカル用の `shopify.app.toml`）がリリースされ得る。
+- `deploy:shopify` の前に `shopify app config validate --config flyio` を実行し、対象のアプリと設定を確認する。デプロイ時に表示される変更の要約も確認してから承認する。
+- スコープやWebhookを変更するときは、`shopify.app.toml` と `shopify.app.flyio.toml` の両方に反映し、`shopify app config validate --config shopify.app.toml` と `shopify app config validate --config flyio` で検証する。URL関連の値と `automatically_update_urls_on_dev` は環境ごとに異なるため揃えない。
+- 同じアプリと開発ストアを共用するため、ローカルの開発プレビューが有効な間は、開発ストアではFly.io版ではなくプレビューが表示される。
 
 ### 初回デプロイとShopify設定
 
@@ -50,9 +74,26 @@ Fly.ioの `personal` 組織にある `testdata-jp-mvp` を使用する。構成�
 
 1. `fly apps create testdata-jp-mvp --org personal` でアプリを作成する。`fly.toml` のマウント設定により、初回デプロイで東京に `app_data` を作成する。
 2. [Fly.ioの `testdata-jp-mvp` のSecrets画面](https://fly.io/apps/testdata-jp-mvp/secrets)を開く。既存のTestData JPのClient IDを `SHOPIFY_API_KEY`、Client secretを `SHOPIFY_API_SECRET`、`https://testdata-jp-mvp.fly.dev` を `SHOPIFY_APP_URL` として登録する。認証情報はShopify Dev Dashboardの **Settings → Credentials** で確認する。稼働中のアプリで更新した場合は、Secrets画面で **Deploy Secrets** を選択して反映する。Shopifyのスコープはアプリ設定から管理する。[Shopifyの認証情報](https://shopify.dev/docs/apps/build/authentication-authorization/manage-credentials)・[Fly.ioのSecrets画面](https://community.fly.io/t/press-this-button-and-deploy-secrets-from-ui/26286)
-3. リポジトリのルートで `fly deploy --remote-only --ha=false` を実行する。`fly status` と `fly volumes list` でMachine 1台と `/data` 用のVolumeを確認し、`curl -fsS https://testdata-jp-mvp.fly.dev/healthz` で起動を確認する。各起動でマイグレーションが完了してからHTTPサーバーが起動する。
-4. Shopify CLIで `shopify app config validate --config flyio` を実行し、対象のアプリ名と設定を確認する。`shopify app deploy --config flyio` で既存アプリにFly.io向け設定をリリースする。この操作はShopify側のURLとWebhook設定を更新する。スコープ・Webhook設定を変更する場合は、ローカル用の `shopify.app.toml` にも必要な変更を反映する。
-5. ローカル開発サーバーを停止し、開発ストアのDev Consoleまたは `shopify app dev clean` でローカルのプレビューを解除する。承認された開発ストアの管理画面からアプリを開き、初回認証が通ることを確認する。開発に戻るときは `npm run dev` または `npm run dev:wsl` でプレビューを起動する。[開発プレビューの解除](https://shopify.dev/docs/apps/build/cli-for-apps/test-apps-locally)
+3. リポジトリのルートで `npm run deploy:flyio` を実行する。`fly status` と `fly volumes list` でMachine 1台と `/data` 用のVolumeを確認し、`curl -fsS https://testdata-jp-mvp.fly.dev/healthz` で起動を確認する。各起動でマイグレーションが完了してからHTTPサーバーが起動する。
+4. Shopify CLIで `shopify app config validate --config flyio` を実行し、対象のアプリ名と設定を確認する。`npm run deploy:shopify` で既存アプリにFly.io向け設定をリリースする。この操作はShopify側のURLとWebhook設定を更新する。スコープ・Webhook設定を変更する場合は、ローカル用の `shopify.app.toml` にも必要な変更を反映する。
+5. 下記の[Fly.ioへの切り替え](#flyioへの切り替え)に従い、ローカルのプレビューを解除して管理画面で表示を確認する。
+
+### Fly.ioへの切り替え
+
+1. ローカル開発サーバーをCLIの `q` または `Ctrl+C` で停止する。
+2. `npm run dev:clean` または開発ストアのDev Consoleでローカルのプレビューを解除する。[開発プレビューの解除](https://shopify.dev/docs/apps/build/cli-for-apps/test-apps-locally)
+3. 承認された開発ストアの管理画面からアプリを開き、Fly.io上のTestData JPが表示され、認証が通ることを確認する。
+
+開発に戻るときは `npm run dev` または `npm run dev:wsl` でプレビューを起動する。プレビューの起動中は開発ストアでローカル版が表示されるため、Fly.ioで確認するときは再び上記の手順で切り替える。
+
+### example.comが表示された場合の復旧
+
+Fly.io上のアプリは稼働しているのに、Shopify管理画面でアプリを開くとexample.comの案内が表示される場合は、ローカル用の `shopify.app.toml` の設定がリリースされたと考えられる。2026年12月12日の発生時は、Fly.io向け設定の再リリース（手順3）で正常表示に戻った。
+
+1. `curl -fsS https://testdata-jp-mvp.fly.dev/healthz` でFly.io上のアプリが稼働していることを確認する。
+2. Dev Dashboardのバージョン履歴で、最新のアクティブなバージョンのアプリURLを確認する。
+3. `shopify app config validate --config flyio` を実行してから `npm run deploy:shopify` でFly.io向けの設定を再リリースする。
+4. ローカルのプレビューが残っている場合は `npm run dev:clean` で解除し、管理画面からアプリを開いて表示を確認する。
 
 ### 検証と復旧
 
@@ -63,13 +104,13 @@ Fly.ioの `personal` 組織にある `testdata-jp-mvp` を使用する。構成�
 
 ### GitHub Actionsからのデプロイ
 
-アプリ単位のFlyデプロイトークンを期限付きで発行し、GitHub Actionsのシークレット `FLY_API_TOKEN` に登録する。ワークフローが `develop` に入った後、Actionsの **Deploy to Fly.io** を `develop` から手動起動する。実行後にMachine数、ヘルスチェック、アプリの動作を確認する。Shopify側のアプリ設定を変更するときは別途リリースする。[Fly.ioのGitHub Actions連携](https://docs.fly.io/launch/continuous-deployment-with-github-actions)
+アプリ単位のFlyデプロイトークンを期限付きで発行し、GitHub Actionsのシークレット `FLY_API_TOKEN` に登録する。ワークフローが `develop` に入った後、Actionsの **Deploy to Fly.io** を `develop` から手動起動する。実行後にMachine数、ヘルスチェック、アプリの動作を確認する。このワークフローは `npm run deploy:flyio` と同じオプションでFly.io側だけを更新する。Shopify側のアプリ設定を変更するときは別途 `npm run deploy:shopify` でリリースする。[Fly.ioのGitHub Actions連携](https://docs.fly.io/launch/continuous-deployment-with-github-actions)
 
 ### WSL1のトンネル問題
 
 標準の `shopify app dev` ではCloudflare Tunnelの起動に失敗した。詳細ログに `quic: transport closed: invalid IPTOS size` が出力された。HTTP/2指定により起動に成功したため、WSL1では上記のコマンドを使用する。WSL2移行やOS設定変更は現時点で不要。
 
-`npm run dev:wsl` は `TUNNEL_TRANSPORT_PROTOCOL=http2 shopify app dev` を実行する。通常の起動には `npm run dev` を使う。
+`npm run dev:wsl` は `TUNNEL_TRANSPORT_PROTOCOL=http2 shopify app dev --config shopify.app.toml` を実行する。通常の起動には `npm run dev` を使う。
 
 開発サーバー再起動後、開いていたアプリ画面からの遷移で `trycloudflare.com` の HTTP 530 が出た場合は、CLIの `Ready, watching for changes in your app` を確認し、Shopify管理画面のアプリ一覧から開き直す。530が続く場合は、レスポンスに含まれるCloudflareの1XXXエラーコードを確認する。[CloudflareのHTTP 530の説明](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-530/)
 
