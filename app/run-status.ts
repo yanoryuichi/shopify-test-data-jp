@@ -126,6 +126,62 @@ export function runProgress(kind: RunKind, statuses: string[]) {
   };
 }
 
+/**
+ * The counts of a run in its details. While it runs, resources not yet done
+ * are shown as in progress or not processed, never as failed; only settled
+ * ones that did not succeed count as failed or to be checked.
+ */
+export function runCounts({
+  kind,
+  statuses,
+  active,
+  total,
+  completed,
+}: {
+  kind: RunKind;
+  statuses: string[];
+  active: boolean;
+  /** Totals the server summarized, used once the run stopped. */
+  total: number;
+  completed: number;
+}) {
+  if (!active)
+    return [
+      { label: "生成依頼", value: total },
+      { label: "成功", value: completed },
+      { label: "失敗・要確認", value: total - completed },
+    ].filter(({ label, value }) => value > 0 || label !== "失敗・要確認");
+  const progress = runProgress(kind, statuses);
+  return [
+    { label: "生成依頼", value: progress.total },
+    { label: "成功", value: progress.succeeded },
+    { label: "処理中", value: progress.inProgress },
+    { label: "未処理", value: progress.pending },
+    { label: "失敗・要確認", value: progress.processed - progress.succeeded },
+  ].filter(
+    ({ label, value }) => value > 0 || label === "生成依頼" || label === "成功",
+  );
+}
+
+/**
+ * What a deletion confirmation shows and submits, copied when it opens: the
+ * listed targets stay those of its confirmation while the details refresh.
+ * The server still rejects the confirmation if the targets changed since.
+ */
+export function pinConfirmation<Item extends { position: number }>(
+  deletable: { count: number; confirmation: string; positions: number[] },
+  items: Item[],
+) {
+  const positions = new Set(deletable.positions);
+  return {
+    count: deletable.count,
+    confirmation: deletable.confirmation,
+    targets: items
+      .filter(({ position }) => positions.has(position))
+      .map((item) => ({ ...item })),
+  };
+}
+
 export const jobStatusLabels: Record<JobStatus, string> = {
   pending: "実行待ち",
   running: "処理中",

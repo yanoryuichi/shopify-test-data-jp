@@ -27,6 +27,12 @@ export const formatShippingLine = ({
 }: OrderShippingLine) =>
   `${title}（${formatPrice(amount, currencyCode)}、ストア設定の料金）`;
 
+/** How customer emails were made. Runs that did not record it are unknown. */
+export const emailSourceLabels = {
+  example: "example.com（既定）",
+  alias: "Gmail・Outlook.comの別名",
+} as const;
+
 /**
  * The confirmed conditions of a run, read-only. Values the job does not keep,
  * such as the address for email aliases, are not shown.
@@ -61,6 +67,13 @@ export function RunConditionRows({
         </>
       ) : (
         <ConditionRow label="件数">{`${total}件`}</ConditionRow>
+      )}
+      {conditions?.kind === "customers" && (
+        <ConditionRow label="メール生成方法">
+          {conditions.emailSource
+            ? emailSourceLabels[conditions.emailSource]
+            : "不明"}
+        </ConditionRow>
       )}
       {conditions?.kind === "orders" && (
         <>

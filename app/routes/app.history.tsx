@@ -26,9 +26,10 @@ import {
   cleanupState,
   formatRunTime,
   isActiveStatus,
-  isRemovedStatus,
   jobErrorSummaries,
   kindIcons,
+  pinConfirmation,
+  runCounts,
   kindLabels,
   runState,
 } from "../run-status";
@@ -198,10 +199,9 @@ function DetailDialog({
     ReadonlyMap<string, { label: string; email: string | null }>
   >(new Map());
   // What the confirmation shows and submits is fixed when it opens.
-  const [confirming, setConfirming] = useState<{
-    count: number;
-    confirmation: string;
-  } | null>(null);
+  const [confirming, setConfirming] = useState<ReturnType<
+    typeof pinConfirmation<(typeof items)[number]>
+  > | null>(null);
   const [outcome, setOutcome] = useState<ActionResult | null>(null);
   const handled = useRef<ActionResult | undefined>(undefined);
   const loaded = detail.data?.details;
@@ -306,17 +306,12 @@ function DetailDialog({
             </ConditionRow>
             <ConditionRow label="対象一覧">
               <s-unordered-list>
-                {items
-                  .filter(
-                    ({ id, deletionStatus }) =>
-                      id && !isRemovedStatus(deletionStatus),
-                  )
-                  .map((item) => (
-                    <s-list-item key={item.position}>
-                      {itemName(item)}
-                      {item.email && `（${item.email}）`}
-                    </s-list-item>
-                  ))}
+                {confirming.targets.map((item) => (
+                  <s-list-item key={item.position}>
+                    {itemName(item)}
+                    {item.email && `（${item.email}）`}
+                  </s-list-item>
+                ))}
               </s-unordered-list>
             </ConditionRow>
           </FormRows>
@@ -340,13 +335,17 @@ function DetailDialog({
             {/* Key counts in large type, not a heading of the outline. */}
             <s-heading accessibilityRole="presentation" fontSize="large-200">
               <s-stack direction="inline" gap="large-200">
-                <span>生成依頼 {details.total}件</span>
-                <span>成功 {details.completed}件</span>
-                {details.total - details.completed > 0 && (
-                  <span>
-                    失敗・要確認 {details.total - details.completed}件
+                {runCounts({
+                  kind: details.kind,
+                  statuses: details.items.map(({ status }) => status),
+                  active,
+                  total: details.total,
+                  completed: details.completed,
+                }).map(({ label, value }) => (
+                  <span key={label}>
+                    {label} {value.toLocaleString("ja-JP")}件
                   </span>
-                )}
+                ))}
               </s-stack>
             </s-heading>
             {details.error && (
@@ -422,7 +421,7 @@ function DetailDialog({
             onClick={() => {
               if (!details?.deletable) return;
               setOutcome(null);
-              setConfirming(details.deletable);
+              setConfirming(pinConfirmation(details.deletable, items));
             }}
           >
             生成データを削除

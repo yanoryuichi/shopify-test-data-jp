@@ -40,7 +40,11 @@ import {
   type GenerationJob,
 } from "../db/generation-jobs.server";
 import { summarizeCustomerRun } from "../services/customer-generation.server";
-import { getRunItems } from "../services/run-details.server";
+import { describeRunJob, getRunItems } from "../services/run-details.server";
+import {
+  RunConditionRows,
+  emailSourceLabels,
+} from "../components/run-conditions";
 import { runProgress, runState } from "../run-status";
 import { checkCustomerGenerationAccess } from "../services/shopify/customer-write.server";
 import { authenticate } from "../shopify.server";
@@ -85,6 +89,8 @@ export async function loader({ request }: LoaderFunctionArgs) {
             at: job.queuedAt.toISOString(),
           }
         : null,
+      // The method only; never the address.
+      conditions: describeRunJob(job),
       items,
     },
     { headers: { "Cache-Control": "private, no-store" } },
@@ -303,7 +309,7 @@ function CustomerForm({
             <ConditionRow label="対象ストア">{shop}</ConditionRow>
             <ConditionRow label="生成件数">{`${count}件`}</ConditionRow>
             <ConditionRow label="メール生成方法">
-              {useAlias ? "Gmail・Outlook.comの別名" : "example.com（既定）"}
+              {emailSourceLabels[useAlias ? "alias" : "example"]}
             </ConditionRow>
             {validEmail && (
               <ConditionRow label="メールアドレスの例">
@@ -379,8 +385,9 @@ function CustomerRun({
   job,
   result,
   items,
+  conditions,
   message,
-}: Pick<LoaderData, "shop" | "job" | "items"> & {
+}: Pick<LoaderData, "shop" | "job" | "items" | "conditions"> & {
   result: NonNullable<LoaderData["result"]>;
   message?: string;
 }) {
@@ -484,10 +491,11 @@ function CustomerRun({
         </div>
       </s-section>
       <Card heading="生成条件">
-        <FormRows>
-          <ConditionRow label="生成件数">{`${result.total}件`}</ConditionRow>
-          <ConditionRow label="対象ストア">{shop}</ConditionRow>
-        </FormRows>
+        <RunConditionRows
+          conditions={conditions}
+          total={result.total}
+          shop={shop}
+        />
       </Card>
       <Card heading={`生成された顧客（${result.total}件）`}>
         <RunItemsTable kind="customers" items={items} active={active} />
@@ -526,7 +534,8 @@ function CustomerRun({
 }
 
 export default function Customers() {
-  const { shop, runId, result, job, items } = useLoaderData<typeof loader>();
+  const { shop, runId, result, job, items, conditions } =
+    useLoaderData<typeof loader>();
   const message = useActionData<{ message: string }>()?.message;
   const navigation = useNavigation();
   const { state: revalidationState, revalidate } = useRevalidator();
@@ -547,6 +556,7 @@ export default function Customers() {
           job={job}
           result={result}
           items={items}
+          conditions={conditions}
           message={message}
         />
       ) : (

@@ -52,7 +52,12 @@ export async function loader({ request }: LoaderFunctionArgs) {
         items,
         // Recorded targets not yet removed; Shopify may still refuse some.
         deletable: plan
-          ? { count: plan.rows.length, confirmation: plan.confirmation }
+          ? {
+              count: plan.rows.length,
+              confirmation: plan.confirmation,
+              // The targets the confirmation covers, to list them with it.
+              positions: plan.rows.map(({ position }) => position),
+            }
           : null,
       },
     },

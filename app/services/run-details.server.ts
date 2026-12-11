@@ -87,7 +87,8 @@ export type RunItem = Awaited<ReturnType<typeof getRunItems>>[number];
 
 /**
  * The confirmed conditions of a run, for display. The address for email
- * aliases is left out: it is kept only while a retry may need it.
+ * aliases is left out: it is kept only while a retry may need it. Only the
+ * method of making emails is shown.
  */
 export function describeRunJob(job: GenerationJob | undefined | null) {
   if (!job) return null;
@@ -120,7 +121,7 @@ export function describeRunJob(job: GenerationJob | undefined | null) {
         ({ addressId, restored }) => !!addressId && restored === false,
       ),
     };
-  return { kind: job.kind };
+  return { kind: job.kind, emailSource: job.emailSource };
 }
 
 export type RunConditions = NonNullable<ReturnType<typeof describeRunJob>>;

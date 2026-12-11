@@ -631,9 +631,12 @@ test("history shows one page and looks up names only in a run's details", async 
       return (await detailsLoader(args)).data.details;
     };
     // Status polls and active runs send no lookup.
-    expect(await details(second.runs[0].runId, "customers", "0")).toMatchObject(
-      { items: [{ id: customerIds[1], label: null }] },
-    );
+    const settled = await details(second.runs[0].runId, "customers", "0");
+    expect(settled).toMatchObject({
+      items: [{ id: customerIds[1], label: null }],
+    });
+    // The confirmation lists the targets it covers.
+    expect(settled?.deletable).toMatchObject({ count: 1, positions: [1] });
     expect(await details(activeRun, "orders", "1")).toMatchObject({
       status: "running",
     });

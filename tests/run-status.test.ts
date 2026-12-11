@@ -4,6 +4,8 @@ import {
   adminUrl,
   cleanupState,
   itemStatus,
+  pinConfirmation,
+  runCounts,
   runProgress,
   runState,
 } from "../app/run-status";
@@ -97,4 +99,73 @@ test("links only recorded resource IDs into the admin", () => {
   );
   expect(adminUrl("products", null)).toBeNull();
   expect(adminUrl("products", "javascript:alert(1)")).toBeNull();
+});
+
+test("does not count resources still to be processed as failed", () => {
+  const statuses = [
+    ...Array(6).fill("completed"),
+    "creating",
+    ...Array(3).fill("pending"),
+  ];
+  const counts = (active: boolean, completed = 6) =>
+    runCounts({ kind: "customers", statuses, active, total: 10, completed });
+  // 10 requested, 6 done, 1 in flight, 3 waiting: nothing has failed.
+  expect(counts(true)).toEqual([
+    { label: "生成依頼", value: 10 },
+    { label: "成功", value: 6 },
+    { label: "処理中", value: 1 },
+    { label: "未処理", value: 3 },
+  ]);
+  // Settled failures are shown apart from those still running.
+  expect(
+    runCounts({
+      kind: "customers",
+      statuses: ["completed", "address_failed", "creating", "pending"],
+      active: true,
+      total: 4,
+      completed: 1,
+    }),
+  ).toEqual([
+    { label: "生成依頼", value: 4 },
+    { label: "成功", value: 1 },
+    { label: "処理中", value: 1 },
+    { label: "未処理", value: 1 },
+    { label: "失敗・要確認", value: 1 },
+  ]);
+  // Once stopped, what did not succeed is to be checked.
+  expect(counts(false)).toEqual([
+    { label: "生成依頼", value: 10 },
+    { label: "成功", value: 6 },
+    { label: "失敗・要確認", value: 4 },
+  ]);
+  expect(counts(false, 10)).toEqual([
+    { label: "生成依頼", value: 10 },
+    { label: "成功", value: 10 },
+  ]);
+});
+
+test("keeps the targets of a confirmation as they were when it opened", () => {
+  const items = [
+    { position: 1, label: "山田 太郎", deletionStatus: null as string | null },
+    { position: 2, label: "佐藤 花子", deletionStatus: "deleted" },
+    { position: 3, label: "鈴木 一郎", deletionStatus: null },
+  ];
+  const pinned = pinConfirmation(
+    { count: 2, confirmation: "hash", positions: [1, 3] },
+    items,
+  );
+  expect(pinned).toEqual({
+    count: 2,
+    confirmation: "hash",
+    targets: [items[0], items[2]],
+  });
+  // Details refreshed while confirming do not change what is listed.
+  items[0].label = "変更後";
+  items[2].deletionStatus = "deleted";
+  items.push({ position: 4, label: "追加", deletionStatus: null });
+  expect(pinned.targets.map(({ label }) => label)).toEqual([
+    "山田 太郎",
+    "鈴木 一郎",
+  ]);
+  expect(pinned.targets).toHaveLength(pinned.count);
 });

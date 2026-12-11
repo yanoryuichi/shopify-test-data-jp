@@ -135,6 +135,9 @@ export const generationJobTable = sqliteTable(
     queuedAt: integer({ mode: "timestamp_ms" }).notNull(),
     // User-specified address for aliases. Cleared once no retry can need it.
     baseEmail: text(),
+    // How customer emails are made. Kept for display after the address above
+    // is cleared. Empty for runs recorded before it whose method is unknown.
+    emailSource: text({ enum: ["example", "alias"] }),
     // Set when the uninstall webhook erased the address before it was done.
     baseEmailErased: integer({ mode: "boolean" }).notNull().default(false),
     // Customer chosen for an order run. Empty when the worker picks one.
