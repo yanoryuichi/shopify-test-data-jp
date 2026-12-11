@@ -338,7 +338,7 @@ export const action = developmentStoreAction(
         if (!lines.success) {
           return Response.json(
             {
-              message: `商品バリエーションを1〜${orderLinesMax}行選び、数量を1〜${orderQuantityMax}の整数で指定してください。`,
+              message: `商品バリエーションを1〜${orderLinesMax}行選び、数量を1〜${orderQuantityMax}の整数で指定してください。通貨の異なる商品は同じ注文に含められません。`,
             },
             { status: 400 },
           );
@@ -371,13 +371,16 @@ export const action = developmentStoreAction(
                   ? "選んだ商品バリエーションの一部が見つかりません。削除された可能性があります。商品を選び直してください。"
                   : checked.problem === "price"
                     ? "選んだ商品の価格が変更されました。商品を削除して追加し直し、確認し直してください。"
-                    : "選んだ商品のテスト商品・通常商品の区分が変わりました。商品を削除して追加し直し、確認し直してください。",
+                    : checked.problem === "kind"
+                      ? "選んだ商品のテスト商品・通常商品の区分が変わりました。商品を削除して追加し直し、確認し直してください。"
+                      : "ストアの通貨が確認時から変わりました。商品を削除して追加し直し、確認し直してください。",
             },
             { status: 409 },
           );
         }
         lineItems = checked.lineItems;
-        currencyCode = current.currencyCode;
+        // The currency the prices were confirmed in, checked above.
+        currencyCode = lines.output[0].currencyCode;
       }
       if (source) {
         // The line items are read again here, never taken from the client.

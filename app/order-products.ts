@@ -50,6 +50,8 @@ export const confirmedLinesSchema = v.pipe(
       variantId: variantIdSchema,
       quantity: quantitySchema,
       unitPrice: v.pipe(v.string(), v.regex(/^\d{1,13}(\.\d{1,9})?$/)),
+      // The currency the unit price was shown in.
+      currencyCode: v.pipe(v.string(), v.regex(/^[A-Z]{3}$/)),
       testProduct: v.boolean(),
     }),
   ),
@@ -58,6 +60,10 @@ export const confirmedLinesSchema = v.pipe(
   v.check(
     (lines) =>
       new Set(lines.map(({ variantId }) => variantId)).size === lines.length,
+  ),
+  // Prices in different currencies cannot be confirmed as one order.
+  v.check(
+    (lines) => new Set(lines.map(({ currencyCode }) => currencyCode)).size <= 1,
   ),
 );
 export type ConfirmedLine = v.InferOutput<typeof confirmedLinesSchema>[number];
@@ -98,10 +104,16 @@ export function lineCounts(lines: { quantity: string | number }[]) {
   };
 }
 
+/** True when the lines hold prices in more than one currency. */
+export function mixedCurrencies(lines: Pick<OrderLine, "currencyCode">[]) {
+  return new Set(lines.map(({ currencyCode }) => currencyCode)).size > 1;
+}
+
 export function orderLinesReady(lines: OrderLine[]) {
   return (
     lines.length > 0 &&
     lines.length <= orderLinesMax &&
+    !mixedCurrencies(lines) &&
     lines.every(({ quantity }) => parseQuantity(quantity) !== null)
   );
 }
@@ -155,6 +167,7 @@ export function confirmedLines(lines: OrderLine[]): ConfirmedLine[] {
     variantId: line.id,
     quantity: parseQuantity(line.quantity) ?? 0,
     unitPrice: line.price,
+    currencyCode: line.currencyCode,
     testProduct: line.testProduct,
   }));
 }
@@ -179,6 +192,9 @@ export function checkConfirmedLines(
       return { problem: "price" as const };
     if (variant.testProduct !== line.testProduct)
       return { problem: "kind" as const };
+    // The same amount in another currency is another price.
+    if (variant.currencyCode !== line.currencyCode)
+      return { problem: "currency" as const };
   }
   return {
     problem: null,
@@ -194,4 +210,64 @@ export function checkConfirmedLines(
       };
     }),
   };
+}
+
+/** Search results with the term and filter they were found for. */
+export type ProductResults = {
+  term: string;
+  filter: ProductFilter;
+  variants: OrderVariant[];
+  nextCursor: string | null;
+  message: string | null;
+};
+
+/**
+ * The results after an answer. A next page is added only to results of the
+ * same term and filter; any other answer replaces them, so variants of
+ * different searches are never mixed.
+ */
+export function receiveProductResults(
+  current: ProductResults | null,
+  request: { more: boolean; term: string; filter: ProductFilter },
+  answer: {
+    variants: OrderVariant[];
+    nextCursor: string | null;
+    message: string | null;
+  },
+): ProductResults {
+  const sameSearch =
+    !!current &&
+    current.term === request.term &&
+    current.filter === request.filter;
+  const append = request.more && sameSearch && !answer.message;
+  return {
+    term: request.term,
+    filter: request.filter,
+    variants: append
+      ? [
+          ...current!.variants,
+          ...answer.variants.filter(
+            ({ id }) => !current!.variants.some((seen) => seen.id === id),
+          ),
+        ]
+      : answer.variants,
+    nextCursor: answer.nextCursor,
+    message: answer.message,
+  };
+}
+
+/**
+ * The cursor for the next page, only while the shown results match the
+ * search now entered and no search is running. A cursor of one search is
+ * never sent with another term or filter.
+ */
+export function nextPageCursor(
+  results: ProductResults | null,
+  term: string,
+  filter: ProductFilter,
+  searching: boolean,
+) {
+  if (!results?.nextCursor || results.message || searching) return null;
+  if (results.term !== term.trim() || results.filter !== filter) return null;
+  return results.nextCursor;
 }

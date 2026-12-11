@@ -7,13 +7,17 @@ import {
   lineCounts,
   lineSubtotal,
   linesTotal,
+  mixedCurrencies,
+  nextPageCursor,
   orderLinesMax,
   orderQuantityMax,
   parseQuantity,
   productFilterLabels,
+  receiveProductResults,
   type OrderLine,
   type OrderVariant,
   type ProductFilter,
+  type ProductResults,
 } from "../order-products";
 import type { action as productSearchAction } from "../routes/app.orders_.products";
 
@@ -237,6 +241,11 @@ export function OrderLinesEditor({
           </s-text>
         </s-stack>
       )}
+      {mixedCurrencies(lines) && (
+        <s-banner tone="critical">
+          通貨の異なる商品が含まれています。ストアの通貨が変更された可能性があります。商品を削除して追加し直してください。
+        </s-banner>
+      )}
       {lines.some(({ testProduct }) => !testProduct) && (
         <NormalProductWarning />
       )}
@@ -272,24 +281,24 @@ function AddProductsModal({
   );
   const search = useFetcher<typeof productSearchAction>();
   const searching = search.state !== "idle";
-  const [results, setResults] = useState<{
-    variants: OrderVariant[];
-    nextCursor: string | null;
-    message: string | null;
+  const [results, setResults] = useState<ProductResults | null>(null);
+  // The latest request, with the search it was for. A fetcher drops the
+  // answer of a submission that a newer one replaced, so an older answer
+  // never overwrites a newer one.
+  const request = useRef<{
+    more: boolean;
+    term: string;
     filter: ProductFilter;
   } | null>(null);
-  // The latest request. A fetcher drops the answer of a submission that a
-  // newer one replaced, so an older answer never overwrites a newer one.
-  const request = useRef<{ more: boolean; filter: ProductFilter } | null>(null);
 
   const submit = search.submit;
-  const nextCursor = results?.nextCursor ?? "";
-  type Run = (more: boolean, term: string, filter: ProductFilter) => void;
+  // A next page is asked for with the cursor of the same search only.
+  type Run = (term: string, filter: ProductFilter, after?: string) => void;
   const run = useRef<Run>(() => {});
-  run.current = (more, nextTerm, nextFilter) => {
-    request.current = { more, filter: nextFilter };
+  run.current = (nextTerm, nextFilter, after) => {
+    request.current = { more: !!after, term: nextTerm, filter: nextFilter };
     void submit(
-      { term: nextTerm, filter: nextFilter, after: more ? nextCursor : "" },
+      { term: nextTerm, filter: nextFilter, after: after ?? "" },
       { method: "post", action: "/app/orders/products" },
     );
   };
@@ -301,7 +310,7 @@ function AddProductsModal({
     const first = opened.current === 0;
     opened.current = openSignal;
     setChecked(new Map());
-    if (first) run.current(false, "", "test");
+    if (first) run.current("", "test");
   }, [openSignal]);
 
   // Typing searches after a pause; only the last term is searched. The
@@ -312,7 +321,7 @@ function AddProductsModal({
   useEffect(() => {
     if (!typed.current) return;
     const timer = window.setTimeout(
-      () => run.current(false, term.trim(), filterRef.current),
+      () => run.current(term.trim(), filterRef.current),
       searchDelayMs,
     );
     return () => window.clearTimeout(timer);
@@ -321,23 +330,12 @@ function AddProductsModal({
   const data = search.data;
   useEffect(() => {
     if (!data || search.state !== "idle" || !request.current) return;
-    const { more, filter: searched } = request.current;
+    const answered = request.current;
     request.current = null;
-    setResults((current) => ({
-      variants:
-        more && current && !data.message
-          ? [
-              ...current.variants,
-              ...data.variants.filter(
-                ({ id }) => !current.variants.some((seen) => seen.id === id),
-              ),
-            ]
-          : data.variants,
-      nextCursor: data.nextCursor,
-      message: data.message,
-      filter: searched,
-    }));
+    setResults((current) => receiveProductResults(current, answered, data));
   }, [data, search.state]);
+  // Disabled while typing has not been searched yet, or while searching.
+  const moreCursor = nextPageCursor(results, term, filter, searching);
 
   const present = new Set(lines.map(({ id }) => id));
   const room = orderLinesMax - lines.length - checked.size;
@@ -385,7 +383,7 @@ function AddProductsModal({
                 onClick={() => {
                   if (value === filter) return;
                   setFilter(value);
-                  run.current(false, term.trim(), value);
+                  run.current(term.trim(), value);
                 }}
               >
                 {value === filter && <s-icon slot="graphic" type="check" />}
@@ -473,8 +471,12 @@ function AddProductsModal({
           <s-stack direction="inline" justifyContent="center">
             <s-button
               loading={searching}
-              disabled={searching}
-              onClick={() => run.current(true, term.trim(), results.filter)}
+              disabled={!moreCursor}
+              onClick={() => {
+                // The search of the shown results, never the field's text.
+                if (moreCursor)
+                  run.current(results.term, results.filter, moreCursor);
+              }}
             >
               さらに表示
             </s-button>

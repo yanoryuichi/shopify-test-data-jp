@@ -5,6 +5,8 @@ import {
   addOrderLines,
   checkConfirmedLines,
   confirmedLinesSchema,
+  nextPageCursor,
+  receiveProductResults,
   lineCounts,
   linesTotal,
   lineSubtotal,
@@ -69,6 +71,12 @@ test("accepts whole quantities from 1 to 999 only", () => {
   expect(orderLinesReady([])).toBe(false);
   expect(orderLinesReady([{ ...variant(1), quantity: "2" }])).toBe(true);
   expect(orderLinesReady([{ ...variant(1), quantity: "0" }])).toBe(false);
+  expect(
+    orderLinesReady([
+      { ...variant(1), quantity: "1" },
+      { ...variant(2, { currencyCode: "USD" }), quantity: "1" },
+    ]),
+  ).toBe(false);
 });
 
 test("totals prices without float errors", () => {
@@ -87,6 +95,7 @@ test("validates confirmed lines on the server", () => {
     variantId: `gid://shopify/ProductVariant/${n}`,
     quantity,
     unitPrice: "1000.00",
+    currencyCode: "JPY",
     testProduct: true,
   });
   expect(
@@ -101,6 +110,8 @@ test("validates confirmed lines on the server", () => {
     [line(1, "1")],
     [{ ...line(1), variantId: "gid://shopify/Product/1" }],
     Array.from({ length: orderLinesMax + 1 }, (_, n) => line(n + 1)),
+    [line(1), { ...line(2), currencyCode: "USD" }],
+    [{ ...line(1), currencyCode: "" }],
   ])
     expect(v.safeParse(confirmedLinesSchema, lines).success).toBe(false);
 });
@@ -111,6 +122,7 @@ test("never replaces a changed or missing variant", () => {
       variantId: variant(1).id,
       quantity: 2,
       unitPrice: "1000.00",
+      currencyCode: "JPY",
       testProduct: true,
     },
   ];
@@ -126,6 +138,10 @@ test("never replaces a changed or missing variant", () => {
   expect(
     checkConfirmedLines(lines, current({ testProduct: false })).problem,
   ).toBe("kind");
+  // 1,000 JPY confirmed is not 1,000 USD after the store currency changed.
+  expect(
+    checkConfirmedLines(lines, current({ currencyCode: "USD" })).problem,
+  ).toBe("currency");
   // The same amount written differently is the same price.
   expect(checkConfirmedLines(lines, current({ price: "1000.0" }))).toEqual({
     problem: null,
@@ -147,4 +163,44 @@ test("quotes search terms so they are never search operators", () => {
   expect(searchTerm('a" OR tag:x \\')).toBe(
     '("a\\" OR tag:x \\\\" OR sku:"a\\" OR tag:x \\\\")',
   );
+});
+
+test("adds a next page only to results of the same search", () => {
+  const page = (ids: number[], nextCursor: string | null = "c") => ({
+    variants: ids.map((n) => variant(n)),
+    nextCursor,
+    message: null,
+  });
+  const ids = (results: { variants: OrderVariant[] }) =>
+    results.variants.map(({ id }) => Number(id.split("/").pop()));
+  const shirts = receiveProductResults(
+    null,
+    { more: false, term: "シャツ", filter: "test" },
+    page([1, 2], "c1"),
+  );
+  // The next page of the same search is added, without repeats.
+  const more = receiveProductResults(
+    shirts,
+    { more: true, term: "シャツ", filter: "test" },
+    page([2, 3], null),
+  );
+  expect(ids(more)).toEqual([1, 2, 3]);
+  expect(more.nextCursor).toBeNull();
+  // An answer for another term or filter replaces the results.
+  for (const request of [
+    { more: true, term: "パンツ", filter: "test" as const },
+    { more: true, term: "シャツ", filter: "all" as const },
+    { more: false, term: "シャツ", filter: "test" as const },
+  ])
+    expect(ids(receiveProductResults(shirts, request, page([9])))).toEqual([9]);
+
+  // A cursor is used only with the search it came from.
+  expect(nextPageCursor(shirts, " シャツ ", "test", false)).toBe("c1");
+  expect(nextPageCursor(shirts, "パンツ", "test", false)).toBeNull();
+  expect(nextPageCursor(shirts, "シャツ", "normal", false)).toBeNull();
+  expect(nextPageCursor(shirts, "シャツ", "test", true)).toBeNull();
+  expect(nextPageCursor(more, "シャツ", "test", false)).toBeNull();
+  expect(
+    nextPageCursor({ ...shirts, message: "error" }, "シャツ", "test", false),
+  ).toBeNull();
 });

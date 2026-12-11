@@ -112,7 +112,13 @@ const variantsRead = (nodes: (object | null)[] = [variantNode()]) =>
 /** Line items as the confirmation dialog sends them. */
 const chosenLines = (
   lines: object[] = [
-    { variantId, quantity: 1, unitPrice: "1000.00", testProduct: false },
+    {
+      variantId,
+      quantity: 1,
+      unitPrice: "1000.00",
+      currencyCode: "JPY",
+      testProduct: false,
+    },
   ],
 ) => JSON.stringify(lines);
 const search = (nodes: object[] = []) =>
@@ -2242,8 +2248,20 @@ test("creates every order with the chosen variants and quantities", async () => 
     product: "gid://shopify/Product/22",
   });
   const lines = [
-    { variantId: a.id, quantity: 2, unitPrice: "1000.00", testProduct: true },
-    { variantId: b.id, quantity: 3, unitPrice: "2500", testProduct: false },
+    {
+      variantId: a.id,
+      quantity: 2,
+      unitPrice: "1000.00",
+      currencyCode: "JPY",
+      testProduct: true,
+    },
+    {
+      variantId: b.id,
+      quantity: 3,
+      unitPrice: "2500",
+      currencyCode: "JPY",
+      testProduct: false,
+    },
   ];
   store.variants.mockImplementation(async () => variantsRead([a, b]));
   const submit = (runId: string, lineItems: string) => {
@@ -2269,6 +2287,9 @@ test("creates every order with the chosen variants and quantities", async () => 
     chosenLines([{ ...lines[0], quantity: 0 }]),
     chosenLines([{ ...lines[0], quantity: 1000 }]),
     chosenLines([lines[0], lines[0]]),
+    // Prices in different currencies cannot make one order.
+    chosenLines([lines[0], { ...lines[1], currencyCode: "USD" }]),
+    chosenLines([{ ...lines[0], currencyCode: "yen" }]),
   ]) {
     const rejected = randomUUID();
     expect((await submit(rejected, lineItems)).status, lineItems).toBe(400);
@@ -2278,6 +2299,8 @@ test("creates every order with the chosen variants and quantities", async () => 
   for (const lineItems of [
     chosenLines([{ ...lines[0], unitPrice: "900" }]),
     chosenLines([{ ...lines[0], testProduct: false }]),
+    // The same amount shown in another currency before the store changed.
+    chosenLines([{ ...lines[0], currencyCode: "USD" }]),
     chosenLines([
       { ...lines[0], variantId: "gid://shopify/ProductVariant/99" },
     ]),

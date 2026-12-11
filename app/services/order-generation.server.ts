@@ -122,11 +122,13 @@ async function checkChosenLines(admin: AdminApiContext, job: GenerationJob) {
     lineItems.map(({ variantId }) => variantId),
     getGeneratedProductIds(job.shop),
   );
+  // The prices were confirmed in the currency recorded with the job.
   const checked = checkConfirmedLines(
     lineItems.map(({ variantId, quantity, unitPrice, testProduct }) => ({
       variantId,
       quantity,
       unitPrice: unitPrice ?? "",
+      currencyCode: job.currencyCode ?? "",
       testProduct: testProduct ?? false,
     })),
     variants,
