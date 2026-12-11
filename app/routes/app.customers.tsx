@@ -13,7 +13,17 @@ import {
 } from "react-router";
 import * as v from "valibot";
 
-import { RunTargets } from "../components/run-targets";
+import {
+  Actions,
+  Card,
+  ConditionRow,
+  FormRow,
+  FormRows,
+  Metrics,
+  ProgressPanel,
+  RunHeading,
+  RunItemsTable,
+} from "../components/run-view";
 import {
   aliasEmailDomains,
   baseEmailMessage,
@@ -30,10 +40,17 @@ import {
   type GenerationJob,
 } from "../db/generation-jobs.server";
 import { summarizeCustomerRun } from "../services/customer-generation.server";
-import { getRunTargets } from "../services/generated-targets.server";
+import { describeRunJob, getRunItems } from "../services/run-details.server";
+import {
+  RunConditionRows,
+  emailSourceLabels,
+} from "../components/run-conditions";
+import { runProgress, runState } from "../run-status";
 import { checkCustomerGenerationAccess } from "../services/shopify/customer-write.server";
 import { authenticate } from "../shopify.server";
 import { developmentStoreAction } from "../store-write-action.server";
+import { AppPage } from "../components/app-page";
+import { pageIcon } from "../app-pages";
 
 export { headers } from "../app-page.server";
 export { AppPageErrorBoundary as ErrorBoundary } from "../components/app-page-error";
@@ -50,12 +67,13 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const job = result?.total
     ? getGenerationJob(session.shop, result.runId)
     : null;
-  const [targets = []] = result?.total
-    ? await getRunTargets(
-        admin,
+  // Names are read only once the run stopped, not on every poll.
+  const items = result?.total
+    ? await getRunItems(
+        job?.status !== "pending" && job?.status !== "running" ? admin : null,
         session.shop,
-        [{ runId: result.runId, kind: "customers" }],
-        { readLabels: job?.status !== "pending" && job?.status !== "running" },
+        result.runId,
+        "customers",
       )
     : [];
   return data(
@@ -64,8 +82,16 @@ export async function loader({ request }: LoaderFunctionArgs) {
       runId: randomUUID(),
       result: result?.total ? result : null,
       // Keep the stored base address out of the page data.
-      job: job ? { status: job.status, error: job.error } : null,
-      targets,
+      job: job
+        ? {
+            status: job.status,
+            error: job.error,
+            at: job.queuedAt.toISOString(),
+          }
+        : null,
+      // The method only; never the address.
+      conditions: describeRunJob(job),
+      items,
     },
     { headers: { "Cache-Control": "private, no-store" } },
   );
@@ -173,11 +199,18 @@ const jobMessages: Partial<
     "アンインストール時に受信先メールアドレスを消去したため、未作成・結果不明の顧客は処理を再開・照合できません。",
 };
 
-export default function Customers() {
-  const { shop, runId, result, job, targets } = useLoaderData<typeof loader>();
-  const actionData = useActionData<{ message: string }>();
+type LoaderData = ReturnType<typeof useLoaderData<typeof loader>>;
+
+function CustomerForm({
+  shop,
+  runId,
+  message,
+}: {
+  shop: string;
+  runId: string;
+  message?: string;
+}) {
   const navigation = useNavigation();
-  const { state: revalidationState, revalidate } = useRevalidator();
   const [count, setCount] = useState(String(maxCustomerCount));
   const [emailSource, setEmailSource] = useState("example");
   const [email, setEmail] = useState("");
@@ -187,73 +220,84 @@ export default function Customers() {
   const parsedEmail = v.safeParse(customerBaseEmailSchema, email);
   const baseEmail = useAlias && parsedEmail.success ? parsedEmail.output : "";
   const validEmail = !useAlias || parsedEmail.success;
-  const submitting = navigation.state !== "idle";
-  const active = job?.status === "pending" || job?.status === "running";
-  const busy = active || navigation.state !== "idle";
-  const message = actionData?.message;
-  const resultRunId = result?.runId;
+  const busy = navigation.state !== "idle";
 
-  // The dialog stays open on errors and closes once the run appears.
+  // The page shows the run instead once it is accepted.
   useEffect(() => {
-    if (resultRunId) modal.current?.hideOverlay?.();
-  }, [resultRunId]);
-
-  useEffect(() => {
-    if (!active || revalidationState !== "idle" || navigation.state !== "idle")
-      return;
-    const timer = window.setTimeout(() => void revalidate(), 1500);
-    return () => window.clearTimeout(timer);
-  }, [active, navigation.state, revalidate, revalidationState]);
+    const current = modal.current;
+    return () => current?.hideOverlay?.();
+  }, []);
 
   return (
-    <s-page heading="顧客生成">
-      <s-section heading="生成条件">
-        <s-stack gap="base">
-          <s-select
-            label="生成件数"
-            value={count}
-            onChange={(event) => setCount(event.currentTarget.value)}
-            disabled={busy}
-          >
-            {Array.from(
-              { length: maxCustomerCount },
-              (_, index) => index + 1,
-            ).map((value) => (
-              <s-option key={value} value={String(value)}>
-                {value}件
-              </s-option>
-            ))}
-          </s-select>
-          <s-select
-            label="メールアドレス"
-            value={emailSource}
-            onChange={(event) => setEmailSource(event.currentTarget.value)}
-            disabled={busy}
-          >
-            <s-option value="example">example.com（既定）</s-option>
-            <s-option value="alias">
-              Gmail・Outlook.com（Hotmail・Liveなど）の別名
-            </s-option>
-          </s-select>
-          {useAlias && (
-            <s-email-field
-              label="受信先のメールアドレス"
-              details={`対応ドメイン: ${aliasEmailDomains.join("、")}。「+」付きの宛先で受信できることを事前に確認してください。`}
-              value={email}
-              error={email && !validEmail ? baseEmailMessage : undefined}
-              onInput={(event) => setEmail(event.currentTarget.value)}
-              disabled={busy}
-            />
-          )}
-          <s-button
-            commandFor="confirm-customers"
-            command="--show"
-            disabled={busy || !validEmail}
-          >
-            内容を確認
-          </s-button>
+    <>
+      <Card heading="生成条件">
+        <s-stack gap="large">
+          {message && <s-banner tone="critical">{message}</s-banner>}
+          <FormRows>
+            <FormRow label="生成件数" width="120px">
+              <s-select
+                label="生成件数"
+                labelAccessibilityVisibility="exclusive"
+                value={count}
+                onChange={(event) => setCount(event.currentTarget.value)}
+                disabled={busy}
+              >
+                {Array.from(
+                  { length: maxCustomerCount },
+                  (_, index) => index + 1,
+                ).map((value) => (
+                  <s-option key={value} value={String(value)}>
+                    {value}件
+                  </s-option>
+                ))}
+              </s-select>
+            </FormRow>
+            <FormRow label="メール生成方法" width="400px">
+              <s-select
+                label="メール生成方法"
+                labelAccessibilityVisibility="exclusive"
+                value={emailSource}
+                onChange={(event) => setEmailSource(event.currentTarget.value)}
+                disabled={busy}
+              >
+                <s-option value="example">example.com（既定）</s-option>
+                <s-option value="alias">
+                  Gmail・Outlook.com（Hotmail・Liveなど）の別名
+                </s-option>
+              </s-select>
+            </FormRow>
+            {useAlias && (
+              <FormRow label="受信先のメールアドレス" width="500px">
+                <s-stack gap="small-200">
+                  <s-email-field
+                    label="受信先のメールアドレス"
+                    labelAccessibilityVisibility="exclusive"
+                    details={`対応ドメイン: ${aliasEmailDomains.join("、")}。「+」付きの宛先で受信できることを事前に確認してください。`}
+                    value={email}
+                    error={email && !validEmail ? baseEmailMessage : undefined}
+                    onInput={(event) => setEmail(event.currentTarget.value)}
+                    disabled={busy}
+                  />
+                  <s-banner tone="warning">
+                    ご自身が管理している、またはテスト利用の許可を得ているメールアドレスのみ指定してください。Shopify
+                    Flowや外部アプリの設定によっては、指定した受信先にメールが届く可能性があります。
+                  </s-banner>
+                </s-stack>
+              </FormRow>
+            )}
+          </FormRows>
+          <Actions>
+            <s-button
+              variant="primary"
+              commandFor="confirm-customers"
+              command="--show"
+              disabled={busy || !validEmail}
+            >
+              内容を確認
+            </s-button>
+          </Actions>
         </s-stack>
-      </s-section>
+      </Card>
       <s-modal
         ref={modal}
         id="confirm-customers"
@@ -261,22 +305,27 @@ export default function Customers() {
       >
         <s-stack gap="base">
           {message && <s-banner tone="critical">{message}</s-banner>}
-          <s-paragraph>対象ストア {shop}</s-paragraph>
+          <FormRows>
+            <ConditionRow label="対象ストア">{shop}</ConditionRow>
+            <ConditionRow label="生成件数">{`${count}件`}</ConditionRow>
+            <ConditionRow label="メール生成方法">
+              {emailSourceLabels[useAlias ? "alias" : "example"]}
+            </ConditionRow>
+            {validEmail && (
+              <ConditionRow label="メールアドレスの例">
+                <s-stack gap="none">
+                  {[...new Set([1, Number(count)])].map((position) => (
+                    <s-text key={position}>
+                      {customerRunEmail(runId, position, baseEmail)}
+                    </s-text>
+                  ))}
+                </s-stack>
+              </ConditionRow>
+            )}
+          </FormRows>
           <s-paragraph>
             日本語の氏名とテスト住所を持つ顧客を{count}件作成します。
           </s-paragraph>
-          {validEmail && (
-            <>
-              <s-paragraph>生成するメールアドレスの例</s-paragraph>
-              <s-unordered-list>
-                {[...new Set([1, Number(count)])].map((position) => (
-                  <s-list-item key={position}>
-                    {customerRunEmail(runId, position, baseEmail)}
-                  </s-list-item>
-                ))}
-              </s-unordered-list>
-            </>
-          )}
           {useAlias && (
             <s-banner tone="warning">
               ご自身が管理している、またはテスト利用の許可を得ているメールアドレスのみ指定してください。
@@ -288,7 +337,7 @@ export default function Customers() {
         <s-button
           slot="primary-action"
           variant="primary"
-          loading={submitting}
+          loading={busy}
           disabled={busy || !validEmail}
           onClick={() =>
             void submit(
@@ -297,80 +346,222 @@ export default function Customers() {
             )
           }
         >
-          顧客を生成
+          生成を実行
         </s-button>
         <s-button
           slot="secondary-actions"
           commandFor="confirm-customers"
           command="--hide"
         >
-          閉じる
+          キャンセル
         </s-button>
       </s-modal>
-      <div aria-live="polite">
-        {job?.status === "pending" && <s-paragraph>実行待ちです。</s-paragraph>}
-        {job?.status === "running" && <s-paragraph>処理中です。</s-paragraph>}
-        {message && <s-banner tone="critical">{message}</s-banner>}
-        {job?.error && (
-          <s-banner tone="critical">
-            {jobMessages[job.error] ?? jobMessages.processing}
-          </s-banner>
-        )}
-        {result?.emailErased && job?.error !== "email_erased" && (
-          <s-banner tone="warning">{jobMessages.email_erased}</s-banner>
-        )}
-        {result && (
-          <s-section
-            heading={`${active ? "進捗" : "実行結果"}（${result.total}件）`}
-          >
-            <s-unordered-list>
-              <s-list-item>住所まで登録済み {result.completed}件</s-list-item>
-              <s-list-item>
-                顧客のみ作成済み {result.addressFailed}件
-              </s-list-item>
-              <s-list-item>顧客作成失敗 {result.createFailed}件</s-list-item>
-              <s-list-item>
-                {active ? "顧客作成中・結果不明" : "顧客作成の結果不明"}{" "}
-                {result.createUnknown}件
-              </s-list-item>
-              <s-list-item>
-                {active ? "住所登録中・結果不明" : "住所登録の結果不明"}{" "}
-                {result.addressUnknown}件
-              </s-list-item>
-              <s-list-item>未処理 {result.pending}件</s-list-item>
-            </s-unordered-list>
-            {targets.length > 0 && (
-              <>
-                <s-paragraph>作成した顧客</s-paragraph>
-                <RunTargets targets={targets} />
-              </>
+    </>
+  );
+}
+
+function RecoveryButton({
+  intent,
+  runId,
+  children,
+}: {
+  intent: string;
+  runId: string;
+  children: string;
+}) {
+  return (
+    <Form method="post">
+      <input type="hidden" name="intent" value={intent} />
+      <input type="hidden" name="runId" value={runId} />
+      <s-button type="submit" variant="primary">
+        {children}
+      </s-button>
+    </Form>
+  );
+}
+
+function CustomerRun({
+  shop,
+  job,
+  result,
+  items,
+  conditions,
+  message,
+}: Pick<LoaderData, "shop" | "job" | "items" | "conditions"> & {
+  result: NonNullable<LoaderData["result"]>;
+  message?: string;
+}) {
+  const navigation = useNavigation();
+  const active = job?.status === "pending" || job?.status === "running";
+  const busy = active || navigation.state !== "idle";
+  const unknown = result.createUnknown + result.addressUnknown;
+  // Runs recorded before jobs existed have no job status.
+  const status =
+    job?.status ??
+    (result.completed === result.total
+      ? "completed"
+      : result.completed || result.addressFailed || result.addressUnknown
+        ? "partial_failed"
+        : "failed");
+  const state = runState({ status, error: job?.error ?? null, unknown });
+  const progress = runProgress(
+    "customers",
+    items.map(({ status }) => status),
+  );
+  const breakdown = [
+    { label: "顧客のみ作成済み（住所未登録）", value: result.addressFailed },
+    { label: "顧客作成失敗", value: result.createFailed },
+    {
+      label: active ? "顧客作成中・結果不明" : "顧客作成の結果不明",
+      value: result.createUnknown,
+    },
+    {
+      label: active ? "住所登録中・結果不明" : "住所登録の結果不明",
+      value: result.addressUnknown,
+    },
+    { label: "未処理", value: result.pending },
+  ].filter(({ value }) => value > 0);
+  const canResume = !busy && !!job?.error && !result.emailErased;
+  const canRetryAddresses =
+    !busy && (!job?.error || result.emailErased) && result.retryableAddresses;
+  const canReconcile = !busy && !job?.error && result.reconcilable;
+
+  return (
+    <>
+      <s-section>
+        <div aria-live="polite">
+          <s-stack gap="base">
+            <RunHeading icon={state.icon} tone={state.tone} time={job?.at}>
+              {active
+                ? job?.status === "pending"
+                  ? "顧客の生成を待っています"
+                  : "顧客を生成しています"
+                : state.tone === "success"
+                  ? "顧客の生成が完了しました"
+                  : `顧客の生成結果: ${state.label}`}
+            </RunHeading>
+            {message && <s-banner tone="critical">{message}</s-banner>}
+            {job?.error && (
+              <s-banner tone="critical">
+                {jobMessages[job.error] ?? jobMessages.processing}
+              </s-banner>
             )}
-            {!busy && job?.error && !result.emailErased && (
-              <Form method="post">
-                <input type="hidden" name="intent" value="resume" />
-                <input type="hidden" name="runId" value={result.runId} />
-                <s-button type="submit">処理を再開</s-button>
-              </Form>
+            {result.emailErased && job?.error !== "email_erased" && (
+              <s-banner tone="warning">{jobMessages.email_erased}</s-banner>
             )}
-            {!busy &&
-              (!job?.error || result.emailErased) &&
-              result.retryableAddresses && (
-                <Form method="post">
-                  <input type="hidden" name="intent" value="retry-addresses" />
-                  <input type="hidden" name="runId" value={result.runId} />
-                  <s-button type="submit">住所登録を再試行</s-button>
-                </Form>
-              )}
-            {!busy && !job?.error && result.reconcilable && (
-              <Form method="post">
-                <input type="hidden" name="intent" value="reconcile" />
-                <input type="hidden" name="runId" value={result.runId} />
-                <s-button type="submit">Shopifyで実行結果を照合</s-button>
-              </Form>
+            {active ? (
+              <ProgressPanel
+                label="顧客生成の進捗"
+                processed={progress.processed}
+                total={progress.total}
+                details={
+                  <s-text color="subdued">
+                    成功 {progress.succeeded}件・処理中 {progress.inProgress}
+                    件・未処理 {progress.pending}件
+                  </s-text>
+                }
+              />
+            ) : (
+              <Metrics
+                metrics={[
+                  { label: "生成依頼", value: result.total },
+                  {
+                    label: "住所登録済み",
+                    value: result.completed,
+                    tone: "success",
+                  },
+                  {
+                    label: "失敗・要確認",
+                    value: result.total - result.completed,
+                    tone: "critical",
+                  },
+                ]}
+              />
             )}
-          </s-section>
+            {breakdown.length > 0 && (
+              <s-stack direction="inline" gap="base">
+                {breakdown.map(({ label, value }) => (
+                  <s-text key={label}>
+                    {label} <s-text type="strong">{value}件</s-text>
+                  </s-text>
+                ))}
+              </s-stack>
+            )}
+          </s-stack>
+        </div>
+      </s-section>
+      <Card heading="生成条件">
+        <RunConditionRows
+          conditions={conditions}
+          total={result.total}
+          shop={shop}
+        />
+      </Card>
+      <Card heading={`生成された顧客（${result.total}件）`}>
+        <RunItemsTable kind="customers" items={items} active={active} />
+      </Card>
+      <Actions>
+        {canResume && (
+          <RecoveryButton intent="resume" runId={result.runId}>
+            処理を再開
+          </RecoveryButton>
         )}
-      </div>
-    </s-page>
+        {canRetryAddresses && (
+          <RecoveryButton intent="retry-addresses" runId={result.runId}>
+            住所登録を再試行
+          </RecoveryButton>
+        )}
+        {canReconcile && (
+          <RecoveryButton intent="reconcile" runId={result.runId}>
+            Shopifyで実行結果を照合
+          </RecoveryButton>
+        )}
+        <s-button
+          href="/app/customers"
+          variant={
+            canResume || canRetryAddresses || canReconcile
+              ? "secondary"
+              : "primary"
+          }
+          disabled={busy}
+        >
+          新しく顧客を生成
+        </s-button>
+        <s-button href="/app/history">生成履歴</s-button>
+      </Actions>
+    </>
+  );
+}
+
+export default function Customers() {
+  const { shop, runId, result, job, items, conditions } =
+    useLoaderData<typeof loader>();
+  const message = useActionData<{ message: string }>()?.message;
+  const navigation = useNavigation();
+  const { state: revalidationState, revalidate } = useRevalidator();
+  const active = job?.status === "pending" || job?.status === "running";
+
+  useEffect(() => {
+    if (!active || revalidationState !== "idle" || navigation.state !== "idle")
+      return;
+    const timer = window.setTimeout(() => void revalidate(), 1500);
+    return () => window.clearTimeout(timer);
+  }, [active, navigation.state, revalidate, revalidationState]);
+
+  return (
+    <AppPage title="顧客生成" icon={pageIcon("/app/customers")}>
+      {result ? (
+        <CustomerRun
+          shop={shop}
+          job={job}
+          result={result}
+          items={items}
+          conditions={conditions}
+          message={message}
+        />
+      ) : (
+        <CustomerForm shop={shop} runId={runId} message={message} />
+      )}
+    </AppPage>
   );
 }

@@ -13,7 +13,15 @@ import {
 } from "react-router";
 import * as v from "valibot";
 
-import { RunTargets } from "../components/run-targets";
+import { RunConditionRows, formatPrice } from "../components/run-conditions";
+import {
+  Actions,
+  Card,
+  ConditionRow,
+  FormRow,
+  FormRows,
+  RunHeading,
+} from "../components/run-view";
 import { customerRunIdSchema } from "../customer-generation";
 import {
   enqueueProductJob,
@@ -27,11 +35,14 @@ import {
   productPriceMax,
   productTitleMaxLength,
 } from "../product-generation";
-import { getRunTargets } from "../services/generated-targets.server";
+import { describeRunJob, getRunItems } from "../services/run-details.server";
+import { adminUrl, runState } from "../run-status";
 import { summarizeProductRun } from "../services/product-generation.server";
 import { getProductGenerationCurrency } from "../services/shopify/product-write.server";
 import { authenticate } from "../shopify.server";
 import { developmentStoreAction } from "../store-write-action.server";
+import { AppPage } from "../components/app-page";
+import { pageIcon } from "../app-pages";
 
 export { headers } from "../app-page.server";
 export { AppPageErrorBoundary as ErrorBoundary } from "../components/app-page-error";
@@ -63,22 +74,32 @@ export async function loader({ request }: LoaderFunctionArgs) {
       ? summarizeProductRun(session.shop, job.runId)
       : null;
   const active = job?.status === "pending" || job?.status === "running";
-  const [targets = []] = result?.total
-    ? await getRunTargets(
-        admin,
+  // Names are read only once the run stopped, not on every poll.
+  const items = result?.total
+    ? await getRunItems(
+        active ? null : admin,
         session.shop,
-        [{ runId: result.runId, kind: "products" }],
-        { readLabels: !active },
+        result.runId,
+        "products",
       )
     : [];
+  const conditions = describeRunJob(job);
   return data(
     {
       shop: session.shop,
       runId: randomUUID(),
       currencyCode: await readCurrency(admin),
       result: result?.total ? result : null,
-      job: job && result ? { status: job.status, error: job.error } : null,
-      targets,
+      job:
+        job && result
+          ? {
+              status: job.status,
+              error: job.error,
+              at: job.queuedAt.toISOString(),
+            }
+          : null,
+      conditions: conditions?.kind === "products" ? conditions : null,
+      items,
     },
     { headers: { "Cache-Control": "private, no-store" } },
   );
@@ -167,23 +188,20 @@ const jobMessages: Partial<
   uninstalled: "アプリのアンインストールにより処理を停止しました。",
 };
 
-function formatPrice(amount: string, currencyCode: string) {
-  try {
-    return new Intl.NumberFormat("ja-JP", {
-      style: "currency",
-      currency: currencyCode,
-    }).format(Number(amount));
-  } catch {
-    return `${amount} ${currencyCode}`;
-  }
-}
+type LoaderData = ReturnType<typeof useLoaderData<typeof loader>>;
 
-export default function Products() {
-  const { shop, runId, currencyCode, result, job, targets } =
-    useLoaderData<typeof loader>();
-  const actionData = useActionData<{ message: string }>();
+function ProductForm({
+  shop,
+  runId,
+  currencyCode,
+  message,
+}: {
+  shop: string;
+  runId: string;
+  currencyCode: string | null;
+  message?: string;
+}) {
   const navigation = useNavigation();
-  const { state: revalidationState, revalidate } = useRevalidator();
   const submit = useSubmit();
   const modal = useRef<HTMLElementTagNameMap["s-modal"]>(null);
   const [title, setTitle] = useState("");
@@ -195,77 +213,84 @@ export default function Products() {
     ? parseProductPrice(price, currencyCode)
     : undefined;
   const valid = !!parsedTitle && !!parsedPrice;
-  const submitting = navigation.state !== "idle";
-  const active = job?.status === "pending" || job?.status === "running";
-  const busy = active || submitting;
-  const message = actionData?.message;
-  const resultRunId = result?.runId;
-  const productNumber = result?.productId?.split("/").at(-1);
+  const busy = navigation.state !== "idle";
 
-  // The dialog stays open on errors and closes once the run appears.
+  // The page shows the run instead once it is accepted.
   useEffect(() => {
-    if (resultRunId) modal.current?.hideOverlay?.();
-  }, [resultRunId]);
+    const current = modal.current;
+    return () => current?.hideOverlay?.();
+  }, []);
 
-  useEffect(() => {
-    if (!active || revalidationState !== "idle" || navigation.state !== "idle")
-      return;
-    const timer = window.setTimeout(() => void revalidate(), 1500);
-    return () => window.clearTimeout(timer);
-  }, [active, navigation.state, revalidate, revalidationState]);
+  if (!currencyCode)
+    return (
+      <Card heading="生成条件">
+        <s-banner tone="critical">{accessMessage}</s-banner>
+      </Card>
+    );
 
   return (
-    <s-page heading="商品生成">
-      <s-section heading="生成条件">
-        {currencyCode ? (
-          <s-stack gap="base">
-            <s-paragraph>
-              注文テスト用の商品を1件作成し、商品名の文字だけを描いた画像をメイン画像に設定します。詳しい商品情報は、作成後にShopify管理画面の商品ページで編集してください。
-            </s-paragraph>
-            <s-text-field
-              label="商品名"
-              details={`${productTitleMaxLength}文字まで。色・サイズなども商品名に含めてください（例: メンズ半袖Tシャツ ブラック XL）。`}
-              value={title}
-              error={
-                title && !parsedTitle
-                  ? `商品名は1〜${productTitleMaxLength}文字で入力してください。`
-                  : undefined
-              }
-              onInput={(event) => setTitle(event.currentTarget.value)}
-              disabled={busy}
-            />
-            <s-text-field
-              label={`価格（${currencyCode}）`}
-              details={`ストアの通貨で入力します。上限は${productPriceMax.toLocaleString("ja-JP")}です。`}
-              value={price}
-              error={
-                price && !parsedPrice ? "価格を確認してください。" : undefined
-              }
-              onInput={(event) => setPrice(event.currentTarget.value)}
-              disabled={busy}
-            />
+    <>
+      <Card heading="生成条件">
+        <s-stack gap="large">
+          {message && <s-banner tone="critical">{message}</s-banner>}
+          <s-paragraph>
+            注文テスト用の商品を1件作成し、商品名の文字だけを描いた画像をメイン画像に設定します。詳しい商品情報は、作成後にShopify管理画面の商品ページで編集してください。
+          </s-paragraph>
+          <FormRows>
+            <FormRow label="商品名" width="600px">
+              <s-text-field
+                label="商品名"
+                labelAccessibilityVisibility="exclusive"
+                details={`${productTitleMaxLength}文字まで。色・サイズなども商品名に含めてください（例: メンズ半袖Tシャツ ブラック XL）。`}
+                value={title}
+                error={
+                  title && !parsedTitle
+                    ? `商品名は1〜${productTitleMaxLength}文字で入力してください。`
+                    : undefined
+                }
+                onInput={(event) => setTitle(event.currentTarget.value)}
+                disabled={busy}
+              />
+            </FormRow>
+            <FormRow label={`価格（${currencyCode}）`} width="200px">
+              <s-text-field
+                label={`価格（${currencyCode}）`}
+                labelAccessibilityVisibility="exclusive"
+                suffix={currencyCode}
+                details={`ストアの通貨で入力します。上限は${productPriceMax.toLocaleString("ja-JP")}です。`}
+                value={price}
+                error={
+                  price && !parsedPrice ? "価格を確認してください。" : undefined
+                }
+                onInput={(event) => setPrice(event.currentTarget.value)}
+                disabled={busy}
+              />
+            </FormRow>
+          </FormRows>
+          <Actions>
             <s-button
+              variant="primary"
               commandFor="confirm-product"
               command="--show"
               disabled={busy || !valid}
             >
               内容を確認
             </s-button>
-          </s-stack>
-        ) : (
-          <s-banner tone="critical">{accessMessage}</s-banner>
-        )}
-      </s-section>
+          </Actions>
+        </s-stack>
+      </Card>
       <s-modal ref={modal} id="confirm-product" heading="商品の生成内容を確認">
         <s-stack gap="base">
           {message && <s-banner tone="critical">{message}</s-banner>}
-          <s-paragraph>対象ストア {shop}</s-paragraph>
-          <s-paragraph>商品名 {parsedTitle}</s-paragraph>
-          {parsedPrice && currencyCode && (
-            <s-paragraph>
-              価格 {formatPrice(parsedPrice, currencyCode)}
-            </s-paragraph>
-          )}
+          <FormRows>
+            <ConditionRow label="対象ストア">{shop}</ConditionRow>
+            <ConditionRow label="商品名">{parsedTitle ?? ""}</ConditionRow>
+            {parsedPrice && (
+              <ConditionRow label="価格">
+                {formatPrice(parsedPrice, currencyCode)}
+              </ConditionRow>
+            )}
+          </FormRows>
           <s-unordered-list>
             <s-list-item>
               商品名の文字だけを描いた画像をメイン画像に設定します。
@@ -279,7 +304,7 @@ export default function Products() {
         <s-button
           slot="primary-action"
           variant="primary"
-          loading={submitting}
+          loading={busy}
           disabled={busy || !valid}
           onClick={() =>
             void submit(
@@ -288,94 +313,259 @@ export default function Products() {
                 runId,
                 title: parsedTitle ?? "",
                 price: parsedPrice ?? "",
-                currencyCode: currencyCode ?? "",
+                currencyCode,
               },
               { method: "post" },
             )
           }
         >
-          商品を生成
+          生成を実行
         </s-button>
         <s-button
           slot="secondary-actions"
           commandFor="confirm-product"
           command="--hide"
         >
-          閉じる
+          キャンセル
         </s-button>
       </s-modal>
-      <div aria-live="polite">
-        {job?.status === "pending" && <s-paragraph>実行待ちです。</s-paragraph>}
-        {job?.status === "running" && <s-paragraph>処理中です。</s-paragraph>}
-        {message && <s-banner tone="critical">{message}</s-banner>}
-        {job?.error && (
-          <s-banner tone="critical">
-            {jobMessages[job.error] ?? jobMessages.processing}
-          </s-banner>
-        )}
-        {result && (
-          <s-section heading={active ? "進捗" : "実行結果"}>
-            <s-paragraph>
-              {result.completed > 0 && "商品と画像を作成しました。"}
-              {result.mediaProcessing > 0 &&
-                (active
-                  ? "商品を作成し、画像の処理を確認しています。"
-                  : "商品を作成しましたが、画像の処理を確認できていません。")}
-              {result.mediaFailed > 0 &&
-                "商品を作成しましたが、Shopifyで画像の処理に失敗しました。"}
-              {result.mediaTimeout > 0 &&
-                "商品を作成しましたが、時間内に画像の処理を確認できませんでした。画像は後から表示される場合があります。"}
-              {result.failed > 0 && "Shopifyが商品の作成を拒否しました。"}
-              {result.unknown > 0 &&
-                (active
-                  ? "商品を作成しています。"
-                  : "商品作成の結果を確認できませんでした。")}
-              {result.pending > 0 && "商品はまだ作成していません。"}
-            </s-paragraph>
+    </>
+  );
+}
+
+type StepState = {
+  label: string;
+  tone: "success" | "info" | "warning" | "critical" | "neutral";
+};
+
+/** Product creation and image processing are separate steps. */
+function productSteps(
+  status: string,
+  active: boolean,
+): { product: StepState; image: StepState } {
+  const notYet: StepState = { label: "未処理", tone: "neutral" };
+  const created: StepState = { label: "作成済み", tone: "success" };
+  switch (status) {
+    case "creating":
+      return {
+        product: active
+          ? { label: "作成中", tone: "info" }
+          : { label: "結果不明", tone: "warning" },
+        image: notYet,
+      };
+    case "create_failed":
+      return {
+        product: { label: "失敗", tone: "critical" },
+        image: { label: "対象外", tone: "neutral" },
+      };
+    case "media_processing":
+      return {
+        product: created,
+        image: active
+          ? { label: "処理中", tone: "info" }
+          : { label: "確認できず", tone: "warning" },
+      };
+    case "media_failed":
+      return { product: created, image: { label: "失敗", tone: "critical" } };
+    case "media_timeout":
+      return {
+        product: created,
+        image: { label: "時間内に確認できず", tone: "warning" },
+      };
+    case "completed":
+      return {
+        product: created,
+        image: { label: "登録済み", tone: "success" },
+      };
+    default:
+      return { product: notYet, image: notYet };
+  }
+}
+
+function ProductRun({
+  shop,
+  job,
+  result,
+  items,
+  conditions,
+  message,
+}: Pick<LoaderData, "shop" | "job" | "items" | "conditions"> & {
+  result: NonNullable<LoaderData["result"]>;
+  message?: string;
+}) {
+  const navigation = useNavigation();
+  const active = job?.status === "pending" || job?.status === "running";
+  const busy = active || navigation.state !== "idle";
+  const item = items[0];
+  const steps = productSteps(item?.status ?? "pending", active);
+  const unknown = result.unknown + result.mediaProcessing;
+  const state = runState({
+    status: job?.status ?? null,
+    error: job?.error ?? null,
+    unknown,
+  });
+  const url =
+    !active && item && !item.deletionStatus
+      ? adminUrl("products", item.id)
+      : null;
+  const name = conditions?.title ?? item?.label ?? "テスト商品";
+  const canResume = !busy && !!job?.error;
+  const canReconcile = !busy && !job?.error && unknown > 0;
+
+  return (
+    <>
+      <s-section>
+        <div aria-live="polite">
+          <s-stack gap="base">
+            <RunHeading icon={state.icon} tone={state.tone} time={job?.at}>
+              {active
+                ? job?.status === "pending"
+                  ? "商品の生成を待っています"
+                  : "商品を生成しています"
+                : state.tone === "success"
+                  ? "商品の生成が完了しました"
+                  : `商品の生成結果: ${state.label}`}
+            </RunHeading>
+            {message && <s-banner tone="critical">{message}</s-banner>}
+            {job?.error && (
+              <s-banner tone="critical">
+                {jobMessages[job.error] ?? jobMessages.processing}
+              </s-banner>
+            )}
+            {active && (
+              <s-progress accessibilityLabel="商品生成の進捗" tone="auto" />
+            )}
+            <s-box padding="base" border="base" borderRadius="base">
+              <s-stack gap="small-200">
+                <s-heading>{name}</s-heading>
+                {conditions?.price && conditions.currencyCode && (
+                  <s-text>
+                    {formatPrice(conditions.price, conditions.currencyCode)}
+                  </s-text>
+                )}
+                <s-stack direction="inline" gap="base">
+                  <s-text>
+                    商品作成{" "}
+                    <s-badge tone={steps.product.tone}>
+                      {steps.product.label}
+                    </s-badge>
+                  </s-text>
+                  <s-text>
+                    画像{" "}
+                    <s-badge tone={steps.image.tone}>
+                      {steps.image.label}
+                    </s-badge>
+                  </s-text>
+                  {item?.deletionStatus && (
+                    <s-text>
+                      削除状態{" "}
+                      <s-badge tone="neutral">
+                        {item.deletionStatus === "deleted" ||
+                        item.deletionStatus === "absent"
+                          ? "削除済み"
+                          : "削除できない・未確認"}
+                      </s-badge>
+                    </s-text>
+                  )}
+                </s-stack>
+                {url && (
+                  <s-link href={url} target="_top">
+                    Shopify管理画面で商品を開く
+                  </s-link>
+                )}
+              </s-stack>
+            </s-box>
             {result.rejection && (
               <s-paragraph>
-                エラーコード {result.rejection.code ?? "—"}・項目{" "}
+                Shopifyが商品の作成を拒否しました。エラーコード{" "}
+                {result.rejection.code ?? "—"}・項目{" "}
                 {result.rejection.field ?? "—"}
               </s-paragraph>
             )}
-            {targets.length > 0 && (
-              <>
-                <s-paragraph>作成した商品</s-paragraph>
-                <RunTargets targets={targets} />
-              </>
-            )}
-            {!active && productNumber && (
-              <s-link
-                href={`shopify://admin/products/${productNumber}`}
-                target="_top"
-              >
-                Shopify管理画面で商品を開く
-              </s-link>
+            {!active && result.mediaTimeout > 0 && (
+              <s-paragraph>画像は後から表示される場合があります。</s-paragraph>
             )}
             {(result.mediaFailed > 0 || result.mediaTimeout > 0) && (
               <s-paragraph>
                 画像だけを登録し直す機能はありません。必要な場合は生成履歴から商品を削除して、生成し直してください。
               </s-paragraph>
             )}
-            {!busy && job?.error && (
-              <Form method="post">
-                <input type="hidden" name="intent" value="resume" />
-                <input type="hidden" name="runId" value={result.runId} />
-                <s-button type="submit">処理を再開</s-button>
-              </Form>
-            )}
-            {!busy &&
-              !job?.error &&
-              (result.unknown > 0 || result.mediaProcessing > 0) && (
-                <Form method="post">
-                  <input type="hidden" name="intent" value="reconcile" />
-                  <input type="hidden" name="runId" value={result.runId} />
-                  <s-button type="submit">Shopifyで実行結果を照合</s-button>
-                </Form>
-              )}
-          </s-section>
+          </s-stack>
+        </div>
+      </s-section>
+      <Card heading="生成条件">
+        <RunConditionRows
+          conditions={conditions}
+          total={result.total}
+          shop={shop}
+        />
+      </Card>
+      <Actions>
+        {canResume && (
+          <Form method="post">
+            <input type="hidden" name="intent" value="resume" />
+            <input type="hidden" name="runId" value={result.runId} />
+            <s-button type="submit" variant="primary">
+              処理を再開
+            </s-button>
+          </Form>
         )}
-      </div>
-    </s-page>
+        {canReconcile && (
+          <Form method="post">
+            <input type="hidden" name="intent" value="reconcile" />
+            <input type="hidden" name="runId" value={result.runId} />
+            <s-button type="submit" variant="primary">
+              Shopifyで実行結果を照合
+            </s-button>
+          </Form>
+        )}
+        <s-button
+          href="/app/products"
+          variant={canResume || canReconcile ? "secondary" : "primary"}
+          disabled={busy}
+        >
+          新しく商品を生成
+        </s-button>
+        <s-button href="/app/history">生成履歴</s-button>
+      </Actions>
+    </>
+  );
+}
+
+export default function Products() {
+  const { shop, runId, currencyCode, result, job, items, conditions } =
+    useLoaderData<typeof loader>();
+  const message = useActionData<{ message: string }>()?.message;
+  const navigation = useNavigation();
+  const { state: revalidationState, revalidate } = useRevalidator();
+  const active = job?.status === "pending" || job?.status === "running";
+
+  useEffect(() => {
+    if (!active || revalidationState !== "idle" || navigation.state !== "idle")
+      return;
+    const timer = window.setTimeout(() => void revalidate(), 1500);
+    return () => window.clearTimeout(timer);
+  }, [active, navigation.state, revalidate, revalidationState]);
+
+  return (
+    <AppPage title="商品生成" icon={pageIcon("/app/products")}>
+      {result ? (
+        <ProductRun
+          shop={shop}
+          job={job}
+          result={result}
+          items={items}
+          conditions={conditions}
+          message={message}
+        />
+      ) : (
+        <ProductForm
+          shop={shop}
+          runId={runId}
+          currencyCode={currencyCode}
+          message={message}
+        />
+      )}
+    </AppPage>
   );
 }

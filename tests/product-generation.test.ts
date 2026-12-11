@@ -1,6 +1,14 @@
 import { randomUUID } from "node:crypto";
 import type { AdminApiContext } from "@shopify/shopify-app-react-router/server";
-import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import {
+  createStaticHandler,
+  createStaticRouter,
+  StaticRouterProvider,
+  type ActionFunctionArgs,
+  type LoaderFunctionArgs,
+} from "react-router";
 import { afterAll, afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { getProductRun } from "../app/db/generated-products.server";
@@ -9,7 +17,7 @@ import {
   stopUninstalledShopJobs,
   getGenerationJob,
 } from "../app/db/generation-jobs.server";
-import { action, loader } from "../app/routes/app.products";
+import Products, { action, loader } from "../app/routes/app.products";
 import {
   cleanGeneratedData,
   getCleanupPlan,
@@ -422,8 +430,43 @@ test("validates submissions in the store currency and scopes results to the shop
   const page = (await loader(args)).data;
   expect(page.currencyCode).toBe("JPY");
   expect(page.result).toMatchObject({ completed: 1, productId });
-  expect(page.targets).toEqual([
-    { position: 1, label: "テスト商品A", deletionStatus: null },
+  expect(page.conditions).toMatchObject({ title: "テスト商品A" });
+
+  // The accepted run replaces the form with its result.
+  const handler = createStaticHandler([
+    { path: "/app/products", Component: Products, loader },
+  ]);
+  const render = async (search: string) => {
+    store.authenticate();
+    const context = await handler.query(
+      new Request(`https://test.example/app/products${search}`),
+    );
+    if (context instanceof Response)
+      throw new Error("Expected the products route to render");
+    return renderToStaticMarkup(
+      createElement(StaticRouterProvider, {
+        router: createStaticRouter(handler.dataRoutes, context),
+        context,
+        hydrate: false,
+      }),
+    );
+  };
+  const resultMarkup = await render(`?runId=${runId}`);
+  expect(resultMarkup).toContain("商品の生成が完了しました");
+  expect(resultMarkup).toContain("登録済み");
+  expect(resultMarkup).not.toContain("内容を確認");
+  const formMarkup = await render("");
+  expect(formMarkup).toContain("内容を確認");
+  expect(formMarkup).not.toContain("商品の生成が完了しました");
+  expect(page.items).toEqual([
+    {
+      position: 1,
+      status: "completed",
+      id: productId,
+      label: "テスト商品A",
+      email: null,
+      deletionStatus: null,
+    },
   ]);
 });
 

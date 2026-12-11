@@ -71,12 +71,14 @@ export function enqueueCustomerJob(
       const rows = getCustomerRun(shop, runId);
       let mode: GenerationJob["mode"];
       let baseEmail: string | undefined;
+      let emailSource: "example" | "alias" | undefined;
       switch (request.mode) {
         case "generate":
           if (existing || rows.length) return;
           reserveCustomerRun(shop, runId, request.count);
           mode = "generate";
           baseEmail = request.baseEmail;
+          emailSource = baseEmail ? "alias" : "example";
           break;
         case "resume":
           if (!existing?.error) return;
@@ -118,7 +120,14 @@ export function enqueueCustomerJob(
         queuedAt: new Date(),
       };
       tx.insert(jobs)
-        .values({ shop, runId, kind: "customers", baseEmail, ...queued })
+        .values({
+          shop,
+          runId,
+          kind: "customers",
+          baseEmail,
+          emailSource,
+          ...queued,
+        })
         .onConflictDoUpdate({ target: [jobs.shop, jobs.runId], set: queued })
         .run();
     },

@@ -1,10 +1,25 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { AdminApiContext } from "@shopify/shopify-app-react-router/server";
 import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
-import type { ActionFunctionArgs } from "react-router";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import {
+  createStaticHandler,
+  createStaticRouter,
+  StaticRouterProvider,
+  type ActionFunctionArgs,
+} from "react-router";
 import { afterAll, expect, test, vi } from "vitest";
 import * as v from "valibot";
 
@@ -26,13 +41,15 @@ import {
   getGenerationJob,
   recoverRunningJobs,
 } from "../app/db/generation-jobs.server";
-import { action, loader } from "../app/routes/app.customers";
+import Customers, { action, loader } from "../app/routes/app.customers";
 import {
   generateCustomers,
   retryCustomerAddresses,
   summarizeCustomerRun,
 } from "../app/services/customer-generation.server";
 import { processNextGenerationJob } from "../app/services/generation-worker.server";
+import { describeRunJob } from "../app/services/run-details.server";
+import { RunConditionRows } from "../app/components/run-conditions";
 import { authenticate, unauthenticated } from "../app/shopify.server";
 
 const sqlite = vi.hoisted(() => ({ close: () => {} }));
@@ -185,9 +202,15 @@ test("uses only the authenticated shop and rejects out-of-range counts at the ro
     response.headers.get("Location")!,
     "https://app.example",
   ).href;
-  expect((await poll(location)).data.result).toMatchObject({
+  const polled = (await poll(location)).data;
+  expect(polled.result).toMatchObject({
     completed: 0,
     pending: 1,
+  });
+  // The confirmed method is shown with the result.
+  expect(polled.conditions).toEqual({
+    kind: "customers",
+    emailSource: "example",
   });
   vi.mocked(authenticate.admin).mockResolvedValueOnce({
     session: { shop: "other-shop.myshopify.com" },
@@ -206,6 +229,30 @@ test("uses only the authenticated shop and rejects out-of-range counts at the ro
     completed: 1,
     total: 1,
   });
+
+  // The accepted run replaces the form with its result.
+  const handler = createStaticHandler([
+    { path: "/app/customers", Component: Customers, loader },
+  ]);
+  const render = async (url: string) => {
+    const context = await handler.query(new Request(url));
+    if (context instanceof Response)
+      throw new Error("Expected the customers route to render");
+    return renderToStaticMarkup(
+      createElement(StaticRouterProvider, {
+        router: createStaticRouter(handler.dataRoutes, context),
+        context,
+        hydrate: false,
+      }),
+    );
+  };
+  const resultMarkup = await render(location);
+  expect(resultMarkup).toContain("顧客の生成が完了しました");
+  expect(resultMarkup).toContain("住所登録済み");
+  expect(resultMarkup).not.toContain("内容を確認");
+  const formMarkup = await render("https://app.example/app/customers");
+  expect(formMarkup).toContain("内容を確認");
+  expect(formMarkup).not.toContain("顧客の生成が完了しました");
 });
 
 test("blocks customer creation before writing when the SDK reports missing protected customer data access", async () => {
@@ -704,6 +751,60 @@ test("keeps the base address only while a retry or reconciliation can need it", 
   await processNextGenerationJob();
   expect(getGenerationJob(shop, runId)?.status).toBe("completed");
   expect(getCustomerBaseEmail(shop, runId)).toBeNull();
+  // The method stays shown after the address is cleared, without it.
+  const conditions = describeRunJob(getGenerationJob(shop, runId));
+  expect(conditions).toEqual({ kind: "customers", emailSource: "alias" });
+  expect(JSON.stringify(conditions)).not.toContain("foo");
+});
+
+test("records the email method of earlier runs only where it is certain", () => {
+  // Migrations up to the one adding the method, then the rest.
+  const folder = mkdtempSync(join(tmpdir(), "tdjp-migrations-"));
+  const connection = new Database(":memory:");
+  try {
+    cpSync("drizzle", folder, { recursive: true });
+    const journalPath = join(folder, "meta/_journal.json");
+    const journal = JSON.parse(readFileSync(journalPath, "utf8"));
+    const added = journal.entries.findIndex(
+      ({ tag }: { tag: string }) => tag === "0017_job_email_source",
+    );
+    writeFileSync(
+      journalPath,
+      JSON.stringify({ ...journal, entries: journal.entries.slice(0, added) }),
+    );
+    const db = drizzle(connection);
+    migrate(db, { migrationsFolder: folder });
+    const insert = connection.prepare(`
+      INSERT INTO generation_job (shop, runId, kind, mode, status, queuedAt, baseEmail, baseEmailErased)
+        VALUES ('test-shop.myshopify.com', ?, ?, 'generate', 'completed', 1, ?, ?)`);
+    insert.run("held", "customers", "foo@gmail.com", 0);
+    insert.run("erased", "customers", null, 1);
+    insert.run("cleared-or-example", "customers", null, 0);
+    insert.run("order", "orders", null, 0);
+    migrate(db, { migrationsFolder: "drizzle" });
+    expect(
+      connection
+        .prepare("SELECT runId, emailSource FROM generation_job ORDER BY runId")
+        .all(),
+    ).toEqual([
+      { runId: "cleared-or-example", emailSource: null },
+      { runId: "erased", emailSource: "alias" },
+      { runId: "held", emailSource: "alias" },
+      { runId: "order", emailSource: null },
+    ]);
+  } finally {
+    connection.close();
+    rmSync(folder, { recursive: true, force: true });
+  }
+
+  const html = renderToStaticMarkup(
+    createElement(RunConditionRows, {
+      conditions: { kind: "customers", emailSource: null },
+      total: 1,
+    }),
+  );
+  expect(html).toContain("メール生成方法");
+  expect(html).toContain("不明");
 });
 
 test("clears the base address when the unfinished customer is deleted", () => {

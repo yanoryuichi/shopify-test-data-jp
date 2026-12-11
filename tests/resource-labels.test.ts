@@ -16,6 +16,7 @@ import {
 } from "../app/db/generated-orders.server";
 import { enqueueOrderJob } from "../app/db/generation-jobs.server";
 import { getRunTargets } from "../app/services/generated-targets.server";
+import { familyFirstName } from "../app/services/shopify/resource-labels.server";
 
 const sqlite = vi.hoisted(() => ({ close: () => {} }));
 vi.mock("../app/db.server", async () => {
@@ -136,4 +137,19 @@ test("keeps an authentication failure", async () => {
   await expect(getRunTargets(admin, shop, [run])).rejects.toMatchObject({
     status: 401,
   });
+});
+
+test("names customers family name first, falling back to the display name", () => {
+  expect(
+    familyFirstName({
+      firstName: "きよ",
+      lastName: "福本",
+      displayName: "きよ 福本",
+    }),
+  ).toBe("福本 きよ");
+  expect(familyFirstName({ firstName: null, lastName: "福本" })).toBe("福本");
+  expect(familyFirstName({ displayName: "Kiyo Fukumoto" })).toBe(
+    "Kiyo Fukumoto",
+  );
+  expect(familyFirstName({})).toBeUndefined();
 });

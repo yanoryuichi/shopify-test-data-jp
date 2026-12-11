@@ -31,6 +31,7 @@ import {
   stopUninstalledShopJobs,
 } from "../app/db/generation-jobs.server";
 import History, { loader as historyLoader } from "../app/routes/app.history";
+import { loader as detailsLoader } from "../app/routes/app.history_.details";
 import Orders, { action, loader } from "../app/routes/app.orders";
 import { action as searchCustomers } from "../app/routes/app.orders_.customers";
 import { loader as shippingLoader } from "../app/routes/app.orders_.shipping";
@@ -192,7 +193,9 @@ test("validates counts and scopes submissions and results to the authenticated s
   }
   const resultMarkup = await renderOrders(`?host=shopify-test&runId=${runId}`);
   expect(resultMarkup).toContain("作成済み");
-  expect(resultMarkup).toContain("内容を確認");
+  // An accepted run shows its result instead of the form.
+  expect(resultMarkup).toContain("注文の生成が完了しました");
+  expect(resultMarkup).not.toContain("内容を確認");
   const formMarkup = await renderOrders("?host=shopify-test");
   expect(formMarkup).toMatch(/<s-button [^>]*command="--show"[^>]*>内容を確認/);
   expect(formMarkup).not.toContain("実行結果");
@@ -236,7 +239,7 @@ test("searches only available generated customers of the signed-in store", async
 
   respond();
   expect((await search("山田太郎")).customers).toEqual([
-    { id: ids[0], label: "太郎 山田（taro@example.com）" },
+    { id: ids[0], label: "山田 太郎（taro@example.com）" },
   ]);
   expect(store.graphql.mock.calls[0][1]?.variables?.ids).toEqual(
     ids.slice(0, 2),
@@ -544,11 +547,37 @@ test("history shows consistent customer and order counts only for the signed-in 
   }
   const populated = await renderHistory(store);
   expect(populated).toContain("一部失敗");
-  expect(populated).toContain("Shopifyの認証を確認できませんでした。");
+  // The list keeps one row per run; the reason is in the detail dialog.
+  expect(populated).toContain("停止");
+  expect(populated).not.toContain("Shopifyの認証を確認できませんでした。");
+  expect(populated).not.toContain("表示できませんでした");
+
+  const details = async (runId: string, kind: string) => {
+    store.authenticate();
+    const url = new URL(`https://test.example/app/history/details`);
+    url.search = new URLSearchParams({ runId, kind, labels: "1" }).toString();
+    return detailsLoader({ request: new Request(url) } as LoaderFunctionArgs);
+  };
+  const customerDetails = await details(customerRun, "customers");
+  expect(customerDetails.data.details).toMatchObject({
+    runId: customerRun,
+    status: "failed",
+    error: "session",
+    deletable: null,
+  });
+  expect((await details(orderRun, "orders")).data.details?.items).toMatchObject(
+    [
+      { position: 1, status: "completed", id: orderId },
+      { position: 2, status: "create_failed", id: null },
+    ],
+  );
+  // Another store's run, or a run of another kind, is not found.
+  expect((await details(foreignRun, "orders")).init?.status).toBe(404);
+  expect((await details(orderRun, "customers")).init?.status).toBe(404);
   expect(await renderHistory(empty)).toContain("生成履歴はまだありません");
 });
 
-test("history shows one page and looks up only the runs on that page", async () => {
+test("history shows one page and looks up names only in a run's details", async () => {
   const store = setup("history-pages");
   const other = setup("other-history-pages");
   const customerIds: string[] = [];
@@ -578,7 +607,7 @@ test("history shows one page and looks up only the runs on that page", async () 
   };
 
   try {
-    // The newest page holds the running job, so it polls without lookups.
+    // The list reads only the app's records, also while it polls.
     const first = await load();
     expect(first).toMatchObject({ page: 1, pageCount: 2 });
     expect(first.runs).toHaveLength(20);
@@ -586,18 +615,37 @@ test("history shows one page and looks up only the runs on that page", async () 
       runId: activeRun,
       status: "running",
     });
-    expect(store.graphql).not.toHaveBeenCalled();
-
-    // An older page with no active job looks up only its own runs.
     const second = await load("2");
     expect(second).toMatchObject({ page: 2, pageCount: 2 });
     expect(second.runs.map(({ status }) => status)).toEqual([
       "completed",
       "completed",
     ]);
+    expect(store.graphql).not.toHaveBeenCalled();
+
+    const details = async (runId: string, kind: string, labels: string) => {
+      store.authenticate();
+      const url = new URL("https://test.example/app/history/details");
+      url.search = new URLSearchParams({ runId, kind, labels }).toString();
+      const args = { request: new Request(url) } as LoaderFunctionArgs;
+      return (await detailsLoader(args)).data.details;
+    };
+    // Status polls and active runs send no lookup.
+    const settled = await details(second.runs[0].runId, "customers", "0");
+    expect(settled).toMatchObject({
+      items: [{ id: customerIds[1], label: null }],
+    });
+    // The confirmation lists the targets it covers.
+    expect(settled?.deletable).toMatchObject({ count: 1, positions: [1] });
+    expect(await details(activeRun, "orders", "1")).toMatchObject({
+      status: "running",
+    });
+    expect(store.graphql).not.toHaveBeenCalled();
+    // Opening a settled run looks up only its own resources.
+    await details(second.runs[0].runId, "customers", "1");
     expect(store.graphql).toHaveBeenCalledTimes(1);
     expect(store.graphql.mock.calls[0][1]?.variables).toEqual({
-      ids: [customerIds[1], customerIds[0]],
+      ids: [customerIds[1]],
     });
 
     expect(await load("99")).toMatchObject({ page: 2, pageCount: 2 });
@@ -1675,7 +1723,7 @@ test("restores the default address when the run ends with an exception", async (
   } as LoaderFunctionArgs);
   expect(result.data.job).toMatchObject({
     error: "processing",
-    addressRestorePending: true,
+    conditions: { addressRestorePending: true },
   });
 
   // Resuming checks the unknown order again and then sets the address back.

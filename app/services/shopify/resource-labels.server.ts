@@ -15,7 +15,13 @@ const orderLabelsQuery = `#graphql
 const customerLabelsQuery = `#graphql
   query GeneratedCustomerLabels($ids: [ID!]!) {
     nodes(ids: $ids) {
-      ... on Customer { id displayName defaultEmailAddress { emailAddress } }
+      ... on Customer {
+        id
+        firstName
+        lastName
+        displayName
+        defaultEmailAddress { emailAddress }
+      }
     }
   }
 `;
@@ -48,6 +54,8 @@ const response = v.object({
           name: v.optional(v.string()),
           title: v.optional(v.string()),
           displayName: v.optional(v.string()),
+          firstName: v.optional(v.nullable(v.string())),
+          lastName: v.optional(v.nullable(v.string())),
           defaultEmailAddress: v.optional(
             v.nullable(v.object({ emailAddress: v.nullable(v.string()) })),
           ),
@@ -57,15 +65,39 @@ const response = v.object({
   }),
 });
 
+/** A Japanese name, family name first, as the test data is made. */
+export function familyFirstName({
+  firstName,
+  lastName,
+  displayName,
+}: {
+  firstName?: string | null;
+  lastName?: string | null;
+  displayName?: string | null;
+}) {
+  const name = [lastName, firstName]
+    .map((part) => part?.trim())
+    .filter(Boolean)
+    .join(" ");
+  return name || displayName || undefined;
+}
+
+export type ResourceLabel = { name: string; email?: string };
+
 function toLabel(
   node: NonNullable<v.InferOutput<typeof response>["data"]["nodes"][number]>,
-) {
-  if (node.name) return node.name;
-  if (node.title) return node.title;
-  if (!node.displayName) return;
+): ResourceLabel | undefined {
+  if (node.name) return { name: node.name };
+  if (node.title) return { name: node.title };
+  const name = familyFirstName(node);
+  if (!name) return;
   const email = node.defaultEmailAddress?.emailAddress;
-  return email ? `${node.displayName}（${email}）` : node.displayName;
+  return email ? { name, email } : { name };
 }
+
+/** One line for a resource, such as `山田 太郎（taro@example.com）`. */
+export const formatResourceLabel = ({ name, email }: ResourceLabel) =>
+  email ? `${name}（${email}）` : name;
 
 /** Returns the labels that could be read. Missing entries are shown by ID. */
 export async function readResourceLabels(
@@ -73,7 +105,7 @@ export async function readResourceLabels(
   kind: CleanupKind,
   ids: string[],
 ) {
-  const labels = new Map<string, string>();
+  const labels = new Map<string, ResourceLabel>();
   const query = labelQueries[kind];
   try {
     for (let offset = 0; offset < ids.length; offset += batchSize) {
