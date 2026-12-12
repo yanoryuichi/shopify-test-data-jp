@@ -26,6 +26,30 @@ export const emailSourceLabels = {
   alias: "Gmail・Outlook.comの別名",
 } as const;
 
+type OrderConditions = Extract<RunConditions, { kind: "orders" }>;
+
+/** Whether the default addresses replaced by generated ones were set back. */
+function RestoreState({ conditions }: { conditions: OrderConditions }) {
+  const { addressRestorePending, addressNotRestorable } = conditions;
+  return (
+    <s-stack gap="small-200">
+      {addressRestorePending && (
+        <s-text>
+          元に戻す処理が未完了（実行の最後に戻します。停止した場合は処理の再開で再試行します）
+        </s-text>
+      )}
+      {addressNotRestorable && (
+        <s-text>
+          元の既定の住所がない顧客は、生成した住所が既定の住所のまま残っています（元に戻せません）
+        </s-text>
+      )}
+      {!addressRestorePending && !addressNotRestorable && (
+        <s-text>元に戻しました（対象がない場合を含む）</s-text>
+      )}
+    </s-stack>
+  );
+}
+
 /**
  * The confirmed conditions of a run, read-only. Values the job does not keep,
  * such as the address for email aliases, are not shown.
@@ -113,6 +137,11 @@ export function RunConditionRows({
                   ? shippingAddressLabels[conditions.shippingAddress]
                   : "指定なし"}
               </ConditionRow>
+              {conditions.shippingAddress === "generated" && (
+                <ConditionRow label="既定の住所">
+                  <RestoreState conditions={conditions} />
+                </ConditionRow>
+              )}
               <ConditionRow label="配送方法">
                 {conditions.shippingLine
                   ? formatShippingLine(conditions.shippingLine)

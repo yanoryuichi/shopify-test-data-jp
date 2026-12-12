@@ -8,6 +8,12 @@ export const appPages = [
     description: "日本語の氏名・テスト住所",
   },
   {
+    href: "/app/test-customers",
+    title: "テスト顧客の登録",
+    icon: "person-add",
+    description: "既存顧客を注文生成先として登録",
+  },
+  {
     href: "/app/products",
     title: "商品生成",
     icon: "product",

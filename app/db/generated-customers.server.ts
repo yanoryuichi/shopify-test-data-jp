@@ -51,6 +51,19 @@ export function getGeneratedCustomerIds(shop: string) {
     .flatMap(({ id }) => (id ? [id] : []));
 }
 
+/**
+ * Every customer the app recorded as created in the store, whatever its
+ * state, so that one is never taken for an existing customer.
+ */
+export function getRecordedCustomerIds(shop: string) {
+  return db
+    .selectDistinct({ id: customers.customerId })
+    .from(customers)
+    .where(and(eq(customers.shop, shop), isNotNull(customers.customerId)))
+    .all()
+    .flatMap(({ id }) => (id ? [id] : []));
+}
+
 function runCondition(shop: string, runId: string) {
   return and(eq(customers.shop, shop), eq(customers.runId, runId));
 }

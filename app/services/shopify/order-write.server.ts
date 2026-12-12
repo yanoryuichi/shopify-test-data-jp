@@ -381,15 +381,17 @@ const normalize = (value: string) =>
 
 /**
  * Matches names and email addresses among the given customers only. Shopify is
- * queried by ID, so customers the app did not generate can never be returned.
+ * queried by ID, so customers the app neither generated nor registered can
+ * never be returned. Registered existing customers are marked in the label.
  */
 export async function searchGeneratedCustomers(
   admin: AdminApiContext,
   ids: string[],
   term: string,
+  registered: Set<string> = new Set(),
 ) {
   const needle = normalize(term);
-  const matches: { id: string; label: string }[] = [];
+  const matches: { id: string; label: string; registered: boolean }[] = [];
   for (
     let offset = 0;
     offset < ids.length && matches.length <= customerSearchLimit;
@@ -414,9 +416,11 @@ export async function searchGeneratedCustomers(
       if (!candidates.some((value) => normalize(value).includes(needle)))
         continue;
       const name = familyFirstName(node) ?? displayName;
+      const label = email ? `${name}（${email}）` : name;
       matches.push({
         id: node.id,
-        label: email ? `${name}（${email}）` : name,
+        label: registered.has(node.id) ? `【登録顧客】${label}` : label,
+        registered: registered.has(node.id),
       });
     }
   }

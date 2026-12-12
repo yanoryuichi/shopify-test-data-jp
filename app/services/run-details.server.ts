@@ -137,6 +137,11 @@ export function describeRunJob(job: GenerationJob | undefined | null) {
       addressRestorePending: restoreAddressList(job.restoreAddress).some(
         ({ addressId, restored }) => !!addressId && restored === false,
       ),
+      // Customers without a default address before their first order keep a
+      // generated one as default: there is none to set back.
+      addressNotRestorable: restoreAddressList(job.restoreAddress).some(
+        ({ addressId }) => !addressId,
+      ),
     };
   return { kind: job.kind, emailSource: job.emailSource };
 }

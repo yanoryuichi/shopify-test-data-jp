@@ -2,6 +2,7 @@ import { data, type ActionFunctionArgs } from "react-router";
 import * as v from "valibot";
 
 import { getGeneratedCustomerIds } from "../db/generated-customers.server";
+import { getTestCustomerIds } from "../db/test-customers.server";
 import { searchGeneratedCustomers } from "../services/shopify/order-write.server";
 import { authenticate } from "../shopify.server";
 
@@ -23,10 +24,14 @@ export async function action({ request }: ActionFunctionArgs) {
   if (!term.success) return failure("検索語を確認してください。", 400);
 
   try {
+    // Registered existing customers first: there are few and they are
+    // chosen on purpose. Unregistered customers are never searched.
+    const registered = getTestCustomerIds(session.shop);
     const result = await searchGeneratedCustomers(
       admin,
-      getGeneratedCustomerIds(session.shop),
+      [...new Set([...registered, ...getGeneratedCustomerIds(session.shop)])],
       term.output,
+      new Set(registered),
     );
     return data({ message: null, ...result }, { headers });
   } catch (error) {
