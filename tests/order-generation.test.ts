@@ -2613,3 +2613,111 @@ test("tells when a customer without a default address keeps a generated one", as
     addressNotRestorable: true,
   });
 });
+
+test("stops without a substitute when a registered customer is deleted in Shopify", async () => {
+  const store = setup("registered-deleted");
+  seedCustomers(store, customerIds);
+  registerTestCustomer(store.shop, existingCustomer);
+
+  // Deleted before the run: nothing is sent and no other customer is used.
+  let stub = shopifyStub(store, { missing: [existingCustomer] });
+  const deletedRun = queueOrders(store, 2, { customerId: existingCustomer });
+  await store.runWorker();
+  expect(stub.orderCustomers()).toEqual([]);
+  expect(getGenerationJob(store.shop, deletedRun)).toMatchObject({
+    status: "failed",
+    error: "selected_customer",
+  });
+  expect(
+    getOrderRun(store.shop, deletedRun).map(({ status }) => status),
+  ).toEqual(["pending", "pending"]);
+
+  // Stopped after the first order, then deleted: the resume stops as well.
+  stub = shopifyStub(store);
+  let orders = 0;
+  const stubbed = store.graphql.getMockImplementation()!;
+  store.graphql.mockImplementation(async (operation, options) =>
+    String(operation).includes("GenerateTestOrder") && ++orders === 2
+      ? Response.json({ errors: [{ extensions: { code: "THROTTLED" } }] })
+      : stubbed(operation, options),
+  );
+  const stoppedRun = queueOrders(store, 2, { customerId: existingCustomer });
+  await store.runWorker();
+  expect(getGenerationJob(store.shop, stoppedRun)).toMatchObject({
+    error: "throttled",
+  });
+  stub = shopifyStub(store, { missing: [existingCustomer] });
+  enqueueOrderJob(store.shop, stoppedRun, { mode: "resume" });
+  await store.runWorker();
+  expect(stub.orderCustomers()).toEqual([]);
+  expect(getGenerationJob(store.shop, stoppedRun)).toMatchObject({
+    status: "partial_failed",
+    error: "selected_customer",
+  });
+  expect(
+    getOrderRun(store.shop, stoppedRun).map(({ status }) => status),
+  ).toEqual(["completed", "pending"]);
+});
+
+test("warns of a generated default address only when an order may exist", async () => {
+  const store = setup("no-default-address-warning");
+  registerTestCustomer(store.shop, existingCustomer);
+  const queue = () =>
+    queueOrders(store, 1, {
+      customerId: existingCustomer,
+      shippingAddress: "generated",
+    });
+  const answerOrders = (answer: () => Response) => {
+    const stubbed = store.graphql.getMockImplementation()!;
+    store.graphql.mockImplementation(async (operation, options) =>
+      String(operation).includes("GenerateTestOrder")
+        ? answer()
+        : stubbed(operation, options),
+    );
+  };
+
+  // Stopped after the default address was read, before any order.
+  let stub = shopifyStub(store);
+  const stubbed = store.graphql.getMockImplementation()!;
+  store.graphql.mockImplementation(async (operation, options) => {
+    if (String(operation).includes("OrderCustomerDefaultAddress"))
+      unregisterTestCustomer(store.shop, existingCustomer);
+    return stubbed(operation, options);
+  });
+  const stoppedRun = queue();
+  await store.runWorker();
+  expect(stub.orderCustomers()).toEqual([]);
+  let job = getGenerationJob(store.shop, stoppedRun);
+  expect(job).toMatchObject({ error: "selected_customer" });
+  expect(restoreAddressList(job!.restoreAddress)).toMatchObject([
+    { customerId: existingCustomer, addressId: null },
+  ]);
+  expect(describeRunJob(job)).toMatchObject({ addressNotRestorable: false });
+
+  // Rejected by Shopify: no order was made.
+  registerTestCustomer(store.shop, existingCustomer);
+  shopifyStub(store);
+  answerOrders(() =>
+    response({
+      orderCreate: {
+        order: null,
+        userErrors: [{ code: "INVALID", field: ["order"], message: "x" }],
+      },
+    }),
+  );
+  const rejectedRun = queue();
+  await store.runWorker();
+  job = getGenerationJob(store.shop, rejectedRun);
+  expect(getOrderRun(store.shop, rejectedRun)[0].status).toBe("create_failed");
+  expect(describeRunJob(job)).toMatchObject({ addressNotRestorable: false });
+
+  // The result is unknown: the order may exist, so the warning stays.
+  stub = shopifyStub(store);
+  answerOrders(() => new Response(null, { status: 500 }));
+  const unknownRun = queue();
+  await store.runWorker();
+  expect(stub.sent("GenerateTestOrder")).toHaveLength(1);
+  expect(getOrderRun(store.shop, unknownRun)[0].status).toBe("creating");
+  job = getGenerationJob(store.shop, unknownRun);
+  expect(describeRunJob(job)).toMatchObject({ addressNotRestorable: true });
+});
