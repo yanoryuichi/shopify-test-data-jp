@@ -91,6 +91,7 @@ shopify-test-data-jp/
 | GeneratedResource | ID、jobId、shop、リソース種別、Shopify GID、生成・削除時刻、削除状態 |
 | `generated_customer` | 顧客生成のストア、実行ID、実行内の連番、記録作成時刻、顧客GID、処理状態 |
 | `generated_product` | 商品生成のストア、実行ID、商品GID、作成と画像処理の状態、削除結果（#44で追加予定。列は実装時に確定） |
+| `test_customer` | テスト用に登録した既存顧客のストア、顧客GID、登録日時。ストアと顧客GIDの組を主キーとする（#79） |
 
 Shopify上の顧客・注文データ全体はDBに複製しない。GeneratedResourceに生成したIDを記録し、対象ストアとの整合性を確認する。shopとjobId、shopとリソースIDなどのインデックス・一意制約を検討する。トークンや生成条件に機密情報が含まれる場合の保存・保護を設計する。
 
@@ -108,6 +109,7 @@ Shopifyへの書き込み前に対象行の状態を保存する。中断・通�
 
 - 基準時刻以前に作成した顧客生成の `baseEmail` を消去し、`baseEmailErased` を立てる。
 - 基準時刻以前に登録・再登録した `pending` / `running` のジョブを `failed`（停止理由 `uninstalled`）にする。実行中のワーカーの終了処理は `running` の行だけを更新するため、停止を上書きしない。
+- 基準時刻以前に登録した既存顧客の登録（`test_customer`）を削除する（#79）。この削除はジョブの停止と別の文で行い、再送でも同じ結果になる。再インストール後の登録は残る。
 
 ワーカーは顧客・注文の作成、住所登録、照合の各データの処理を始める前と、同じデータで追加の書き込みを送る直前に、DB上のジョブが `running` か確認し、そうでなければ処理を終える。送信済みの要求の結果と生成したIDは通常どおり記録する。確認とAPI呼び出しの間の競合の排除と、送信済みの要求の取り消しは行わない。
 
@@ -133,7 +135,7 @@ Admin GraphQLと型生成は `2026-07`、Webhookは `2027-01`、SDKの配布設�
 
 顧客の指定は任意とする（#39）。検索は読み取り専用のAction（`/app/orders/customers`）で行い、検索語をURLやアクセスログに残さないようにPOSTで送る。認証済みストアの記録済み顧客IDを `nodes` で100件ずつ照会し、氏名とメールアドレスの部分一致をサーバー側で判定して最大20人を返す。NFKC正規化し、大文字・小文字と空白の違いは無視する。該当が21人に達するまで照会を続けるため、生成済み顧客が多いと時間がかかる。氏名・メールアドレス・検索語はDBに保存しない。
 
-指定した顧客IDは、Actionでストアの利用可能な生成済み顧客であることを確認してから `generation_job.customerId` に保存する。ワーカーは実行と再開のたびに記録とShopifyの存在を確認し、利用できなければ `selected_customer` で停止する。利用できれば全件をその顧客に割り当てる。
+指定した顧客IDは、Actionでストアの利用可能な生成済み顧客であること（#79以降はテスト用に登録した既存顧客も可。[テスト用に登録した既存顧客](#テスト用に登録した既存顧客79)）を確認してから `generation_job.customerId` に保存する。ワーカーは実行と再開のたびに記録とShopifyの存在を確認し、利用できなければ `selected_customer` で停止する。利用できれば全件をその顧客に割り当てる。
 
 注文処理日時の指定（#41）は任意とする。画面上の表記は、Shopify管理画面の注文の日付に対応し、時刻も含むことが分かるように「注文日時」とする。画面は日付を `s-date-field`、時・分を `s-select` で受け取り、`YYYY-MM-DDTHH:mm` を日本時間（UTC+9、夏時間なし）として送信する。Actionは存在しない日時と現在より後の日時を拒否し、UTC時刻を `generation_job.processedAt` に保存する。ワーカーは同じ実行の全件と再開時に、`orderCreate` の `processedAt` にISO 8601形式で渡す。未指定の場合は入力を省略し、Shopifyの既定（作成時の日時）とする。Shopify上の作成日時 `createdAt` は `orderCreate` の入力に含まれず、常に実際の作成日時になる。アプリ側では過去の下限を設けず、Shopifyが拒否した場合は `PROCESSED_AT_INVALID` を作成失敗として表示する。[注文入力](https://shopify.dev/docs/api/admin-graphql/2026-07/input-objects/OrderCreateOrderInput)
 
@@ -197,6 +199,14 @@ Shopifyが注文作成を拒否した場合は、取得できたエラーコー�
 
 注文生成では、入力欄を表示したまま、同じページの実行ID付きのURLで進捗と結果を表示する。
 
+### テスト用に登録した既存顧客（#79）
+
+- **登録テーブル**: `test_customer`（マイグレーション `0019_test_customers`）にストア・顧客GID・登録日時だけを保存する。氏名・メールアドレス・住所・検索語は保存せず、Shopifyのタグ・メタフィールドも書き換えない。`generated_customer` には追加しないため、生成履歴の削除対象・自動選択の候補にならない。
+- **検索**: 読み取り専用のAction（`/app/test-customers/search`、POST）で、認証済みストアの `customers` を照会する。入力はNFKC正規化・小文字化し、空白で区切った最大5語の先頭の `-`・`'`・`"` を除き、`\ : ( ) " ' *` をバックスラッシュでエスケープしてから、各語に `*` を付けた前方一致の検索式にする。小文字化により `AND`・`OR`・`NOT` は接続詞として解釈されない。検索語がある場合は `sortKey: RELEVANCE`、空欄の場合は `CREATED_AT` の新しい順で21件読み、20人を表示する。照会項目は `id`・`firstName`・`lastName`・`displayName`・`defaultEmailAddress.emailAddress` で、既存の `write_customers`（`read_customers` を含む）の範囲で読める。保護対象顧客データの氏名・メールの設定は顧客生成と同じものを使う。応答では、`generated_customer` に記録がある顧客を「アプリ生成」、`test_customer` にある顧客を「登録済み」、それ以外を「未登録」とする。Shopifyの検索は語単位・前方一致で、日本語の氏名の分割のされ方は資料に記載がないため、開発ストアで確認する。[customers](https://shopify.dev/docs/api/admin-graphql/2026-07/queries/customers)・[検索構文](https://shopify.dev/docs/api/usage/search-syntax)
+- **登録・解除**: 「テスト顧客の登録」ページ（`/app/test-customers`）のActionで行い、他の書き込みと同じく開発ストアに限る。登録は確認ダイアログからの `confirmed=true` を必須とし、GIDの形式、アプリ生成の顧客でないこと、認証済みストアの `customer(id:)` で存在することを確認してから `INSERT ... ON CONFLICT DO NOTHING` で保存する。他のストアのIDは認証済みストアで見つからないため登録されない。解除は登録行だけを削除し、Shopifyには書き込まない。Loaderは登録済みの顧客の氏名・メールアドレスを表示のたびに `nodes` で読み、取得できない顧客はIDで表示する。
+- **注文生成での指定**: 顧客検索（`/app/orders/customers`）は、登録した既存顧客のIDを先に、生成済み顧客のIDを後に並べて従来の `nodes` 照会と部分一致で検索し、登録した既存顧客には「【登録顧客】」を付け、`registered` を返す。生成Actionは、指定された顧客IDが利用可能な生成済み顧客か、そのストアに登録された既存顧客であることを確認する。ワーカーは実行・再開時の割り当てで同じ条件を確認し、さらに各注文の作成直前にも確認する。登録が解除されていれば、作成済みの注文を残して `selected_customer` で停止し、別の顧客に置き換えない。Shopifyで削除された顧客は、実行・再開時の割り当てで従来どおり `nodes` の照会で見つからず、`selected_customer` で停止する（PR #81 のレビューで自動テストを追加）。実行中の注文の合間に削除された場合は、各注文の作成前にShopifyへの存在確認を行わないため、その注文は `orderCreate` に送られる。2026年12月13日に開発ストアで、登録顧客を指定した3件の生成中に管理画面から顧客を削除した。3件とも作成され、実行は完了した。現在、3件の注文の顧客は `null` になっている。削除と各注文の作成の前後関係は確認していないため、削除済みの顧客を指定した `orderCreate` をShopifyが拒否するか、顧客なしで作成するかは分かっていない。テスト用の顧客・注文での稀なケースのため、ユーザーの判断でこれ以上調べず、各注文の作成前にShopifyで顧客の存在を確認する処理も追加しない（PR #81 のレビュー対応）。自動選択（#56）は `generated_customer` の記録だけを候補にする。ジョブには顧客の区分を保存しないため、既存のジョブはそのまま再開できる。
+- **既定の住所の復元**: 配送先と復元処理は生成顧客と共通とする。最初の注文の前に既定の住所がなかった顧客は `restoreAddress` に `addressId: null` で記録され、戻す対象がないため実行は完了する。`describeRunJob` は、この記録の顧客について作成済み（`completed`）または結果不明（`creating`）の注文がある場合に `addressNotRestorable` を返し、実行結果の警告と、実行結果・生成履歴の詳細の「既定の住所」欄に、生成した住所が既定の住所のまま残ることを表示する。記録は最初の注文の前に保存するため、注文を送る前の停止や、Shopifyが作成を拒否した注文だけでは警告しない。結果不明の注文は作成された可能性があるため警告する。顧客ごとの記録がない #56 以前の注文は、実行のすべての顧客の注文とみなす（PR #81 のレビュー）。Admin APIには既定の住所を未設定に戻す操作がないため、追加した住所の削除などは行わない。2026年12月13日の開発ストアでの確認では、氏名が未設定の既存顧客に架空住所の注文を作成すると、Shopifyが配送先の架空の氏名を顧客の `firstName`・`lastName` に設定した。氏名がある顧客では、架空の氏名の注文を2件作成した後も氏名は変わらず、既定の住所も元に戻った。この動作はShopifyの資料に記載が見つからないため、観察結果として扱う。顧客本体の氏名を架空住所に使う変更は行わず、配送先の説明と確認ダイアログに明記する。
+
 ### 商品バリエーションと数量の指定（#77）
 
 - **検索**: 読み取り専用のAction（`/app/orders/products`、POST）で、認証済みストアの `productVariants` を `sortKey: ID`・新しい順に25件ずつ照会する。検索語はShopifyの検索構文の演算子にならないよう二重引用符で囲み、`("語" OR sku:"語")` とする。常に `gift_card:false` を付け、応答の `product.isGiftCard` でも除外する。照会する項目は `id`・`title`・`sku`・`price`・`inventoryItem.tracked`・`product { id title isGiftCard hasOnlyDefaultVariant }` で、`hasOnlyDefaultVariant` の商品はバリエーション名を表示しない。`InventoryItem` は `read_products` で読めるため、スコープは追加しない。[productVariants](https://shopify.dev/docs/api/admin-graphql/2026-07/queries/productVariants)・[InventoryItem](https://shopify.dev/docs/api/admin-graphql/2026-07/objects/InventoryItem)
@@ -251,7 +261,7 @@ Shopifyが注文作成を拒否した場合は、取得できたエラーコー�
 
 開発ストア向けMVPでは、注文作成に `orderCreate`、注文削除に `orderDelete` を採用する。注文生成は #16、アプリが生成したデータの削除は #18 で実装する。
 
-- 作成には `orderCreate` を使用する。認証済みストアのオフライントークンと `write_orders` が必要。既存バリエーションは `productVariants` と `read_products` で照会する。顧客は同じストアでアプリが生成したとDBに記録されているIDを `customer.toAssociate.id` に渡す。明細には `variantId` と数量を指定する。既存の `write_customers` は顧客の読み取りも含む。注文と顧客を扱うため、スコープの取得に加えて、Dev Dashboardの保護対象顧客データの設定と実際のアクセスを確認する。初回検証では氏名・住所・メール・電話番号を注文入力や照会項目から省いた。[注文作成](https://shopify.dev/docs/api/admin-graphql/2026-07/mutations/orderCreate)・[顧客の関連付け](https://shopify.dev/docs/api/admin-graphql/2026-07/input-objects/OrderCreateCustomerInput)・[バリエーション照会](https://shopify.dev/docs/api/admin-graphql/2026-07/queries/productVariants)・[アクセススコープ](https://shopify.dev/docs/api/usage/access-scopes)・[保護対象顧客データ](https://shopify.dev/docs/apps/launch/protected-customer-data)
+- 作成には `orderCreate` を使用する。認証済みストアのオフライントークンと `write_orders` が必要。既存バリエーションは `productVariants` と `read_products` で照会する。顧客は同じストアでアプリが生成したとDBに記録されているID、または指定時はテスト用に登録した既存顧客のID（#79）を `customer.toAssociate.id` に渡す。明細には `variantId` と数量を指定する。既存の `write_customers` は顧客の読み取りも含む。注文と顧客を扱うため、スコープの取得に加えて、Dev Dashboardの保護対象顧客データの設定と実際のアクセスを確認する。初回検証では氏名・住所・メール・電話番号を注文入力や照会項目から省いた。[注文作成](https://shopify.dev/docs/api/admin-graphql/2026-07/mutations/orderCreate)・[顧客の関連付け](https://shopify.dev/docs/api/admin-graphql/2026-07/input-objects/OrderCreateCustomerInput)・[バリエーション照会](https://shopify.dev/docs/api/admin-graphql/2026-07/queries/productVariants)・[アクセススコープ](https://shopify.dev/docs/api/usage/access-scopes)・[保護対象顧客データ](https://shopify.dev/docs/apps/launch/protected-customer-data)
 - 検証時の入力は `test: true`、`financialStatus: PENDING`、`inventoryBehaviour: BYPASS`、`sendReceipt: false`、`sendFulfillmentReceipt: false`。決済取引、配送処理、支払いの確定操作は省く。過去の注文日時を表す `processedAt` は入力にある。検証時は日時を指定せず、単一バリエーションを数量1で関連付けた。`processedAt` は#41で検証した。[注文入力](https://shopify.dev/docs/api/admin-graphql/2026-07/input-objects/OrderCreateOrderInput)・[通知と在庫の設定](https://shopify.dev/docs/api/admin-graphql/2026-07/input-objects/OrderCreateOptionsInput)
 - 注文の作成・削除にはWebhookトピックがあり、Flowにも注文作成・削除のトリガーがある。検証前に関連するワークフロー、受注連携、出荷連携を確認する。作成時にテスト用の識別タグを付け、連携先がテスト注文やタグを除外できるか確認する。通知、在庫、取引、フルフィルメント、Flow・外部連携の実行履歴を検証する。Shopifyの案内ではテスト注文は売上レポートから除外され、注文エクスポートには含まれる。今回のAPI入力で作った注文についても確認する。[Webhookトピック](https://shopify.dev/docs/api/webhooks/2026-07)・[Flowの注文作成](https://help.shopify.com/en/manual/shopify-flow/reference/triggers/order-created)・[Flowの注文削除](https://help.shopify.com/en/manual/shopify-flow/reference/triggers/order-deleted)・[分析とエクスポート](https://help.shopify.com/en/manual/reports-and-analytics/discrepancies/sales-discrepancies)
 - 削除には `orderDelete` を使用する。アプリには `write_orders`、実行ユーザーには `delete_orders` 権限が必要。管理画面の案内では事前にアーカイブまたはキャンセルが必要。今回のAPI検証では作成したテスト注文を開いた状態から直接削除できた。削除は該当ストアでアプリが生成したと記録した注文IDだけを対象とし、返された `deletedId` が一致することを確認する。通常の注文スコープには作成から60日間の範囲制限があるため、60日を超える注文の照合・削除は別途検討する。[注文削除](https://shopify.dev/docs/api/admin-graphql/latest/mutations/orderdelete)・[管理画面の削除条件](https://help.shopify.com/en/manual/fulfillment/managing-orders/canceling-orders)・[注文スコープの範囲](https://shopify.dev/docs/api/usage/access-scopes#orders-permissions)

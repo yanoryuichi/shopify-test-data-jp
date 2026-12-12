@@ -83,6 +83,7 @@ import {
   parseJstInput,
 } from "../order-processed-at";
 import { getGeneratedCustomerIds } from "../db/generated-customers.server";
+import { isTestCustomer } from "../db/test-customers.server";
 import {
   enqueueOrderJob,
   getGenerationJob,
@@ -228,9 +229,11 @@ export const action = developmentStoreAction(
         );
       }
       const customerId = String(form?.get("customerId") ?? "") || undefined;
+      // Generated customers or registered existing ones; never others.
       if (
         customerId &&
-        !getGeneratedCustomerIds(session.shop).includes(customerId)
+        !getGeneratedCustomerIds(session.shop).includes(customerId) &&
+        !isTestCustomer(session.shop, customerId)
       ) {
         return Response.json(
           {
@@ -684,6 +687,7 @@ function OrderForm({
   const [customer, setCustomer] = useState<{
     id: string;
     label: string;
+    registered: boolean;
   } | null>(null);
   const search = useFetcher<typeof searchAction>();
   const searching = search.state !== "idle";
@@ -934,7 +938,7 @@ function OrderForm({
                 </s-button>
               </s-grid>
               <s-text color="subdued">
-                このアプリで生成した顧客を、氏名またはメールアドレスの一部で検索します。空欄の場合は新しい順に表示します。検索結果は「顧客」の選択肢に追加されます。
+                このアプリで生成した顧客と、「テスト顧客の登録」で登録した既存顧客を、氏名またはメールアドレスの一部で検索します。空欄の場合は登録した既存顧客、生成した顧客の順に新しいものから表示します。検索結果は「顧客」の選択肢に追加されます。登録した既存顧客は、指定した場合だけ使われます。
               </s-text>
               <div aria-live="polite">
                 {!searching && search.data?.message && (
@@ -979,7 +983,7 @@ function OrderForm({
                   <s-select
                     label="配送先"
                     labelAccessibilityVisibility="exclusive"
-                    details="生成する住所には「テスト用・配送不可」と記載し、番地は含めません。生成した住所はテスト顧客の住所録にも追加されます。既定の住所は実行の最後に元に戻します。"
+                    details="生成する住所には「テスト用・配送不可」と記載し、番地は含めません。生成した住所はテスト顧客の住所録にも追加されます。既定の住所は実行の最後に元に戻します。元の既定の住所がない顧客では、生成した住所が既定の住所として残ります。氏名が未設定の顧客には、生成した住所の氏名が顧客の氏名として設定されます。"
                     value={shippingAddress}
                     disabled={busy}
                     onChange={(event) => {
@@ -1222,6 +1226,12 @@ function OrderForm({
               </>
             )}
           </FormRows>
+          {customer?.registered && (
+            <s-banner tone="warning">
+              テスト用に登録した既存顧客に、全件の注文を作成します。注文生成に伴い、顧客の住所録への住所の追加や既定の住所の変更、氏名が未設定の顧客への配送先の氏名の設定など、顧客の関連データが変更される場合があります。外部アプリやShopify
+              Flowの設定によっては、顧客に通知が届く可能性があります。
+            </s-banner>
+          )}
           {mode === "duplicate" && sourceOrder ? (
             <>
               <SourceOrderSummary order={sourceOrder} />
@@ -1440,6 +1450,11 @@ function OrderRun({
                   テスト顧客の既定の住所を元に戻せていません。処理を再開すると、元に戻す処理を再試行します。
                 </s-banner>
               )}
+            {!active && conditions?.addressNotRestorable && (
+              <s-banner tone="warning">
+                元の既定の住所がない顧客がいたため、生成した住所がその顧客の既定の住所として残っています。この住所は元に戻せません。必要に応じてShopify管理画面で顧客の住所を確認してください。
+              </s-banner>
+            )}
             {conditions?.customAttributesErased && (
               <s-banner tone="warning">
                 アプリのアンインストールにより、この実行の追加の詳細・注文メモ・引き継いだタグ・メタフィールドを消去しました。未作成の注文は再開できません。

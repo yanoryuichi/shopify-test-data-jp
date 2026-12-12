@@ -86,6 +86,26 @@ export async function getRunItems(
 export type RunItem = Awaited<ReturnType<typeof getRunItems>>[number];
 
 /**
+ * True when a customer without a default address before its first order may
+ * keep a generated one as default: there is none to set back. That needs an
+ * order that may exist, created or sent with an unknown result. An order not
+ * sent yet or rejected changed nothing. Orders recorded before their customer
+ * was saved count for every customer of the run.
+ */
+function keepsGeneratedAddress(job: GenerationJob) {
+  const missing = restoreAddressList(job.restoreAddress).filter(
+    ({ addressId }) => !addressId,
+  );
+  if (!missing.length) return false;
+  const sent = getOrderRun(job.shop, job.runId).filter(
+    ({ status }) => status === "completed" || status === "creating",
+  );
+  return missing.some(({ customerId }) =>
+    sent.some((row) => !row.customerId || row.customerId === customerId),
+  );
+}
+
+/**
  * The confirmed conditions of a run, for display. The address for email
  * aliases is left out: it is kept only while a retry may need it. Only the
  * method of making emails is shown.
@@ -137,6 +157,7 @@ export function describeRunJob(job: GenerationJob | undefined | null) {
       addressRestorePending: restoreAddressList(job.restoreAddress).some(
         ({ addressId, restored }) => !!addressId && restored === false,
       ),
+      addressNotRestorable: keepsGeneratedAddress(job),
     };
   return { kind: job.kind, emailSource: job.emailSource };
 }

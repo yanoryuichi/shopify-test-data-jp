@@ -3,6 +3,7 @@ import type { AdminApiContext } from "@shopify/shopify-app-react-router/server";
 import * as v from "valibot";
 
 import { getGeneratedCustomerIds } from "../db/generated-customers.server";
+import { isTestCustomer } from "../db/test-customers.server";
 import { getGeneratedProductIds } from "../db/generated-products.server";
 import {
   assignOrderCustomer,
@@ -177,6 +178,18 @@ export function planOrderCustomers(
 }
 
 /**
+ * True while the run's chosen customer is a generated one or an existing one
+ * still registered for tests in the job's store.
+ */
+function isChosenCustomerAvailable(
+  job: GenerationJob,
+  generated = getGeneratedCustomerIds(job.shop),
+) {
+  const id = job.customerId;
+  return !!id && (generated.includes(id) || isTestCustomer(job.shop, id));
+}
+
+/**
  * Assigns and records a customer for each pending order: the chosen one for
  * every order, or otherwise generated customers in random order, a different
  * one for each order while there are enough. With the customer's own address
@@ -193,9 +206,13 @@ async function assignCustomers(
 > {
   const withAddress = job.shippingAddress === "customer";
   const generated = getGeneratedCustomerIds(job.shop);
-  // A chosen customer is never replaced with another one.
+  // A chosen customer is never replaced with another one. It is a generated
+  // customer or an existing one still registered for tests; registered ones
+  // are never picked otherwise.
   const assigned = job.customerId
-    ? generated.filter((id) => id === job.customerId)
+    ? isChosenCustomerAvailable(job, generated)
+      ? [job.customerId]
+      : []
     : [
         ...new Set(
           pending.flatMap(({ customerId }) =>
@@ -353,6 +370,10 @@ export async function processOrderJob(
       // order: the stop stays.
       if (!isGenerationJobRunning(job.shop, job.runId)) return;
       if (changed) return await finish(changed);
+      // A registration removed meanwhile stops the run; no other customer
+      // takes its place.
+      if (job.customerId && !isChosenCustomerAvailable(job))
+        return await finish("selected_customer");
       const claimed = transitionOrder(row, "creating");
       if (!claimed) continue;
       const result = await createTestOrder(admin, {

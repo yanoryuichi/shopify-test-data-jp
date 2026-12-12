@@ -255,3 +255,15 @@ export const generatedProductTable = sqliteTable(
   },
   (table) => [primaryKey({ columns: [table.shop, table.runId] })],
 );
+
+// Existing customers of a store that the user registered for test orders.
+// Only the IDs are kept; names, emails and addresses stay in Shopify.
+export const testCustomerTable = sqliteTable(
+  "test_customer",
+  {
+    shop: text().notNull(),
+    customerId: text().notNull(),
+    registeredAt: integer({ mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.shop, table.customerId] })],
+);
