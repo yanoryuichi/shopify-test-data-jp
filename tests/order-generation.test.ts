@@ -97,13 +97,20 @@ const created = () =>
 const productId = "gid://shopify/Product/1";
 const variantNode = (
   id = variantId,
-  overrides: { price?: string; product?: string } = {},
+  overrides: {
+    price?: string;
+    product?: string;
+    requiresShipping?: boolean;
+  } = {},
 ) => ({
   id,
   title: "Default Title",
   sku: null,
   price: overrides.price ?? "1000.00",
-  inventoryItem: { tracked: false },
+  inventoryItem: {
+    tracked: false,
+    requiresShipping: overrides.requiresShipping ?? false,
+  },
   product: {
     id: overrides.product ?? productId,
     title: "テスト商品",
@@ -122,6 +129,7 @@ const chosenLines = (
       unitPrice: "1000.00",
       currencyCode: "JPY",
       testProduct: false,
+      requiresShipping: false,
     },
   ],
 ) => JSON.stringify(lines);
@@ -212,7 +220,7 @@ test("validates counts and scopes submissions and results to the authenticated s
       variables: {
         order: {
           customer: { toAssociate: { id: customerId } },
-          lineItems: [{ variantId, quantity: 1 }],
+          lineItems: [{ variantId, quantity: 1, requiresShipping: false }],
           tags: ["testdata-jp", `tdjp-${runId.replaceAll("-", "")}-1`],
           test: true,
           financialStatus: "PENDING",
@@ -772,7 +780,7 @@ const copiedMetafields = [
     value: "gid://shopify/Product/5",
   },
 ];
-const sourceOrder = (name = "#1001") => ({
+const sourceOrder = (name = "#1001", requiresShipping = [false, false]) => ({
   id: sourceOrderId,
   name,
   test: false,
@@ -784,6 +792,7 @@ const sourceOrder = (name = "#1001") => ({
       {
         quantity: 2,
         isGiftCard: false,
+        requiresShipping: requiresShipping[0],
         variant: {
           id: "gid://shopify/ProductVariant/11",
           displayName: "Tシャツ - M",
@@ -793,14 +802,15 @@ const sourceOrder = (name = "#1001") => ({
       {
         quantity: 1,
         isGiftCard: false,
+        requiresShipping: requiresShipping[1],
         variant: {
           id: "gid://shopify/ProductVariant/12",
           displayName: "靴下",
           price: "300.00",
         },
       },
-      { quantity: 1, isGiftCard: true, variant: null },
-      { quantity: 3, isGiftCard: false, variant: null },
+      { quantity: 1, isGiftCard: true, requiresShipping: false, variant: null },
+      { quantity: 3, isGiftCard: false, requiresShipping: true, variant: null },
     ],
     pageInfo: { hasNextPage: false },
   },
@@ -853,7 +863,8 @@ test("finds a source order by exact number in the signed-in store only", async (
     query: 'name:"#1001" OR name:"1001"',
   });
   // Nothing about the original buyer, delivery or payment is requested.
-  expect(String(operation)).not.toMatch(
+  // Only whether each line item needs shipping is read.
+  expect(String(operation).replaceAll("requiresShipping", "")).not.toMatch(
     /customer|address|discount|shipping|transaction|email|phone/i,
   );
   expect(found.order).toEqual({
@@ -879,12 +890,14 @@ test("finds a source order by exact number in the signed-in store only", async (
         quantity: 2,
         label: "Tシャツ - M",
         unitPrice: "1500.00",
+        requiresShipping: false,
       },
       {
         variantId: "gid://shopify/ProductVariant/12",
         quantity: 1,
         label: "靴下",
         unitPrice: "300.00",
+        requiresShipping: false,
       },
     ],
     excluded: { giftCards: 1, missingVariants: 1 },
@@ -944,7 +957,14 @@ test("copies the source line items read again on the server", async () => {
       order: {
         ...sourceOrder(),
         lineItems: {
-          nodes: [{ quantity: 1, isGiftCard: false, variant: null }],
+          nodes: [
+            {
+              quantity: 1,
+              isGiftCard: false,
+              requiresShipping: true,
+              variant: null,
+            },
+          ],
           pageInfo: { hasNextPage: false },
         },
       },
@@ -1066,8 +1086,16 @@ test("copies the source line items read again on the server", async () => {
     id: sourceOrderId,
   });
   const copied = [
-    { variantId: "gid://shopify/ProductVariant/11", quantity: 2 },
-    { variantId: "gid://shopify/ProductVariant/12", quantity: 1 },
+    {
+      variantId: "gid://shopify/ProductVariant/11",
+      quantity: 2,
+      requiresShipping: false,
+    },
+    {
+      variantId: "gid://shopify/ProductVariant/12",
+      quantity: 1,
+      requiresShipping: false,
+    },
   ];
   expect(getGenerationJob(store.shop, runId)).toMatchObject({
     lineItems: copied,
@@ -1078,11 +1106,57 @@ test("copies the source line items read again on the server", async () => {
     shippingAddress: null,
     shippingLine: null,
   });
-  // Delivery is never set when copying an order.
+  // A copied line that needs shipping needs an address, which may be set.
+  const unshippedRun = randomUUID();
+  expect(
+    (
+      await submit(
+        unshippedRun,
+        { sourceOrderId },
+        response({
+          shop: shopCurrency,
+          order: sourceOrder("#1001", [true, false]),
+        }),
+      )
+    ).status,
+  ).toBe(400);
+  expect(getGenerationJob(store.shop, unshippedRun)).toBeUndefined();
+  const shippedRun = randomUUID();
+  expect(
+    (
+      await submit(
+        shippedRun,
+        { sourceOrderId, shippingAddress: "customer" },
+        response({
+          shop: shopCurrency,
+          order: sourceOrder("#1001", [true, false]),
+        }),
+      )
+    ).status,
+  ).toBe(303);
+  // Each line keeps the source's setting, not the variant's current one.
+  expect(getGenerationJob(store.shop, shippedRun)).toMatchObject({
+    lineItems: [
+      { ...copied[0], requiresShipping: true },
+      { ...copied[1], requiresShipping: false },
+    ],
+    shippingAddress: "customer",
+    shippingLine: null,
+  });
+  expect(store.variants).not.toHaveBeenCalled();
+  expect(
+    describeRunJob(getGenerationJob(store.shop, shippedRun)),
+  ).toMatchObject({ lineItemSource: "duplicate", shippingAddress: "customer" });
+  // A shipping method is never set when copying an order.
   const shippingRun = randomUUID();
   expect(
-    (await submit(shippingRun, { sourceOrderId, shippingAddress: "generated" }))
-      .status,
+    (
+      await submit(shippingRun, {
+        sourceOrderId,
+        shippingAddress: "generated",
+        shippingMethodId: "gid://shopify/DeliveryMethodDefinition/7",
+      })
+    ).status,
   ).toBe(400);
   expect(getGenerationJob(store.shop, shippingRun)).toBeUndefined();
 
@@ -1393,6 +1467,20 @@ const restored = (id: string | null) =>
 
 test("sets the shipping address and the store's shipping rate on every order", async () => {
   const store = setup("shipping-orders");
+  // A product that needs shipping, as most physical products do.
+  store.variants.mockImplementation(async () =>
+    variantsRead([variantNode(variantId, { requiresShipping: true })]),
+  );
+  const shippedLines = chosenLines([
+    {
+      variantId,
+      quantity: 1,
+      unitPrice: "1000.00",
+      currencyCode: "JPY",
+      testProduct: false,
+      requiresShipping: true,
+    },
+  ]);
   const submit = (
     id: string,
     extra: Record<string, string>,
@@ -1408,7 +1496,7 @@ test("sets the shipping address and the store's shipping rate on every order", a
         intent: "generate",
         count: "2",
         runId: id,
-        lineItems: chosenLines(),
+        lineItems: shippedLines,
         ...extra,
       }),
     });
@@ -1417,7 +1505,9 @@ test("sets the shipping address and the store's shipping rate on every order", a
 
   for (const extra of [
     { shippingAddress: "home" },
-    { shippingMethodId: "宅配便" },
+    { shippingAddress: "generated", shippingMethodId: "宅配便" },
+    // A line that needs shipping needs an address.
+    {},
   ] as Record<string, string>[]) {
     const rejectedRun = randomUUID();
     expect((await submit(rejectedRun, extra)).status).toBe(400);
@@ -1435,6 +1525,18 @@ test("sets the shipping address and the store's shipping rate on every order", a
     ).status,
   ).toBe(400);
   expect(getGenerationJob(store.shop, missingRun)).toBeUndefined();
+  // A shipping method alone is not an address.
+  const methodOnlyRun = randomUUID();
+  expect(
+    (
+      await submit(
+        methodOnlyRun,
+        { shippingMethodId: methodId(7) },
+        shippingSettings(),
+      )
+    ).status,
+  ).toBe(400);
+  expect(getGenerationJob(store.shop, methodOnlyRun)).toBeUndefined();
 
   // Leave only the next run queued, including none from earlier tests.
   for (let job; (job = claimGenerationJob());)
@@ -1489,6 +1591,9 @@ test("sets the shipping address and the store's shipping rate on every order", a
     .map(([, options]) => options?.variables?.order);
   expect(orders).toHaveLength(2);
   for (const order of orders) {
+    expect(order.lineItems).toEqual([
+      { variantId, quantity: 1, requiresShipping: true },
+    ]);
     expect(order.shippingLines).toEqual([
       {
         title: "クール便",
@@ -2164,7 +2269,7 @@ test("lists variants of the signed-in store and tells test products apart by the
     }),
     title: "M",
     sku: "SKU-12",
-    inventoryItem: { tracked: true },
+    inventoryItem: { tracked: true, requiresShipping: true },
     product: {
       id: "gid://shopify/Product/12",
       title: "Tシャツ",
@@ -2201,6 +2306,7 @@ test("lists variants of the signed-in store and tells test products apart by the
       price: "1000.00",
       currencyCode: "JPY",
       tracked: true,
+      requiresShipping: true,
       testProduct: false,
     },
   ]);
@@ -2258,6 +2364,7 @@ test("creates every order with the chosen variants and quantities", async () => 
       unitPrice: "1000.00",
       currencyCode: "JPY",
       testProduct: true,
+      requiresShipping: false,
     },
     {
       variantId: b.id,
@@ -2265,6 +2372,7 @@ test("creates every order with the chosen variants and quantities", async () => 
       unitPrice: "2500",
       currencyCode: "JPY",
       testProduct: false,
+      requiresShipping: false,
     },
   ];
   store.variants.mockImplementation(async () => variantsRead([a, b]));
@@ -2303,6 +2411,7 @@ test("creates every order with the chosen variants and quantities", async () => 
   for (const lineItems of [
     chosenLines([{ ...lines[0], unitPrice: "900" }]),
     chosenLines([{ ...lines[0], testProduct: false }]),
+    chosenLines([{ ...lines[0], requiresShipping: true }]),
     // The same amount shown in another currency before the store changed.
     chosenLines([{ ...lines[0], currencyCode: "USD" }]),
     chosenLines([
@@ -2326,6 +2435,7 @@ test("creates every order with the chosen variants and quantities", async () => 
         label: "テスト商品",
         unitPrice: "1000.00",
         testProduct: true,
+        requiresShipping: false,
       },
       {
         variantId: b.id,
@@ -2333,6 +2443,7 @@ test("creates every order with the chosen variants and quantities", async () => 
         label: "テスト商品",
         unitPrice: "2500",
         testProduct: false,
+        requiresShipping: false,
       },
     ],
   });
@@ -2358,8 +2469,8 @@ test("creates every order with the chosen variants and quantities", async () => 
   expect(sent).toHaveLength(2);
   for (const variables of sent) {
     expect(variables?.order.lineItems).toEqual([
-      { variantId: a.id, quantity: 2 },
-      { variantId: b.id, quantity: 3 },
+      { variantId: a.id, quantity: 2, requiresShipping: false },
+      { variantId: b.id, quantity: 3, requiresShipping: false },
     ]);
     expect(variables?.options.inventoryBehaviour).toBe("BYPASS");
   }
@@ -2385,11 +2496,18 @@ test.each([
     error: "line_item_changed",
     read: () => variantsRead([variantNode(variantId, { price: "1200.00" })]),
   },
+  {
+    error: "line_item_changed",
+    read: () =>
+      variantsRead([variantNode(variantId, { requiresShipping: true })]),
+  },
   { error: "line_item_unavailable", read: () => variantsRead([null]) },
 ])(
   "stops without substituting when a chosen variant changed ($error)",
   async ({ error, read }) => {
-    const store = setup(`changed-${error.replaceAll("_", "-")}`);
+    const store = setup(
+      `changed-${error.replaceAll("_", "-")}-${randomUUID()}`,
+    );
     for (let job; (job = claimGenerationJob());)
       finishGenerationJob(job, "failed");
     const runId = randomUUID();
@@ -2405,11 +2523,12 @@ test.each([
           label: "テスト商品",
           unitPrice: "1000.00",
           testProduct: false,
+          requiresShipping: false,
         },
       ],
     });
     store.seedCustomer();
-    // The first order is made; the price changes before the second.
+    // The first order is made; the variant changes before the second.
     store.variants
       .mockResolvedValueOnce(variantsRead())
       .mockResolvedValueOnce(read());
@@ -2457,6 +2576,63 @@ test.each([
     ).not.toContainEqual(expect.stringContaining("GenerateTestOrder"));
   },
 );
+
+test("sends line items of runs recorded before #82 as before", async () => {
+  const store = setup("legacy-shipping");
+  for (let job; (job = claimGenerationJob());)
+    finishGenerationJob(job, "failed");
+  // Copied and chosen line items recorded without a shipping setting.
+  const copiedRun = randomUUID();
+  enqueueOrderJob(store.shop, copiedRun, {
+    mode: "generate",
+    count: 1,
+    lineItemSource: "duplicate",
+    lineItems: [{ variantId, quantity: 2 }],
+  });
+  const chosenRun = randomUUID();
+  enqueueOrderJob(store.shop, chosenRun, {
+    mode: "generate",
+    count: 1,
+    lineItemSource: "selected",
+    currencyCode: "JPY",
+    lineItems: [
+      {
+        variantId,
+        quantity: 1,
+        label: "テスト商品",
+        unitPrice: "1000.00",
+        testProduct: false,
+      },
+    ],
+  });
+  store.seedCustomer();
+  // The variant needs shipping now; the recorded runs never compared it.
+  store.variants.mockImplementation(async () =>
+    variantsRead([variantNode(variantId, { requiresShipping: true })]),
+  );
+  // Both are queued at the same time, so either may run first.
+  store.graphql.mockClear();
+  for (let run = 0; run < 2; run++) {
+    store.graphql
+      .mockResolvedValueOnce(devStore())
+      .mockResolvedValueOnce(input())
+      .mockResolvedValueOnce(availableCustomer())
+      .mockResolvedValueOnce(created());
+    await store.runWorker();
+  }
+  for (const runId of [copiedRun, chosenRun])
+    expect(getGenerationJob(store.shop, runId)).toMatchObject({
+      status: "completed",
+      error: null,
+    });
+  const orders = store.graphql.mock.calls
+    .filter(([operation]) => String(operation).includes("GenerateTestOrder"))
+    .map(([, options]) => options?.variables?.order);
+  expect(orders).toHaveLength(2);
+  for (const order of orders)
+    for (const line of order.lineItems)
+      expect(line).not.toHaveProperty("requiresShipping");
+});
 
 test("shows runs recorded before line items were chosen as before", () => {
   const store = setup("legacy-line-items");

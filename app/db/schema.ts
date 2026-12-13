@@ -16,6 +16,10 @@ export type OrderLineItem = {
   sku?: string | null;
   unitPrice?: string;
   testProduct?: boolean;
+  // Given to the line item when the order is made: the variant's setting
+  // when the user confirmed it, or the source order's line item. Missing in
+  // runs recorded before #82, whose line items were sent without it.
+  requiresShipping?: boolean;
 };
 export const orderLineItemSources = ["duplicate", "selected"] as const;
 export type OrderAttribute = { key: string; value: string };

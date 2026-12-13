@@ -113,8 +113,9 @@ type OrderRow = ReturnType<typeof getOrderRun>[number];
 
 /**
  * Checks chosen line items against the store before an order is made: every
- * variant must still exist at the confirmed price, in the same currency and
- * as the same kind of product. Nothing is ever replaced.
+ * variant must still exist at the confirmed price, in the same currency, as
+ * the same kind of product and with the same shipping setting. Nothing is
+ * ever replaced.
  */
 async function checkChosenLines(admin: AdminApiContext, job: GenerationJob) {
   const lineItems = job.lineItems ?? [];
@@ -125,13 +126,16 @@ async function checkChosenLines(admin: AdminApiContext, job: GenerationJob) {
   );
   // The prices were confirmed in the currency recorded with the job.
   const checked = checkConfirmedLines(
-    lineItems.map(({ variantId, quantity, unitPrice, testProduct }) => ({
-      variantId,
-      quantity,
-      unitPrice: unitPrice ?? "",
-      currencyCode: job.currencyCode ?? "",
-      testProduct: testProduct ?? false,
-    })),
+    lineItems.map(
+      ({ variantId, quantity, unitPrice, testProduct, requiresShipping }) => ({
+        variantId,
+        quantity,
+        unitPrice: unitPrice ?? "",
+        currencyCode: job.currencyCode ?? "",
+        testProduct: testProduct ?? false,
+        requiresShipping,
+      }),
+    ),
     variants,
   );
   if (checked.problem === "unavailable") return "line_item_unavailable";
@@ -378,10 +382,13 @@ export async function processOrderJob(
       if (!claimed) continue;
       const result = await createTestOrder(admin, {
         customerId: customer.id,
-        lineItems: lineItems.map(({ variantId, quantity }) => ({
-          variantId,
-          quantity,
-        })),
+        lineItems: lineItems.map(
+          ({ variantId, quantity, requiresShipping }) => ({
+            variantId,
+            quantity,
+            requiresShipping,
+          }),
+        ),
         tag: orderTag(row),
         processedAt: job.processedAt,
         customAttributes: job.customAttributes,

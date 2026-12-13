@@ -9,7 +9,8 @@ import {
 } from "../../order-inputs";
 import { read } from "./order-write.server";
 
-// Customer, address, discount, shipping and payment fields are never selected.
+// Customer, address, discount, shipping line and payment fields are never
+// selected. Whether each line item needs shipping is copied as it is.
 // Additional details, the note, the tags and metafields may be copied when
 // chosen. Metafields the app cannot read are not returned at all.
 const sourceFragment = `#graphql
@@ -24,6 +25,7 @@ const sourceFragment = `#graphql
       nodes {
         quantity
         isGiftCard
+        requiresShipping
         variant { id displayName price }
       }
       pageInfo { hasNextPage }
@@ -69,6 +71,7 @@ const order = v.object({
       v.object({
         quantity: v.number(),
         isGiftCard: v.boolean(),
+        requiresShipping: v.boolean(),
         variant: v.nullable(
           v.object({ id, displayName: v.string(), price: v.string() }),
         ),
@@ -128,6 +131,7 @@ function toSourceOrder(
   const items: (OrderLineItem & {
     label: string;
     unitPrice: string;
+    requiresShipping: boolean;
   })[] = [];
   let giftCards = 0;
   let missingVariants = 0;
@@ -141,6 +145,8 @@ function toSourceOrder(
         quantity: item.quantity,
         label: item.variant.displayName,
         unitPrice: item.variant.price,
+        // Kept as on the source order, whatever the variant's setting now.
+        requiresShipping: item.requiresShipping,
       });
   }
   // Too many line items to read in one request: duplicating part is refused.

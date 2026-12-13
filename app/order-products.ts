@@ -24,6 +24,8 @@ export type OrderVariant = {
   // Store currency of the price.
   currencyCode: string;
   tracked: boolean;
+  // The variant's own setting, given to its line item when an order is made.
+  requiresShipping: boolean;
   // Recorded as created by the app in this store.
   testProduct: boolean;
 };
@@ -53,6 +55,8 @@ export const confirmedLinesSchema = v.pipe(
       // The currency the unit price was shown in.
       currencyCode: v.pipe(v.string(), v.regex(/^[A-Z]{3}$/)),
       testProduct: v.boolean(),
+      // Whether the line needed shipping when the user confirmed it.
+      requiresShipping: v.boolean(),
     }),
   ),
   v.minLength(1),
@@ -169,7 +173,18 @@ export function confirmedLines(lines: OrderLine[]): ConfirmedLine[] {
     unitPrice: line.price,
     currencyCode: line.currencyCode,
     testProduct: line.testProduct,
+    requiresShipping: line.requiresShipping,
   }));
+}
+
+/**
+ * True when a line needs shipping, so that the order needs a shipping
+ * address. Lines recorded before #82 have no setting and need none.
+ */
+export function needsShippingAddress(
+  lines: readonly { requiresShipping?: boolean }[],
+) {
+  return lines.some(({ requiresShipping }) => requiresShipping === true);
 }
 
 /**
@@ -178,7 +193,10 @@ export function confirmedLines(lines: OrderLine[]): ConfirmedLine[] {
  * another kind of product is a problem to show.
  */
 export function checkConfirmedLines(
-  lines: ConfirmedLine[],
+  // Runs recorded before #82 have no shipping setting to compare.
+  lines: (Omit<ConfirmedLine, "requiresShipping"> & {
+    requiresShipping?: boolean;
+  })[],
   current: Map<string, OrderVariant & { giftCard?: boolean }>,
 ) {
   for (const line of lines) {
@@ -195,6 +213,11 @@ export function checkConfirmedLines(
     // The same amount in another currency is another price.
     if (variant.currencyCode !== line.currencyCode)
       return { problem: "currency" as const };
+    if (
+      line.requiresShipping !== undefined &&
+      variant.requiresShipping !== line.requiresShipping
+    )
+      return { problem: "shipping" as const };
   }
   return {
     problem: null,
@@ -207,6 +230,7 @@ export function checkConfirmedLines(
         sku: variant.sku,
         unitPrice: variant.price,
         testProduct: variant.testProduct,
+        requiresShipping: variant.requiresShipping,
       };
     }),
   };

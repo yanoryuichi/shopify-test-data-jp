@@ -193,7 +193,7 @@ PRレビューを受け、複製元を切り替えたときと、通常の注文
 
 追加項目の引き継ぎは、テーマのカートページに「カスタムLiquid」で配送希望日の入力欄を置き、ストアから注文した `配送希望日` 付きの注文を複製元にして確認した。入力欄はカート更新API（`/cart/update.js`）でカート属性を保存する方式とした。`form="cart"` でカートのフォームに関連付ける方式では、注文に属性が保存されなかった。複製した注文1件の `customAttributes` が複製元と同じ項目名・値になり、配送先と配送方法は設定されないことを照会で確認した。[住所の入力](https://shopify.dev/docs/api/admin-graphql/2026-07/input-objects/MailingAddressInput)
 
-生成Actionはクライアントから複製元の注文IDだけを受け取り、認証済みストアで注文を再取得して明細を組み立てる。複製するバリエーションIDと数量を `generation_job.lineItems`（JSON）に保存し、再開時も同じ明細を使う。複製元の注文ID・注文番号・価格は保存しない。ワーカーは `lineItems` があればそれを、なければ（#77以前の新規作成の実行）従来どおり先頭のバリエーション1点を数量1で使う。`orderCreate` の明細には `variantId` と `quantity` だけを渡し、`priceSet` を省略してバリエーションの価格を使う。バリエーションが実行までに削除された場合は、Shopifyの拒否として作成失敗に記録する。生成履歴の生成条件には複製した実行を区別して表示する。
+生成Actionはクライアントから複製元の注文IDだけを受け取り、認証済みストアで注文を再取得して明細を組み立てる。複製するバリエーションIDと数量を `generation_job.lineItems`（JSON）に保存し、再開時も同じ明細を使う。複製元の注文ID・注文番号・価格は保存しない。ワーカーは `lineItems` があればそれを、なければ（#77以前の新規作成の実行）従来どおり先頭のバリエーション1点を数量1で使う。`orderCreate` の明細には `variantId`・`quantity` と、#82以降の実行では `requiresShipping` を渡し、`priceSet` を省略してバリエーションの価格を使う（[配送の要否](#配送の要否82)）。バリエーションが実行までに削除された場合は、Shopifyの拒否として作成失敗に記録する。生成履歴の生成条件には複製した実行を区別して表示する。
 
 Shopifyが注文作成を拒否した場合は、取得できたエラーコードと既知の入力項目名を実行結果に表示する。MVPでは実行直後にShopifyの理由も対象ストアの認証済み画面に表示する。理由の本文はプロセスのメモリに最大10分保持し、DBやログには残さない。
 
@@ -215,8 +215,17 @@ Shopifyが注文作成を拒否した場合は、取得できたエラーコー�
 - **画面**: 検索は商品追加ダイアログ（`s-modal`）で行う。検索語は400msのデバウンス後に、商品区分は切り替え時に、同じ `useFetcher` で送る。React Routerのfetcherは新しい送信で前の送信を中断し、その応答を反映しないため、古い応答が新しい結果を上書きしない。ダイアログでの選択はバリエーションIDをキーにクライアントの状態だけで保持し、「追加する」で明細に加える。サーバーへの送信内容（確認した明細）は変わらない。
 - **明細の上限**: Shopifyの資料には `orderCreate` の明細数・数量の上限の記載がない（開発ストアでの作成は1分あたり5件まで）。ユーザーと合意し、明細50行・数量1〜999とした。画面とサーバーで共通の `app/order-products.ts` で検証する。
 - **生成Action**: クライアントから確認した明細（バリエーションID・数量・単価・確認時の通貨・テスト商品の区別）を受け取る。通貨が混在する明細は400で拒否する。`nodes` で認証済みストアのバリエーションを再取得し、存在しない・ギフトカードは「利用不可」、単価（数値として比較）・通貨（再取得時のストアの通貨）・テスト商品の区別の不一致は409で拒否し、別の商品に置き換えない。確認からジョブ登録までに通貨が変わった場合も、同じ数値の単価を別の通貨として通さない（PR #78 のレビュー）。確定した明細を `generation_job.lineItems` に、`lineItemSource` を `selected`、確認時の通貨を `currencyCode` に保存する。複製は `lineItemSource` を `duplicate` とする。#77以前の実行は `lineItemSource` が空で、`lineItems` があれば複製、なければ自動選択として表示・再開する（マイグレーション `0018_order_line_item_source`）。
-- **ワーカー**: `selected` の実行では各注文の作成直前に同じ照会でバリエーションを再取得し、存在しなければ `line_item_unavailable`、単価・区別・通貨が保存値と異なれば `line_item_changed` でジョブを停止する。作成済みの注文は残り、未作成の注文は `pending` のまま再開できる。再開しても条件が戻っていなければ同じ理由で停止する。`orderCreate` には `variantId` と `quantity` だけを渡して価格はバリエーションの現在の価格を使い、`inventoryBehaviour: BYPASS` を維持する。
+- **ワーカー**: `selected` の実行では各注文の作成直前に同じ照会でバリエーションを再取得し、存在しなければ `line_item_unavailable`、単価・区別・通貨が保存値と異なれば `line_item_changed` でジョブを停止する。作成済みの注文は残り、未作成の注文は `pending` のまま再開できる。再開しても条件が戻っていなければ同じ理由で停止する。`orderCreate` には `variantId`・`quantity`・`requiresShipping`（#82以降）を渡して価格はバリエーションの現在の価格を使い、`inventoryBehaviour: BYPASS` を維持する。
 - **表示**: 確認ダイアログ・実行結果・生成履歴の詳細に、確定した明細と確認時の単価・小計・商品合計（1注文あたり）を表示する。商品名・SKUは個人情報ではないため、アンインストール時の消去対象にしない。
+
+### 配送の要否（#82）
+
+- **背景**: `OrderCreateLineItemInput.requiresShipping` は省略すると `false` になり、バリエーションの設定を引き継がない。#82以前のアプリの注文は明細を常に配送不要として作成していた。[OrderCreateLineItemInput](https://shopify.dev/docs/api/admin-graphql/2026-07/input-objects/OrderCreateLineItemInput)
+- **新規作成**: バリエーションの照会に `inventoryItem.requiresShipping` を加えた。`InventoryItem` は `read_inventory` または `read_products` で読めるため、既存の `write_products`（`read_products` を含む）の範囲で読め、スコープは追加しない。画面は検索結果の設定を確認した明細と一緒に送り、生成Actionは再取得した値と照合して、異なれば価格の変更などと同じく409で拒否する。確定した値を `lineItems` の各明細の `requiresShipping` に保存する。ワーカーは各注文の作成前の再取得で保存値と異なれば `line_item_changed` で停止する。[InventoryItem](https://shopify.dev/docs/api/admin-graphql/2026-07/objects/InventoryItem)
+- **複製**: 複製元の照会に `LineItem.requiresShipping` を加え、各明細の値を `lineItems` に保存する。現在のバリエーションの設定では上書きせず、変更を理由に停止しない。[LineItem](https://shopify.dev/docs/api/admin-graphql/2026-07/objects/LineItem)
+- **配送先**: 配送が必要な明細が1つでもあれば、生成Actionは配送先の未指定を400で拒否する。判定は画面と共通の `needsShippingAddress`（`app/order-products.ts`）で、サーバーでは再取得した明細を使う。複製でも配送先（テスト顧客の住所・架空の住所）を指定でき、既存の顧客の選び方・既定の住所の復元処理をそのまま使う。複製での配送方法の指定は従来どおり拒否する。
+- **互換性**: `lineItems` はJSON列のため、マイグレーションは追加していない。#82以前のジョブの明細には `requiresShipping` がなく、ワーカーは `orderCreate` に渡さず（従来どおり配送不要）、作成前の照合でも比較しない。作成済みの注文は変更しない。
+- **外部連携**: 配送が必要な注文は、Shopify Flow・Webhook・外部アプリの出荷処理などの対象になりうる。想定用途として許容し、確認ダイアログで連携先の設定の確認を促す。`test: true`・`inventoryBehaviour: BYPASS`・通知の抑止・開発ストアに限る方針は変えない。
 
 ### テスト商品の生成（#44）
 

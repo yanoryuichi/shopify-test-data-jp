@@ -132,22 +132,24 @@ export function RunConditionRows({
                   "既存の商品1点（自動で選択）"
                 )}
               </ConditionRow>
-              <ConditionRow label="配送先">
-                {conditions.shippingAddress
-                  ? shippingAddressLabels[conditions.shippingAddress]
-                  : "指定なし"}
-              </ConditionRow>
-              {conditions.shippingAddress === "generated" && (
-                <ConditionRow label="既定の住所">
-                  <RestoreState conditions={conditions} />
-                </ConditionRow>
-              )}
-              <ConditionRow label="配送方法">
-                {conditions.shippingLine
-                  ? formatShippingLine(conditions.shippingLine)
-                  : "指定なし（送料なし）"}
-              </ConditionRow>
             </>
+          )}
+          <ConditionRow label="配送先">
+            {conditions.shippingAddress
+              ? shippingAddressLabels[conditions.shippingAddress]
+              : "指定なし"}
+          </ConditionRow>
+          {conditions.shippingAddress === "generated" && (
+            <ConditionRow label="既定の住所">
+              <RestoreState conditions={conditions} />
+            </ConditionRow>
+          )}
+          {conditions.lineItemSource !== "duplicate" && (
+            <ConditionRow label="配送方法">
+              {conditions.shippingLine
+                ? formatShippingLine(conditions.shippingLine)
+                : "指定なし（送料なし）"}
+            </ConditionRow>
           )}
           <ConditionRow label="追加の詳細">
             {conditions.customAttributes.length ? (

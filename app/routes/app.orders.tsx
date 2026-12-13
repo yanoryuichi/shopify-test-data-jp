@@ -59,6 +59,7 @@ import {
   checkConfirmedLines,
   confirmedLines,
   confirmedLinesSchema,
+  needsShippingAddress,
   orderLinesMax,
   orderLinesReady,
   orderQuantityMax,
@@ -290,11 +291,11 @@ export const action = developmentStoreAction(
           { status: 400 },
         );
       }
-      if (source && (shippingAddress.output || methodInput)) {
+      // A copied order may get a shipping address, never a shipping method.
+      if (source && methodInput) {
         return Response.json(
           {
-            message:
-              "注文番号から複製する場合は、配送先・配送方法を指定できません。",
+            message: "注文番号から複製する場合は、配送方法を指定できません。",
           },
           { status: 400 },
         );
@@ -376,7 +377,9 @@ export const action = developmentStoreAction(
                     ? "選んだ商品の価格が変更されました。商品を削除して追加し直し、確認し直してください。"
                     : checked.problem === "kind"
                       ? "選んだ商品のテスト商品・通常商品の区分が変わりました。商品を削除して追加し直し、確認し直してください。"
-                      : "ストアの通貨が確認時から変わりました。商品を削除して追加し直し、確認し直してください。",
+                      : checked.problem === "shipping"
+                        ? "選んだ商品の配送の要否の設定が変更されました。商品を削除して追加し直し、確認し直してください。"
+                        : "ストアの通貨が確認時から変わりました。商品を削除して追加し直し、確認し直してください。",
             },
             { status: 409 },
           );
@@ -411,10 +414,13 @@ export const action = developmentStoreAction(
             { status: 400 },
           );
         }
-        lineItems = order.items.map(({ variantId, quantity }) => ({
-          variantId,
-          quantity,
-        }));
+        lineItems = order.items.map(
+          ({ variantId, quantity, requiresShipping }) => ({
+            variantId,
+            quantity,
+            requiresShipping,
+          }),
+        );
         if (inheritTags) {
           // Tags are read again here; they must be those the user confirmed.
           if (
@@ -454,6 +460,20 @@ export const action = developmentStoreAction(
           }
           if (checked.metafields.length) metafields = checked.metafields;
         }
+      }
+      // Checked with the line items read again here.
+      if (
+        lineItems &&
+        needsShippingAddress(lineItems) &&
+        !shippingAddress.output
+      ) {
+        return Response.json(
+          {
+            message:
+              "配送が必要な商品が含まれるため、配送先を指定してください。",
+          },
+          { status: 400 },
+        );
       }
       enqueueOrderJob(session.shop, id.output, {
         mode: intent,
@@ -509,7 +529,7 @@ const jobMessages: Partial<
   line_item_unavailable:
     "指定した商品バリエーションの一部が削除されたか、利用できなくなったため、処理を停止しました。別の商品には置き換えません。商品を選び直す場合は、新しく注文を生成してください。",
   line_item_changed:
-    "指定した商品の価格、テスト商品・通常商品の区分、またはストアの通貨が確認時から変わったため、処理を停止しました。確認時と同じ条件に戻すと再開できます。条件を変える場合は、新しく注文を生成してください。",
+    "指定した商品の価格、テスト商品・通常商品の区分、配送の要否の設定、またはストアの通貨が確認時から変わったため、処理を停止しました。確認時と同じ条件に戻すと再開できます。条件を変える場合は、新しく注文を生成してください。",
   processing: "処理を続行できませんでした。記録済みの進捗から再開できます。",
   throttled:
     "Shopify APIの利用制限に達しました。しばらく待ってから再開してください。",
@@ -673,10 +693,14 @@ function OrderForm({
   const shippingMethod =
     shippingMethods.find(({ id }) => id === shippingMethodId) ?? null;
   const shippingReady = !shippingMethodId || !!shippingMethod;
+  // The lines of the order: those chosen, or those copied from the source.
+  const orderLines = mode === "default" ? lines : (sourceOrder?.items ?? []);
+  const shippingRequired = needsShippingAddress(orderLines);
   const ready =
     (mode === "default"
       ? shippingReady && orderLinesReady(lines)
       : !!sourceOrder?.items.length) &&
+    (!shippingRequired || !!shippingAddress) &&
     processedReady &&
     inputsReady;
   const loadShipping = shipping.load;
@@ -714,6 +738,103 @@ function OrderForm({
       { method: "post", action: "/app/orders/source" },
     );
   };
+
+  const shippingCard = (
+    <Card heading="配送">
+      <s-stack gap="base">
+        <FormRows>
+          <FormRow label="配送先" width="400px">
+            <s-stack gap="small-200">
+              <s-select
+                label="配送先"
+                labelAccessibilityVisibility="exclusive"
+                details="生成する住所には「テスト用・配送不可」と記載し、番地は含めません。生成した住所はテスト顧客の住所録にも追加されます。既定の住所は実行の最後に元に戻します。元の既定の住所がない顧客では、生成した住所が既定の住所として残ります。氏名が未設定の顧客には、生成した住所の氏名が顧客の氏名として設定されます。"
+                // Shown while no address is chosen for lines that need one.
+                error={
+                  shippingRequired && !shippingAddress
+                    ? "配送が必要な商品が含まれるため、配送先を指定してください。"
+                    : undefined
+                }
+                value={shippingAddress}
+                disabled={busy}
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  setShippingAddress(
+                    value === "customer" || value === "generated" ? value : "",
+                  );
+                }}
+              >
+                <s-option value="">指定しない</s-option>
+                <s-option value="customer">
+                  {shippingAddressLabels.customer}
+                </s-option>
+                <s-option value="generated">
+                  {shippingAddressLabels.generated}
+                </s-option>
+              </s-select>
+              {orderLines.length > 0 && !shippingRequired && (
+                <s-text color="subdued">
+                  配送が必要な商品が含まれないため、配送先の指定は不要です。
+                </s-text>
+              )}
+            </s-stack>
+          </FormRow>
+          {mode === "default" && (
+            <FormRow label="配送方法" width="400px">
+              <s-select
+                label="配送方法"
+                labelAccessibilityVisibility="exclusive"
+                details="ストアの配送設定にある、日本向けの固定料金の配送方法から選びます。条件付きの料金や市場別の設定により、実際のチェックアウトの送料とは異なる場合があります。"
+                value={shippingMethod ? shippingMethodId : ""}
+                disabled={busy || shippingLoading}
+                onChange={(event) =>
+                  setShippingMethodId(event.currentTarget.value)
+                }
+              >
+                <s-option value="">指定しない（送料なし）</s-option>
+                {shippingMethods.map((method) => (
+                  <s-option key={method.id} value={method.id}>
+                    {formatShippingLine(method)}
+                  </s-option>
+                ))}
+              </s-select>
+            </FormRow>
+          )}
+        </FormRows>
+        {mode === "default" ? (
+          <>
+            <div aria-live="polite">
+              {shipping.data?.message && (
+                <s-banner tone="critical">{shipping.data.message}</s-banner>
+              )}
+              {shipping.data &&
+                !shipping.data.message &&
+                shippingMethods.length === 0 && (
+                  <s-paragraph>
+                    選べる配送方法がありません。Shopify管理画面の配送設定で、日本向けの固定料金を設定してください。
+                  </s-paragraph>
+                )}
+            </div>
+            <Actions>
+              <s-button
+                type="button"
+                icon="refresh"
+                loading={shippingLoading}
+                disabled={busy || shippingLoading}
+                onClick={() => void loadShipping("/app/orders/shipping")}
+              >
+                配送設定を再読み込み
+              </s-button>
+            </Actions>
+          </>
+        ) : (
+          <s-text color="subdued">
+            複製元の配送先・送料は引き継ぎません。各明細の配送の要否は複製元の注文のとおりです。
+          </s-text>
+        )}
+      </s-stack>
+    </Card>
+  );
 
   return (
     <>
@@ -783,7 +904,7 @@ function OrderForm({
               </FormRow>
             </FormRows>
             <s-text color="subdued">
-              このストアの通常注文・テスト注文を検索します。作成から60日以内の注文が対象です。商品バリエーションと数量を引き継ぎ、追加の詳細・注文メモ・タグ・メタフィールドは選んで引き継げます。顧客情報・配送先・割引・送料・決済や配送の状態は複製しません。
+              このストアの通常注文・テスト注文を検索します。作成から60日以内の注文が対象です。商品バリエーションと数量を引き継ぎ、追加の詳細・注文メモ・タグ・メタフィールドは選んで引き継げます。顧客情報・配送先・割引・送料・決済や配送の状態は複製しません。配送が必要な明細を含む場合は、配送先を指定してください。
             </s-text>
             <div aria-live="polite">
               {sourceResult?.message && (
@@ -976,79 +1097,7 @@ function OrderForm({
               openSignal={productDialogOpened}
             />
           </Card>
-          <Card heading="配送">
-            <s-stack gap="base">
-              <FormRows>
-                <FormRow label="配送先" width="400px">
-                  <s-select
-                    label="配送先"
-                    labelAccessibilityVisibility="exclusive"
-                    details="生成する住所には「テスト用・配送不可」と記載し、番地は含めません。生成した住所はテスト顧客の住所録にも追加されます。既定の住所は実行の最後に元に戻します。元の既定の住所がない顧客では、生成した住所が既定の住所として残ります。氏名が未設定の顧客には、生成した住所の氏名が顧客の氏名として設定されます。"
-                    value={shippingAddress}
-                    disabled={busy}
-                    onChange={(event) => {
-                      const value = event.currentTarget.value;
-                      setShippingAddress(
-                        value === "customer" || value === "generated"
-                          ? value
-                          : "",
-                      );
-                    }}
-                  >
-                    <s-option value="">指定しない</s-option>
-                    <s-option value="customer">
-                      {shippingAddressLabels.customer}
-                    </s-option>
-                    <s-option value="generated">
-                      {shippingAddressLabels.generated}
-                    </s-option>
-                  </s-select>
-                </FormRow>
-                <FormRow label="配送方法" width="400px">
-                  <s-select
-                    label="配送方法"
-                    labelAccessibilityVisibility="exclusive"
-                    details="ストアの配送設定にある、日本向けの固定料金の配送方法から選びます。条件付きの料金や市場別の設定により、実際のチェックアウトの送料とは異なる場合があります。"
-                    value={shippingMethod ? shippingMethodId : ""}
-                    disabled={busy || shippingLoading}
-                    onChange={(event) =>
-                      setShippingMethodId(event.currentTarget.value)
-                    }
-                  >
-                    <s-option value="">指定しない（送料なし）</s-option>
-                    {shippingMethods.map((method) => (
-                      <s-option key={method.id} value={method.id}>
-                        {formatShippingLine(method)}
-                      </s-option>
-                    ))}
-                  </s-select>
-                </FormRow>
-              </FormRows>
-              <div aria-live="polite">
-                {shipping.data?.message && (
-                  <s-banner tone="critical">{shipping.data.message}</s-banner>
-                )}
-                {shipping.data &&
-                  !shipping.data.message &&
-                  shippingMethods.length === 0 && (
-                    <s-paragraph>
-                      選べる配送方法がありません。Shopify管理画面の配送設定で、日本向けの固定料金を設定してください。
-                    </s-paragraph>
-                  )}
-              </div>
-              <Actions>
-                <s-button
-                  type="button"
-                  icon="refresh"
-                  loading={shippingLoading}
-                  disabled={busy || shippingLoading}
-                  onClick={() => void loadShipping("/app/orders/shipping")}
-                >
-                  配送設定を再読み込み
-                </s-button>
-              </Actions>
-            </s-stack>
-          </Card>
+          {shippingCard}
         </>
       )}
       {sourceOrder && sourceOrder.items.length > 0 && (
@@ -1162,6 +1211,7 @@ function OrderForm({
             </s-stack>
           </Card>
         )}
+      {sourceOrder && sourceOrder.items.length > 0 && shippingCard}
       {showDetails && (
         <>
           <Card heading="追加の詳細">
@@ -1211,21 +1261,23 @@ function OrderForm({
             <ConditionRow label="テスト顧客">
               {customer?.label ?? "自動で選択（注文ごとに別の顧客）"}
             </ConditionRow>
+            <ConditionRow label="配送先">
+              {shippingAddress
+                ? shippingAddressLabels[shippingAddress]
+                : "指定なし"}
+            </ConditionRow>
             {mode === "default" && (
-              <>
-                <ConditionRow label="配送先">
-                  {shippingAddress
-                    ? shippingAddressLabels[shippingAddress]
-                    : "指定なし"}
-                </ConditionRow>
-                <ConditionRow label="配送方法">
-                  {shippingMethod
-                    ? `${formatShippingLine(shippingMethod)}（全件同じ）`
-                    : "指定なし（送料なし）"}
-                </ConditionRow>
-              </>
+              <ConditionRow label="配送方法">
+                {shippingMethod
+                  ? `${formatShippingLine(shippingMethod)}（全件同じ）`
+                  : "指定なし（送料なし）"}
+              </ConditionRow>
             )}
           </FormRows>
+          <s-banner tone="warning">
+            テスト注文でも、Shopify
+            Flow・Webhook・外部アプリの設定によっては、通知・在庫の変更・出荷処理などが実行される場合があります。実際の出荷や意図しない通知を避けるため、連携先の設定を確認してください。
+          </s-banner>
           {customer?.registered && (
             <s-banner tone="warning">
               テスト用に登録した既存顧客に、全件の注文を作成します。注文生成に伴い、顧客の住所録への住所の追加や既定の住所の変更、氏名が未設定の顧客への配送先の氏名の設定など、顧客の関連データが変更される場合があります。外部アプリやShopify
@@ -1286,7 +1338,7 @@ function OrderForm({
                 tooMany={sourceOrder.tooManyMetafields}
               />
               <s-paragraph>
-                各注文に、複製元の商品バリエーションと数量を現在の商品価格で設定したテスト注文を作成します。元注文の顧客情報・配送先・割引・送料・決済や配送の状態は複製しません。
+                各注文に、複製元の商品バリエーションと数量を現在の商品価格で設定したテスト注文を作成します。元注文の顧客情報・配送先・割引・送料・決済や配送の状態は複製せず、各明細の配送の要否は引き継ぎます。
               </s-paragraph>
             </>
           ) : (
@@ -1354,7 +1406,7 @@ function OrderForm({
                     }),
                   ),
                 ),
-                shippingAddress: mode === "default" ? shippingAddress : "",
+                shippingAddress,
                 shippingMethodId:
                   mode === "default" && shippingMethod ? shippingMethodId : "",
               },
