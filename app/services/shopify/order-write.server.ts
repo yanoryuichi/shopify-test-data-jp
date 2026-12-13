@@ -211,6 +211,8 @@ const orderFieldNames = new Set([
   "variantId",
   "variant_id",
   "quantity",
+  "requiresShipping",
+  "requires_shipping",
   "financialStatus",
   "financial_status",
   "inventoryBehaviour",
@@ -509,10 +511,15 @@ export function createTestOrder(
       order: {
         customer: { toAssociate: { id: customerId } },
         // priceSet is omitted so that the price comes from the variant.
-        lineItems: lineItems.map(({ variantId, quantity }) => ({
-          variantId,
-          quantity,
-        })),
+        // requiresShipping is never inherited from the variant; it is sent
+        // when recorded, and left out for runs recorded before #82.
+        lineItems: lineItems.map(
+          ({ variantId, quantity, requiresShipping }) => ({
+            variantId,
+            quantity,
+            ...(requiresShipping !== undefined && { requiresShipping }),
+          }),
+        ),
         tags: [...new Set(["testdata-jp", tag, ...(tags ?? [])])],
         test: true,
         financialStatus: "PENDING",

@@ -10,7 +10,7 @@ const variantFragment = `#graphql
     title
     sku
     price
-    inventoryItem { tracked }
+    inventoryItem { tracked requiresShipping }
     product { id title isGiftCard hasOnlyDefaultVariant }
   }
 `;
@@ -41,7 +41,10 @@ const variant = v.object({
   title: v.string(),
   sku: v.nullable(v.string()),
   price: v.string(),
-  inventoryItem: v.object({ tracked: v.boolean() }),
+  inventoryItem: v.object({
+    tracked: v.boolean(),
+    requiresShipping: v.boolean(),
+  }),
   product: v.object({
     id,
     title: v.string(),
@@ -86,6 +89,7 @@ function toVariant(
     price: node.price,
     currencyCode,
     tracked: node.inventoryItem.tracked,
+    requiresShipping: node.inventoryItem.requiresShipping,
     testProduct: testProducts.has(node.product.id),
     giftCard: node.product.isGiftCard,
   };

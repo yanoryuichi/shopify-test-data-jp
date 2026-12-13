@@ -12,6 +12,7 @@ import {
   lineSubtotal,
   orderLinesMax,
   orderLinesReady,
+  needsShippingAddress,
   parseQuantity,
   type OrderVariant,
 } from "../app/order-products";
@@ -26,6 +27,7 @@ const variant = (n: number, overrides: Partial<OrderVariant> = {}) => ({
   price: "1000.00",
   currencyCode: "JPY",
   tracked: false,
+  requiresShipping: true,
   testProduct: true,
   ...overrides,
 });
@@ -97,6 +99,7 @@ test("validates confirmed lines on the server", () => {
     unitPrice: "1000.00",
     currencyCode: "JPY",
     testProduct: true,
+    requiresShipping: true,
   });
   expect(
     v.safeParse(confirmedLinesSchema, [line(1, 2), line(2, 3)]).success,
@@ -112,6 +115,8 @@ test("validates confirmed lines on the server", () => {
     Array.from({ length: orderLinesMax + 1 }, (_, n) => line(n + 1)),
     [line(1), { ...line(2), currencyCode: "USD" }],
     [{ ...line(1), currencyCode: "" }],
+    // The shipping setting shown in the dialog is always sent.
+    [{ ...line(1), requiresShipping: undefined }],
   ])
     expect(v.safeParse(confirmedLinesSchema, lines).success).toBe(false);
 });
@@ -124,6 +129,7 @@ test("never replaces a changed or missing variant", () => {
       unitPrice: "1000.00",
       currencyCode: "JPY",
       testProduct: true,
+      requiresShipping: true,
     },
   ];
   const current = (overrides: Partial<OrderVariant> & { giftCard?: boolean }) =>
@@ -142,6 +148,16 @@ test("never replaces a changed or missing variant", () => {
   expect(
     checkConfirmedLines(lines, current({ currencyCode: "USD" })).problem,
   ).toBe("currency");
+  expect(
+    checkConfirmedLines(lines, current({ requiresShipping: false })).problem,
+  ).toBe("shipping");
+  // Runs recorded before #82 have no shipping setting to compare.
+  expect(
+    checkConfirmedLines(
+      lines.map((line) => ({ ...line, requiresShipping: undefined })),
+      current({ requiresShipping: false }),
+    ).problem,
+  ).toBeNull();
   // The same amount written differently is the same price.
   expect(checkConfirmedLines(lines, current({ price: "1000.0" }))).toEqual({
     problem: null,
@@ -153,9 +169,23 @@ test("never replaces a changed or missing variant", () => {
         sku: null,
         unitPrice: "1000.0",
         testProduct: true,
+        requiresShipping: true,
       },
     ],
   });
+});
+
+test("needs a shipping address only when a line needs shipping", () => {
+  expect(needsShippingAddress([])).toBe(false);
+  expect(needsShippingAddress([{ requiresShipping: false }])).toBe(false);
+  // Lines recorded before #82 have no setting.
+  expect(needsShippingAddress([{}])).toBe(false);
+  expect(
+    needsShippingAddress([
+      { requiresShipping: false },
+      { requiresShipping: true },
+    ]),
+  ).toBe(true);
 });
 
 test("quotes search terms so they are never search operators", () => {
