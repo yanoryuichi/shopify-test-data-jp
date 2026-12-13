@@ -115,11 +115,17 @@ test("searches every customer of the store and tells the kinds apart", async () 
   });
   const other = "gid://shopify/Customer/902";
   store.graphql.mockResolvedValueOnce(
-    response({ customers: { nodes: [existing, generated, other].map(node) } }),
+    response({
+      customers: {
+        nodes: [existing, generated, other].map(node),
+        pageInfo: { hasNextPage: false, endCursor: null },
+      },
+    }),
   );
   const result = await store.search("山田");
   expect(store.graphql.mock.calls[0][1]?.variables).toEqual({
-    first: 21,
+    first: 20,
+    after: null,
     query: "山田*",
     sortKey: "RELEVANCE",
     reverse: false,
@@ -135,7 +141,14 @@ test("searches every customer of the store and tells the kinds apart", async () 
   });
 
   // An empty term lists the newest.
-  store.graphql.mockResolvedValueOnce(response({ customers: { nodes: [] } }));
+  store.graphql.mockResolvedValueOnce(
+    response({
+      customers: {
+        nodes: [],
+        pageInfo: { hasNextPage: false, endCursor: null },
+      },
+    }),
+  );
   await store.search("");
   expect(store.graphql.mock.calls[1][1]?.variables).toMatchObject({
     query: null,

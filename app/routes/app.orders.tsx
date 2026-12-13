@@ -53,6 +53,11 @@ import {
   RunHeading,
   RunItemsTable,
 } from "../components/run-view";
+import {
+  autoCustomerLabel,
+  CustomerSummary,
+  OrderCustomerField,
+} from "../components/order-customer";
 import { customerRunIdSchema } from "../customer-generation";
 import { getGeneratedProductIds } from "../db/generated-products.server";
 import {
@@ -66,6 +71,7 @@ import {
   variantLabel,
   type OrderLine,
 } from "../order-products";
+import type { OrderCustomer } from "../order-customers";
 import { readOrderVariants } from "../services/shopify/order-products.server";
 import { currentSourceSearch } from "../order-duplication";
 import {
@@ -114,7 +120,6 @@ import {
 } from "../services/shopify/shipping-methods.server";
 import { authenticate } from "../shopify.server";
 import { developmentStoreAction } from "../store-write-action.server";
-import type { action as searchAction } from "./app.orders_.customers";
 import type { loader as shippingLoader } from "./app.orders_.shipping";
 import type { action as sourceSearchAction } from "./app.orders_.source";
 import { AppPage } from "../components/app-page";
@@ -707,22 +712,9 @@ function OrderForm({
   useEffect(() => {
     void loadShipping("/app/orders/shipping");
   }, [loadShipping]);
-  const [term, setTerm] = useState("");
-  const [customer, setCustomer] = useState<{
-    id: string;
-    label: string;
-    registered: boolean;
-  } | null>(null);
-  const search = useFetcher<typeof searchAction>();
-  const searching = search.state !== "idle";
+  const [customer, setCustomer] = useState<OrderCustomer | null>(null);
   const submit = useSubmit();
   const modal = useRef<HTMLElementTagNameMap["s-modal"]>(null);
-  const found = search.data?.customers ?? [];
-  // Keep the chosen customer selectable after another search.
-  const options =
-    customer && !found.some(({ id }) => id === customer.id)
-      ? [customer, ...found]
-      : found;
   const showDetails = mode === "default" || !!sourceOrder?.items.length;
 
   // The page shows the run instead once it is accepted.
@@ -1012,70 +1004,13 @@ function OrderForm({
               </s-stack>
             </FormRow>
           )}
-          <FormRow label="顧客" width="400px">
-            <s-select
-              label="注文するテスト顧客"
-              labelAccessibilityVisibility="exclusive"
-              value={customer?.id ?? "auto"}
+          <FormRow label="テスト顧客" fieldLabelled={false}>
+            <OrderCustomerField
+              customer={customer}
+              onChange={setCustomer}
               disabled={busy}
-              onChange={(event) => {
-                const id = event.currentTarget.value;
-                setCustomer(options.find((option) => option.id === id) ?? null);
-              }}
-            >
-              <s-option value="auto">
-                指定しない（注文ごとに自動で選択）
-              </s-option>
-              {options.map(({ id, label }) => (
-                <s-option key={id} value={id}>
-                  {label}
-                </s-option>
-              ))}
-            </s-select>
-          </FormRow>
-          <FormRow label="テスト顧客の検索" width="500px">
-            <s-stack gap="small-200">
-              <s-grid gridTemplateColumns="minmax(0, 1fr) auto" gap="base">
-                <s-text-field
-                  label="テスト顧客の検索"
-                  labelAccessibilityVisibility="exclusive"
-                  value={term}
-                  disabled={busy}
-                  onInput={(event) => setTerm(event.currentTarget.value)}
-                />
-                <s-button
-                  type="button"
-                  icon="search"
-                  loading={searching}
-                  disabled={busy || searching}
-                  onClick={() =>
-                    void search.submit(
-                      { term },
-                      { method: "post", action: "/app/orders/customers" },
-                    )
-                  }
-                >
-                  顧客を検索
-                </s-button>
-              </s-grid>
-              <s-text color="subdued">
-                このアプリで生成した顧客と、「テスト顧客の登録」で登録した既存顧客を、氏名またはメールアドレスの一部で検索します。空欄の場合は登録した既存顧客、生成した顧客の順に新しいものから表示します。検索結果は「顧客」の選択肢に追加されます。登録した既存顧客は、指定した場合だけ使われます。
-              </s-text>
-              <div aria-live="polite">
-                {!searching && search.data?.message && (
-                  <s-banner tone="critical">{search.data.message}</s-banner>
-                )}
-                {!searching && search.data && !search.data.message && (
-                  <s-paragraph>
-                    {found.length === 0
-                      ? "該当するテスト顧客がいません。"
-                      : search.data.truncated
-                        ? `該当する顧客のうち${found.length}人を表示しています。検索語で絞り込んでください。`
-                        : `${found.length}人が該当しました。`}
-                  </s-paragraph>
-                )}
-              </div>
-            </s-stack>
+              shop={shop}
+            />
           </FormRow>
         </FormRows>
       </Card>
@@ -1259,7 +1194,11 @@ function OrderForm({
                 : "指定なし（注文生成時の日時）"}
             </ConditionRow>
             <ConditionRow label="テスト顧客">
-              {customer?.label ?? "自動で選択（注文ごとに別の顧客）"}
+              {customer ? (
+                <CustomerSummary customer={customer} />
+              ) : (
+                autoCustomerLabel
+              )}
             </ConditionRow>
             <ConditionRow label="配送先">
               {shippingAddress
@@ -1278,7 +1217,7 @@ function OrderForm({
             テスト注文でも、Shopify
             Flow・Webhook・外部アプリの設定によっては、通知・在庫の変更・出荷処理などが実行される場合があります。実際の出荷や意図しない通知を避けるため、連携先の設定を確認してください。
           </s-banner>
-          {customer?.registered && (
+          {customer?.kind === "registered" && (
             <s-banner tone="warning">
               テスト用に登録した既存顧客に、全件の注文を作成します。注文生成に伴い、顧客の住所録への住所の追加や既定の住所の変更、氏名が未設定の顧客への配送先の氏名の設定など、顧客の関連データが変更される場合があります。外部アプリやShopify
               Flowの設定によっては、顧客に通知が届く可能性があります。

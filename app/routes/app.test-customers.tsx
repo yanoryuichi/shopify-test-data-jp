@@ -21,24 +21,19 @@ import {
   registerTestCustomer,
   unregisterTestCustomer,
 } from "../db/test-customers.server";
+import { customerKindLabels, registrationNotice } from "../order-customers";
 import { adminUrl, formatRunTime } from "../run-status";
 import { readResourceLabels } from "../services/shopify/resource-labels.server";
 import { storeCustomerExists } from "../services/shopify/store-customers.server";
 import { authenticate } from "../shopify.server";
 import { developmentStoreAction } from "../store-write-action.server";
-import type {
-  action as searchAction,
-  StoreCustomerKind,
-} from "./app.test-customers_.search";
+import type { action as searchAction } from "./app.test-customers_.search";
 
 export { headers } from "../app-page.server";
 export { AppPageErrorBoundary as ErrorBoundary } from "../components/app-page-error";
 
 const customerIdSchema = v.pipe(v.string(), v.regex(customerGidPattern));
 const noStore = { "Cache-Control": "private, no-store" };
-
-const registrationNotice =
-  "テスト利用が許可された顧客のみ登録してください。ストア管理者・開発者・スタッフなどの関係者が所有し、テスト注文の生成先として使うことに同意した顧客が対象です。注文生成に伴い、顧客の住所録への住所の追加や既定の住所の変更など、顧客の関連データが変更される場合があります。";
 
 export async function loader({ request }: LoaderFunctionArgs) {
   const { admin, session } = await authenticate.admin(request);
@@ -126,12 +121,6 @@ export const action = developmentStoreAction(
     return result("テスト用の顧客として登録しました。", "success");
   },
 );
-
-const kindLabels = {
-  generated: { label: "アプリ生成", tone: "info" },
-  registered: { label: "登録済み", tone: "success" },
-  unregistered: { label: "未登録", tone: "neutral" },
-} as const satisfies Record<StoreCustomerKind, object>;
 
 function CustomerName({ id, name }: { id: string; name: string | null }) {
   const url = adminUrl("customers", id);
@@ -309,8 +298,8 @@ export default function TestCustomers() {
                       </s-table-cell>
                       <s-table-cell>{customer.email ?? "—"}</s-table-cell>
                       <s-table-cell>
-                        <s-badge tone={kindLabels[kind].tone}>
-                          {kindLabels[kind].label}
+                        <s-badge tone={customerKindLabels[kind].tone}>
+                          {customerKindLabels[kind].label}
                         </s-badge>
                       </s-table-cell>
                       <s-table-cell>

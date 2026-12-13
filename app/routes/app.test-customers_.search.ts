@@ -3,13 +3,12 @@ import * as v from "valibot";
 
 import { getRecordedCustomerIds } from "../db/generated-customers.server";
 import { getTestCustomerIds } from "../db/test-customers.server";
+import type { CustomerKind } from "../order-customers";
 import { searchStoreCustomers } from "../services/shopify/store-customers.server";
 import { authenticate } from "../shopify.server";
 
 const termSchema = v.pipe(v.string(), v.trim(), v.maxLength(254));
 const headers = { "Cache-Control": "private, no-store" };
-
-export type StoreCustomerKind = "generated" | "registered" | "unregistered";
 
 function failure(message: string, status: number) {
   return data(
@@ -29,7 +28,7 @@ export async function action({ request }: ActionFunctionArgs) {
     const result = await searchStoreCustomers(admin, term.output);
     const generated = new Set(getRecordedCustomerIds(session.shop));
     const registered = new Set(getTestCustomerIds(session.shop));
-    const kindOf = (id: string): StoreCustomerKind =>
+    const kindOf = (id: string): CustomerKind =>
       generated.has(id)
         ? "generated"
         : registered.has(id)

@@ -101,7 +101,7 @@ export function RunConditionRows({
               ? `${formatJstLabel(new Date(conditions.processedAt))}（全件同じ日時）`
               : "指定なし（注文生成時の日時）"}
           </ConditionRow>
-          <ConditionRow label="顧客">
+          <ConditionRow label="テスト顧客">
             {conditions.customerSelected
               ? "指定したテスト顧客"
               : "自動で選択（注文ごとに別の顧客）"}
