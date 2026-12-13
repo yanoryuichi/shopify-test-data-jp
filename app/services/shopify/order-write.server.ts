@@ -7,6 +7,7 @@ import type {
   OrderMetafield,
   OrderShippingLine,
 } from "../../db/schema";
+import type { OrderCustomer as CustomerChoice } from "../../order-customers";
 import type { ShippingAddressInput } from "../order-shipping-address.server";
 import {
   isAccessDenied,
@@ -382,33 +383,33 @@ const normalize = (value: string) =>
   value.normalize("NFKC").toLowerCase().replace(/\s/g, "");
 
 /**
- * Matches names and email addresses among the given customers only. Shopify is
- * queried by ID, so customers the app neither generated nor registered can
- * never be returned. Registered existing customers are marked in the label.
+ * Matches names and email addresses among the given customers only, from the
+ * position given by the cursor. Shopify is queried by ID, so customers the app
+ * neither generated nor registered can never be returned. The next cursor is
+ * the position of the first match not returned, so it is given only when one
+ * more customer matches.
  */
 export async function searchGeneratedCustomers(
   admin: AdminApiContext,
   ids: string[],
   term: string,
   registered: Set<string> = new Set(),
+  start = 0,
 ) {
   const needle = normalize(term);
-  const matches: { id: string; label: string; registered: boolean }[] = [];
-  for (
-    let offset = 0;
-    offset < ids.length && matches.length <= customerSearchLimit;
-    offset += 100
-  ) {
+  const matches: CustomerChoice[] = [];
+  let nextCursor: string | null = null;
+  scan: for (let offset = start; offset < ids.length; offset += 100) {
     const { data } = await read(
       admin,
       customerSearchQuery,
       customerSearchResponse,
       { ids: ids.slice(offset, offset + 100) },
     );
-    for (const node of data.nodes) {
+    for (const [index, node] of data.nodes.entries()) {
       if (!node) continue;
       const { firstName, lastName, displayName } = node;
-      const email = node.defaultEmailAddress?.emailAddress;
+      const email = node.defaultEmailAddress?.emailAddress ?? null;
       const candidates = [
         displayName,
         `${lastName ?? ""}${firstName ?? ""}`,
@@ -417,19 +418,20 @@ export async function searchGeneratedCustomers(
       ];
       if (!candidates.some((value) => normalize(value).includes(needle)))
         continue;
-      const name = familyFirstName(node) ?? displayName;
-      const label = email ? `${name}（${email}）` : name;
+      if (matches.length === customerSearchLimit) {
+        nextCursor = String(offset + index);
+        break scan;
+      }
       matches.push({
         id: node.id,
-        label: registered.has(node.id) ? `【登録顧客】${label}` : label,
-        registered: registered.has(node.id),
+        name: familyFirstName(node) ?? displayName,
+        email,
+        kind: registered.has(node.id) ? "registered" : "generated",
+        selectable: true,
       });
     }
   }
-  return {
-    customers: matches.slice(0, customerSearchLimit),
-    truncated: matches.length > customerSearchLimit,
-  };
+  return { customers: matches, nextCursor };
 }
 
 /** The customer's current default address ID; null without one. */

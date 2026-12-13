@@ -289,7 +289,7 @@ test("searches only available generated customers of the signed-in store", async
     target.authenticate();
     const request = new Request("https://test.example/app/orders/customers", {
       method: "POST",
-      body: new URLSearchParams({ term }),
+      body: new URLSearchParams({ term, filter: "target" }),
     });
     return (await searchCustomers({ request } as ActionFunctionArgs)).data;
   };
@@ -305,7 +305,13 @@ test("searches only available generated customers of the signed-in store", async
 
   respond();
   expect((await search("山田太郎")).customers).toEqual([
-    { id: ids[0], label: "山田 太郎（taro@example.com）", registered: false },
+    {
+      id: ids[0],
+      name: "山田 太郎",
+      email: "taro@example.com",
+      kind: "generated",
+      selectable: true,
+    },
   ]);
   expect(store.graphql.mock.calls[0][1]?.variables?.ids).toEqual(
     ids.slice(0, 2),
@@ -2682,7 +2688,7 @@ test("searches registered existing customers with generated ones and marks them"
   store.authenticate();
   const request = new Request("https://test.example/app/orders/customers", {
     method: "POST",
-    body: new URLSearchParams({ term: "" }),
+    body: new URLSearchParams({ term: "", filter: "target" }),
   });
   const result = (await searchCustomers({ request } as ActionFunctionArgs))
     .data;
@@ -2691,8 +2697,20 @@ test("searches registered existing customers with generated ones and marks them"
     customerIds[0],
   ]);
   expect(result.customers).toEqual([
-    { id: existingCustomer, label: "【登録顧客】鈴木 一郎", registered: true },
-    { id: customerIds[0], label: "鈴木 一郎", registered: false },
+    {
+      id: existingCustomer,
+      name: "鈴木 一郎",
+      email: null,
+      kind: "registered",
+      selectable: true,
+    },
+    {
+      id: customerIds[0],
+      name: "鈴木 一郎",
+      email: null,
+      kind: "generated",
+      selectable: true,
+    },
   ]);
 });
 

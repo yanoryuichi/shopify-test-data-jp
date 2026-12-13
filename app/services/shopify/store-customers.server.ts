@@ -7,11 +7,18 @@ import { familyFirstName } from "./resource-labels.server";
 const storeCustomerSearchQuery = `#graphql
   query StoreCustomerSearch(
     $first: Int!
+    $after: String
     $query: String
     $sortKey: CustomerSortKeys!
     $reverse: Boolean!
   ) {
-    customers(first: $first, query: $query, sortKey: $sortKey, reverse: $reverse) {
+    customers(
+      first: $first
+      after: $after
+      query: $query
+      sortKey: $sortKey
+      reverse: $reverse
+    ) {
       nodes {
         id
         firstName
@@ -19,6 +26,7 @@ const storeCustomerSearchQuery = `#graphql
         displayName
         defaultEmailAddress { emailAddress }
       }
+      pageInfo { hasNextPage endCursor }
     }
   }
 `;
@@ -40,7 +48,15 @@ const customerNode = v.object({
 });
 const searchResponse = v.object({
   errors,
-  data: v.object({ customers: v.object({ nodes: v.array(customerNode) }) }),
+  data: v.object({
+    customers: v.object({
+      nodes: v.array(customerNode),
+      pageInfo: v.object({
+        hasNextPage: v.boolean(),
+        endCursor: v.nullable(v.string()),
+      }),
+    }),
+  }),
 });
 const customerResponse = v.object({
   errors,
@@ -68,27 +84,32 @@ export function toCustomerSearchQuery(term: string) {
 
 /**
  * Searches every customer of the authenticated store by name or email; an
- * empty term lists the newest. Nothing is stored or logged.
+ * empty term lists the newest. A next page is read with the cursor of the
+ * previous one. Nothing is stored or logged.
  */
 export async function searchStoreCustomers(
   admin: AdminApiContext,
   term: string,
+  after?: string,
 ) {
   const query = toCustomerSearchQuery(term);
   const { data } = await read(admin, storeCustomerSearchQuery, searchResponse, {
-    first: storeCustomerSearchLimit + 1,
+    first: storeCustomerSearchLimit,
+    after: after ?? null,
     query,
     sortKey: query ? "RELEVANCE" : "CREATED_AT",
     reverse: !query,
   });
-  const nodes = data.customers.nodes;
+  const { nodes, pageInfo } = data.customers;
+  const nextCursor = pageInfo.hasNextPage ? pageInfo.endCursor : null;
   return {
-    customers: nodes.slice(0, storeCustomerSearchLimit).map((node) => ({
+    customers: nodes.map((node) => ({
       id: node.id,
       name: familyFirstName(node) ?? node.displayName,
       email: node.defaultEmailAddress?.emailAddress ?? null,
     })),
-    truncated: nodes.length > storeCustomerSearchLimit,
+    truncated: !!nextCursor,
+    nextCursor,
   };
 }
 
