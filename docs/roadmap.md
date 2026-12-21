@@ -18,7 +18,7 @@
 
 ## Phase 2: 開発基盤（完了）
 
-開始時の方針: MVPはWSL1のDebianで進める。コンテナが必要な場合はWSL2上のDocker Engineへの接続を試し、ボリュームを使った開発・検証が必要になった段階で開発環境をWSL2に移す。複数プロセスからのSQLiteへの書き込みの検証は、MVP終盤に必要になった時点で行う。[MVPの開発環境とDocker](development.md#mvpの開発環境とdocker)
+開始時の方針: MVPはWSL1のDebianで進める。コンテナが必要な場合はWSL2上のDocker Engineへの接続を試し、ボリュームを使った開発・検証が必要になった段階で開発環境をWSL2に移す。複数プロセスからのSQLiteへの書き込みの検証は、MVP終盤に必要になった時点で行う。[開発環境とDocker](development.md#開発環境とdocker)
 
 - [x] README、AGENTS.md、設計資料の初版をレビューし、`develop` に反映
 - [x] `origin/develop` を追跡するローカルの `develop` と、作業ブランチ `chore/dev-setup` を作成
@@ -297,7 +297,7 @@ MVP開発中は同じShopifyアプリ登録と開発ストアを使い、Fly.io�
   - 未検証: 作者と異なるShopifyアカウント・組織での構築、WSL1以外のOSでの起動（`npm run dev` を含む）、第三者のFly.io環境へのデプロイ。
 - [x] 公開用README・関連ドキュメントの整備（[#88](https://github.com/yanoryuichi/shopify-test-data-jp/issues/88)）
   - READMEを現行の実装に合わせて全面的に書き直し、機能、利用上の制限、公開状況、技術スタックを記載した。
-  - `AGENTS.md`、要件定義、アーキテクチャ、開発ガイドの古い記述を更新し、過去の経緯と現行仕様を区別した。`CHANGELOG.md` は公式テンプレートの変更履歴であることを明記して残した。
+  - `AGENTS.md`、要件定義、アーキテクチャ、開発ガイドの古い記述を更新し、過去の経緯と現行仕様を区別した。開発ガイドは現在のソースコードに対する手順書とし、過去のコードや検証の経緯の記述を除いた。`CHANGELOG.md` は公式テンプレートの変更履歴であることを明記して残した。
   - ロードマップの完了状況をIssue・PR・GitHub Actionsの記録と照合し、Phase 5・6と将来候補を整理した。
   - 2026年12月21日に、Markdownの相対リンクと見出しへのリンクに切れがないこと、`test`（`--pool=threads` で実行）・`lint`・`typecheck`・`build`・`git diff --check` の通過を確認した。アプリのコードと設定は変更していない。
   - 未検証: 資料・コード・GitHub上の記録に基づく確認で、実機での再検証は行っていない。外部リンクの到達確認と、GitHub上での表示確認も行っていない。

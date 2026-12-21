@@ -298,7 +298,7 @@ Shopify CLIが生成した公式React RouterテンプレートにはPrisma＋SQL
 
 WSL1 DebianのNode.js `26.14.0` で、一時DBと架空セッションを使って、保存・再読込・同一IDの更新・削除、ストア単位の検索と削除、DBを開き直した後の有効期限とリフレッシュトークンの保持を確認した。スコープ列だけを更新した後もトークン情報は保持された。実ストアでの認証・トークン更新・Webhook、DockerとFly.ioは未検証。
 
-単一プロセスでSQLiteを利用する。複数プロセスから同じDBに書き込む構成が必要になった段階で、WAL、`busy_timeout`、短いトランザクションを含めてロック競合を確認する。[MVPの開発環境とDocker](development.md#mvpの開発環境とdocker)
+単一プロセスでSQLiteを利用する。複数プロセスから同じDBに書き込む構成が必要になった段階で、WAL、`busy_timeout`、短いトランザクションを含めてロック競合を確認する。[開発環境とDocker](development.md#開発環境とdocker)
 
 ## ホスティング（MVP検証中）
 
