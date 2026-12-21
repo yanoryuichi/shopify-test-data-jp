@@ -2,8 +2,6 @@
 .aws
 .cache
 .codex
-.cursor
-.gemini
 .git
 .github
 .mcp.json
