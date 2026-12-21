@@ -283,6 +283,12 @@ MVP開発中は同じShopifyアプリ登録と開発ストアを使い、Fly.io�
   - `public/favicon.ico`（Remixのロゴ）を削除し、`THIRD_PARTY_NOTICES.md` を更新した。過去のコミットには残る。独自アイコンは[#97](https://github.com/yanoryuichi/shopify-test-data-jp/issues/97)で扱う。
   - 開発ストアでの検証注文の記載、ShopifyアプリのID、デプロイログのFly.ioのマシンIDとイメージ名は、秘密情報ではないため、ユーザーの判断により現状のまま公開可とした。履歴の書き換えと認証情報の変更は行っていない。
   - 未検証: 専用の秘密情報スキャナーは使用していない。
+- [ ] 第三者向けの環境構築手順・設定ファイルの整備（[#87](https://github.com/yanoryuichi/shopify-test-data-jp/issues/87)、作業ブランチで実施）
+  - [環境構築ガイド](setup.md)を追加した。第三者は `shopify.app.toml` を編集せず、`--client-id` で自分のアプリを指定して起動する。Fly.io用の設定ファイルには作者の環境専用であることを記載した。
+  - 2026年12月21日に、WSL1のDebianとNode.js 26.14.0で、変更前の `develop` を別ディレクトリに新規クローンし、`npm ci`、`npm run setup`、lint、typecheck、test（162件、threadsプール）、buildの通過を確認した。
+  - Shopify CLI 5.2.4のヘルプとソースで、`--client-id` が `client_id` だけを起動時に上書きすることを確認した。
+  - 同日、新規クローンから、作者のアプリとは別に登録したアプリと新しい開発ストアを使い、`npm run dev:wsl -- --client-id <Client ID>` で起動した。4つのスコープの自動付与、管理画面での表示、顧客1件の生成と削除をユーザーが確認した。検証用DBの記録でも、生成の完了と削除済みを照合した。注文・商品の生成はこの環境では確認していない。終了後の `git status` に差分はなく、アプリ登録と保護対象顧客データの設定の手順に、実際の画面との相違はなかった。
+  - 未検証: 作者と異なるShopifyアカウント・組織での構築、WSL1以外のOSでの起動（`npm run dev` を含む）、第三者のFly.io環境へのデプロイ。
 
 ## Phase 5: 将来候補（優先順位未確定）
 

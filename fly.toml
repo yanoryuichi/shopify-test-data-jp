@@ -1,3 +1,4 @@
+# 作者のFly.io環境専用。利用する場合は app を自分のアプリ名に変更する（docs/setup.md）。
 app = "testdata-jp-mvp"
 primary_region = "nrt"
 kill_signal = "SIGTERM"
