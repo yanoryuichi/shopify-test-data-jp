@@ -5,7 +5,7 @@ TestData JPの独自開発部分には [MIT License](LICENSE) を適用します
 ## Shopify App Template - React Router
 
 - 配布元: https://github.com/Shopify/shopify-app-template-react-router
-- 対象: 初回コミット `5e2c919` で取り込んだテンプレートのファイルと、それを変更したファイルのうちテンプレート由来の部分（`app/`、設定ファイル、`CHANGELOG.md`、`public/favicon.ico` など）
+- 対象: 初回コミット `5e2c919` で取り込んだテンプレートのファイルと、それを変更したファイルのうちテンプレート由来の部分（`app/`、設定ファイル、`CHANGELOG.md` など）
 - ライセンス: MIT License（以下は配布元の `LICENSE.md` の原文）
 
 ```text
@@ -18,7 +18,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-`public/favicon.ico` はテンプレートに付属するRemixのロゴです。Remixの名称とロゴはShopify Inc.の商標です。上記のライセンスは商標の使用を許諾するものではなく、このアプリとShopify Inc.との提携や同社による推奨を示すものでもありません。
+テンプレートに付属するRemixのロゴ（`public/favicon.ico`）は現在のファイルから削除しましたが、過去のコミットには含まれています。Remixの名称とロゴはShopify Inc.の商標です。上記のライセンスは商標の使用を許諾するものではなく、このアプリとShopify Inc.との提携や同社による推奨を示すものでもありません。
 
 ## Noto Sans JP Bold
 

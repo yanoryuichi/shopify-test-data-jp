@@ -277,6 +277,12 @@ MVP開発中は同じShopifyアプリ登録と開発ストアを使い、Fly.io�
     - `docs/ui-design/` のSVG: 外部画像の埋め込みやフォントの同梱はない。
     - npmパッケージ: リポジトリに含まれない。`package-lock.json` の記載では、本番依存はMIT、ISC、Apache-2.0、BSD系などの許諾型と、`caniuse-lite` のCC-BY-4.0だった。開発依存には `axe-core` のMPL-2.0がある。`@shopify/polaris-types`（開発時の型定義のみ）はライセンスの記載がないが、再配布していない。
   - 未検証: Dockerイメージやビルド成果物を第三者に配布する場合の、同梱パッケージとネイティブバイナリ（`@napi-rs/canvas` のSkiaなど）の表示条件。現在は配布していない。GitHubでのライセンスの自動判定は、既定ブランチの `develop` へのマージ後に確認する。法律の専門家による確認は受けていない。
+- [ ] 公開前の情報点検と整理（[#86](https://github.com/yanoryuichi/shopify-test-data-jp/issues/86)、作業ブランチで実施）
+  - 2026年12月21日に、現行ファイル、全ブランチのコミット履歴（110件）とPRの参照、Issue・PRの本文・コメント・レビュー・編集履歴、Actionsのログ（59件）を、パターン検索と文脈の確認で点検した。タグ・リリース・Actionsの成果物・添付画像はなかった。
+  - 認証情報、実在の顧客・取引先の情報、個人のメールアドレス、実ストアのドメインは見つからなかった。コミットのメールアドレスはGitHubのnoreplyである。
+  - `public/favicon.ico`（Remixのロゴ）を削除し、`THIRD_PARTY_NOTICES.md` を更新した。過去のコミットには残る。独自アイコンは[#97](https://github.com/yanoryuichi/shopify-test-data-jp/issues/97)で扱う。
+  - 開発ストアでの検証注文の記載、ShopifyアプリのID、デプロイログのFly.ioのマシンIDとイメージ名は、秘密情報ではないため、ユーザーの判断により現状のまま公開可とした。履歴の書き換えと認証情報の変更は行っていない。
+  - 未検証: 専用の秘密情報スキャナーは使用していない。
 
 ## Phase 5: 将来候補（優先順位未確定）
 
