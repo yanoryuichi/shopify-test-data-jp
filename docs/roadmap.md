@@ -37,7 +37,7 @@
 - [x] GitHub ActionsによるCIの構築（[#9](https://github.com/yanoryuichi/shopify-test-data-jp/issues/9)）。ワークフローと[実行手順](development.md#github-actionsによるprの品質チェック)を追加。成功と失敗検出の検証結果は [PR #26](https://github.com/yanoryuichi/shopify-test-data-jp/pull/26) に記録した。
 - [x] .gitignoreと.dockerignoreにSQLite関連ファイルを追加
 - [x] Dockerでマイグレーションとアプリ起動を確認。Fly.ioのリモートビルドで作成したイメージが、起動時のマイグレーションを経て稼働し、`/healthz` がHTTP 200を返した（#19）。ローカルのDockerでのアプリ起動は未検証
-- [ ] pnpm用設定の整理（保留、必要性は未確認）。npmパッケージ名は `test-data-jp` に設定済みで、テンプレート由来の `CHANGELOG.md` の扱いは #88 で整理した
+- [ ] pnpm用設定の整理（保留、必要性は未確認）。npmパッケージ名は `test-data-jp` に設定済みで、テンプレート由来の `CHANGELOG.md` は #88 で削除した
 
 変更前のテンプレート（`d770081`）では、Node.js 26.9.0 / npm 11.19.1で `npm run lint`、`npm run typecheck`、`npm run build` がすべて成功した。ビルド時にReact Router v8への移行に関する警告が出力された。
 
@@ -300,7 +300,7 @@ MVP開発中は同じShopifyアプリ登録と開発ストアを使い、Fly.io�
   - 未検証: 作者と異なるShopifyアカウント・組織での構築、WSL1以外のOSでの起動（`npm run dev` を含む）、第三者のFly.io環境へのデプロイ。
 - [x] 公開用README・関連ドキュメントの整備（[#88](https://github.com/yanoryuichi/shopify-test-data-jp/issues/88)）
   - READMEを現行の実装に合わせて全面的に書き直し、機能、利用上の制限、公開状況、技術スタックを記載した。
-  - `AGENTS.md`、要件定義、アーキテクチャ、開発ガイドの古い記述を更新し、過去の経緯と現行仕様を区別した。開発ガイドは現在のソースコードに対する手順書とし、過去のコードや検証の経緯の記述を除いた。アーキテクチャは機能別に再構成して現在の設計とその理由に絞り、ほかに残っていない検証記録は本資料の各項目に移した。`CHANGELOG.md` は公式テンプレートの変更履歴であることを明記して残した。
+  - `AGENTS.md`、要件定義、アーキテクチャ、開発ガイドの古い記述を更新し、過去の経緯と現行仕様を区別した。開発ガイドは現在のソースコードに対する手順書とし、過去のコードや検証の経緯の記述を除いた。アーキテクチャは機能別に再構成して現在の設計とその理由に絞り、ほかに残っていない検証記録は本資料の各項目に移した。`CHANGELOG.md` は公式テンプレートの変更履歴で、本アプリの履歴と誤解されやすいため削除した。
   - ロードマップの完了状況をIssue・PR・GitHub Actionsの記録と照合し、Phase 5・6と将来候補を整理した。
   - 2026年12月21日に、Markdownの相対リンクと見出しへのリンクに切れがないこと、`test`（`--pool=threads` で実行）・`lint`・`typecheck`・`build`・`git diff --check` の通過を確認した。アプリのコードと設定は変更していない。
   - 未検証: 資料・コード・GitHub上の記録に基づく確認で、実機での再検証は行っていない。外部リンクの到達確認と、GitHub上での表示確認も行っていない。

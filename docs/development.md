@@ -385,4 +385,4 @@ Shopify APIの作業では、AGENTS.mdの指示に従ってShopify AI Toolkitを
 
 ## ドキュメント管理
 
-READMEはアプリの概要・機能・公開状況、setup.mdは第三者向けの環境構築手順、AGENTS.mdはエージェントの指示、requirements.mdは仕様、ui-design.mdは画面と操作、architecture.mdは設計、development.mdは開発方法、roadmap.mdは進捗を記載する。仕様変更時は該当資料を更新する。CHANGELOG.mdは公式テンプレートの変更履歴として保存し、本アプリの変更は追記しない。
+READMEはアプリの概要・機能・公開状況、setup.mdは第三者向けの環境構築手順、AGENTS.mdはエージェントの指示、requirements.mdは仕様、ui-design.mdは画面と操作、architecture.mdは設計、development.mdは開発方法、roadmap.mdは進捗を記載する。仕様変更時は該当資料を更新する。

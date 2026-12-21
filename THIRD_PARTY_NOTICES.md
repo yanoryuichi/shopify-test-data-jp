@@ -5,7 +5,7 @@ TestData JPの独自開発部分には [MIT License](LICENSE) を適用します
 ## Shopify App Template - React Router
 
 - 配布元: https://github.com/Shopify/shopify-app-template-react-router
-- 対象: 初回コミット `5e2c919` で取り込んだテンプレートのファイルと、それを変更したファイルのうちテンプレート由来の部分（`app/`、設定ファイル、`CHANGELOG.md` など）
+- 対象: 初回コミット `5e2c919` で取り込んだテンプレートのファイルと、それを変更したファイルのうちテンプレート由来の部分（`app/`、設定ファイルなど）
 - ライセンス: MIT License（以下は配布元の `LICENSE.md` の原文）
 
 ```text
