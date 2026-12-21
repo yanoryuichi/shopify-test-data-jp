@@ -37,7 +37,7 @@
 - [x] GitHub ActionsによるCIの構築（[#9](https://github.com/yanoryuichi/shopify-test-data-jp/issues/9)）。ワークフローと[実行手順](development.md#github-actionsによるprの品質チェック)を追加。成功と失敗検出の検証結果は [PR #26](https://github.com/yanoryuichi/shopify-test-data-jp/pull/26) に記録した。
 - [x] .gitignoreと.dockerignoreにSQLite関連ファイルを追加
 - [x] Dockerでマイグレーションとアプリ起動を確認。Fly.ioのリモートビルドで作成したイメージが、起動時のマイグレーションを経て稼働し、`/healthz` がHTTP 200を返した（#19）。ローカルのDockerでのアプリ起動は未検証
-- [ ] pnpm用設定の整理（保留、必要性は未確認）。npmパッケージ名は `test-data-jp` に設定済みで、テンプレート由来の `CHANGELOG.md` は #88 で削除した
+- [x] npmパッケージ名を `test-data-jp` に設定。テンプレート由来の `CHANGELOG.md` は #88 で、pnpm用などの使っていない設定は #105 で削除した
 
 変更前のテンプレート（`d770081`）では、Node.js 26.9.0 / npm 11.19.1で `npm run lint`、`npm run typecheck`、`npm run build` がすべて成功した。ビルド時にReact Router v8への移行に関する警告が出力された。
 
@@ -287,7 +287,8 @@ MVP開発中は同じShopifyアプリ登録と開発ストアを使い、Fly.io�
     - `public/favicon.ico`: 配布元のテンプレートと一致するRemixのロゴ。テンプレートのMIT Licenseの対象だが、名称とロゴはShopify Inc.の商標のため、その旨を記載した。独自アイコンの作成は[#97](https://github.com/yanoryuichi/shopify-test-data-jp/issues/97)で扱う。
     - `docs/ui-design/` のSVG: 外部画像の埋め込みやフォントの同梱はない。
     - npmパッケージ: リポジトリに含まれない。`package-lock.json` の記載では、本番依存はMIT、ISC、Apache-2.0、BSD系などの許諾型と、`caniuse-lite` のCC-BY-4.0だった。開発依存には `axe-core` のMPL-2.0がある。`@shopify/polaris-types`（開発時の型定義のみ）はライセンスの記載がないが、再配布していない。
-  - 未検証: Dockerイメージやビルド成果物を第三者に配布する場合の、同梱パッケージとネイティブバイナリ（`@napi-rs/canvas` のSkiaなど）の表示条件。現在は配布していない。GitHubでのライセンスの自動判定は、既定ブランチの `develop` へのマージ後に確認する。法律の専門家による確認は受けていない。
+  - 2026年12月21日に、既定ブランチの `develop` へのマージ後、GitHubが「MIT License」と自動判定したことを確認した。
+  - 未検証: Dockerイメージやビルド成果物を第三者に配布する場合の、同梱パッケージとネイティブバイナリ（`@napi-rs/canvas` のSkiaなど）の表示条件。現在は配布していない。法律の専門家による確認は受けていない。
 - [x] 公開前の情報点検と整理（[#86](https://github.com/yanoryuichi/shopify-test-data-jp/issues/86)、[PR #102](https://github.com/yanoryuichi/shopify-test-data-jp/pull/102)）
   - 2026年12月21日に、現行ファイル、全ブランチのコミット履歴（110件）とPRの参照、Issue・PRの本文・コメント・レビュー・編集履歴、Actionsのログ（59件）を、パターン検索と文脈の確認で点検した。タグ・リリース・Actionsの成果物・添付画像はなかった。
   - 認証情報、実在の顧客・取引先の情報、個人のメールアドレス、実ストアのドメインは見つからなかった。コミットのメールアドレスはGitHubのnoreplyである。
@@ -306,6 +307,11 @@ MVP開発中は同じShopifyアプリ登録と開発ストアを使い、Fly.io�
   - ロードマップの完了状況をIssue・PR・GitHub Actionsの記録と照合し、Phase 5・6と将来候補を整理した。
   - 2026年12月21日に、Markdownの相対リンクと見出しへのリンクに切れがないこと、`test`（`--pool=threads` で実行）・`lint`・`typecheck`・`build`・`git diff --check` の通過を確認した。アプリのコードと設定は変更していない。
   - 未検証: 資料・コード・GitHub上の記録に基づく確認で、実機での再検証は行っていない。外部リンクの到達確認と、GitHub上での表示確認も行っていない。
+- [x] テンプレート由来の不要な設定ファイルの整理（[#105](https://github.com/yanoryuichi/shopify-test-data-jp/issues/105)）
+  - `pnpm-workspace.yaml`、`.eslintignore`、`.editorconfig`、Cursor用の `.cursor/mcp.json`、Gemini CLI用の `.gemini/` と、`package.json` のpnpm・Yarn・Bun用の項目（`pnpm`・`resolutions`・`trustedDependencies`）を削除した。`.prettierignore` と `.dockerignore` からも、対応する不要な行を除いた。
+  - `package-lock.json` を再生成しても差分がなく、依存関係は変わらない。Prettierの整形結果は、対象136ファイルで `.editorconfig` の削除前後とも同じだった。
+  - 2026年12月21日に、変更後のファイルを別ディレクトリにコピーし、`npm ci`・`lint`・`typecheck`・`test`（162件、`--pool=threads` で実行）・`build` が通過した。
+  - 未検証: `.dockerignore` の変更後のDockerビルド。
 - [ ] AI駆動開発とIssue・PRを活用した開発プロセスの紹介（[#89](https://github.com/yanoryuichi/shopify-test-data-jp/issues/89)）
 - [ ] GitHubリポジトリの一般公開（[#90](https://github.com/yanoryuichi/shopify-test-data-jp/issues/90)）
 
