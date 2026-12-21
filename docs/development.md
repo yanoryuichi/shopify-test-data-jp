@@ -2,22 +2,18 @@
 
 ## 確認済みの環境
 
-2026年11月の初期構築時点。
+2026年12月21日に作者の開発環境で確認した値。
 
 | 項目 | 値 |
 |---|---|
 | OS | WSL1 / Debian |
-| Node.js | 26.13.1 |
-| npm | 11.20.0 |
+| Node.js | 26.14.0 |
+| npm | 11.21.3 |
 | Git | 2.39.5 |
-| Shopify CLI | 5.1.0 |
-| GitHub CLI | 2.98.0（認証未設定、必須ではない） |
-| React Router | 7.18.2 |
-| React | package.jsonで ^18.3.1 |
-| TypeScript | package.jsonで ^5.9.3 |
-| Prisma | 初期テンプレートで6.19.3 |
+| Shopify CLI | 5.2.4 |
+| GitHub CLI | 2.98.0（Issue・PRの操作に使用。アプリの起動には不要） |
 
-開発・実行環境はNode.js 26系を前提とする。`package.json` の `engines.node` は `^26.0.0`、Dockerのビルド・実行イメージは `node:26-alpine` を使用する。実際の依存バージョンは `package-lock.json` を正とする。
+開発・実行環境はNode.js 26系を前提とする。`package.json` の `engines.node` は `^26.0.0`、Dockerのビルド・実行イメージは `node:26-alpine` を使用する。React Router、Drizzle ORMなどの依存パッケージのバージョンは `package.json` と `package-lock.json` を参照する。
 
 ## ローカル起動
 
@@ -40,9 +36,7 @@ npm run dev:wsl
 | `npm run dev:wsl` | `dev` にWSL1向けのHTTP/2トンネル指定（`TUNNEL_TRANSPORT_PROTOCOL=http2`）を追加 |
 | `npm run dev:clean` | `shopify app dev clean --config shopify.app.toml` で開発ストアのプレビューを解除 |
 
-`shopify.app.toml` はローカル開発専用で、Shopifyにリリースしない。`application_url` と `redirect_urls` の `example.com` はテンプレートの仮の値で、`automatically_update_urls_on_dev = true` により開発プレビューではトンネルのURLに置き換わる。この設定をリリースすると、Shopify管理画面でアプリが開けなくなる（[復旧手順](#examplecomが表示された場合の復旧)）。
-
-初期確認に使用した開発ストアでは、公式テンプレートの表示、商品生成（Yellow Snowboard）、Webhook受信を確認した。テンプレートの生成時点で初回コミット `5e2c919` を作成し、mainにpush済み。
+`shopify.app.toml` はローカル開発専用で、Shopifyにリリースしない。`application_url` と `redirect_urls` の `example.com` は仮の値で、`automatically_update_urls_on_dev = true` により開発プレビューではトンネルのURLに置き換わる。この設定をリリースすると、Shopify管理画面でアプリが開けなくなる（[復旧手順](#examplecomが表示された場合の復旧)）。
 
 ### SQLiteの初期化と復旧
 
@@ -90,7 +84,7 @@ Shopify側の設定リリースとFly.ioへのアプリのデプロイは別の�
 
 ### example.comが表示された場合の復旧
 
-Fly.io上のアプリは稼働しているのに、Shopify管理画面でアプリを開くとexample.comの案内が表示される場合は、ローカル用の `shopify.app.toml` の設定がリリースされたと考えられる。2026年12月12日の発生時は、Fly.io向け設定の再リリース（手順3）で正常表示に戻った。
+Fly.io上のアプリは稼働しているのに、Shopify管理画面でアプリを開くとexample.comの案内が表示される場合は、ローカル用の `shopify.app.toml` の設定がリリースされたと考えられる。次の手順でFly.io向けの設定を再リリースする。
 
 1. `curl -fsS https://testdata-jp-mvp.fly.dev/healthz` でFly.io上のアプリが稼働していることを確認する。
 2. Dev Dashboardのバージョン履歴で、最新のアクティブなバージョンのアプリURLを確認する。
@@ -101,24 +95,24 @@ Fly.io上のアプリは稼働しているのに、Shopify管理画面でアプ�
 
 - 生成した顧客・注文は生成した環境で削除する。Fly.ioの確認時は、生成・履歴表示・削除を済ませてからローカルに戻る。Webhookは承認された開発ストアの操作で確認する。
 - 無通信で停止した後、管理画面を開いて自動起動し、再起動前の履歴が残ることを確認する。回復の確認時は、許可されたテストデータの生成中に `fly machine stop <Machine ID>` を実行し、再アクセス後に処理が回復することとShopify上で重複がないことを照合する。書き込み結果が不明だった対象の扱いは既存の回復処理に従う。
-- バックアップ復元は実トークンを入れていない検証用DBで一度行う。`better-sqlite3` の `Database#backup` で検証用DBをバックアップし、別パスにコピーして `SQLITE_DB_PATH` を指定する。`npm run setup` と `PRAGMA integrity_check` を実行し、投入したセッション・生成履歴のテストレコードを読み出せることを確認する。
-- MVP開発中は定期バックアップを設定しない。DBを失った場合は新規DBを初期化して再認証する。Shopifyに生成済みデータが残っている場合は、対象を確認して管理画面から片付ける。起動時のマイグレーションが失敗した場合は、ログと `SQLITE_DB_PATH` を確認し、移行を修正して再デプロイする。新規DBでの再開を選ぶ場合は `/data` 内の別パスを指定する。
+- バックアップ復元の確認は、実トークンを入れていない検証用DBで行う。`better-sqlite3` の `Database#backup` で検証用DBをバックアップし、別パスにコピーして `SQLITE_DB_PATH` を指定する。`npm run setup` と `PRAGMA integrity_check` を実行し、投入したセッション・生成履歴のテストレコードを読み出せることを確認する。
+- MVP検証環境では定期バックアップを設定しない。DBを失った場合は新規DBを初期化して再認証する。Shopifyに生成済みデータが残っている場合は、対象を確認して管理画面から片付ける。起動時のマイグレーションが失敗した場合は、ログと `SQLITE_DB_PATH` を確認し、移行を修正して再デプロイする。新規DBでの再開を選ぶ場合は `/data` 内の別パスを指定する。
 
 ### GitHub Actionsからのデプロイ
 
-アプリ単位のFlyデプロイトークンを期限付きで発行し、GitHub Actionsのシークレット `FLY_API_TOKEN` に登録する。ワークフローが `develop` に入った後、Actionsの **Deploy to Fly.io** を `develop` から手動起動する。実行後にMachine数、ヘルスチェック、アプリの動作を確認する。このワークフローは `npm run deploy:flyio` と同じオプションでFly.io側だけを更新する。Shopify側のアプリ設定を変更するときは別途 `npm run deploy:shopify` でリリースする。[Fly.ioのGitHub Actions連携](https://docs.fly.io/launch/continuous-deployment-with-github-actions)
+アプリ単位のFlyデプロイトークンを期限付きで発行し、GitHub Actionsのシークレット `FLY_API_TOKEN` に登録する。Actionsの **Deploy to Fly.io** を `develop` から手動起動する。実行後にMachine数、ヘルスチェック、アプリの動作を確認する。このワークフローは `npm run deploy:flyio` と同じオプションでFly.io側だけを更新する。Shopify側のアプリ設定を変更するときは別途 `npm run deploy:shopify` でリリースする。[Fly.ioのGitHub Actions連携](https://docs.fly.io/launch/continuous-deployment-with-github-actions)
 
 ### WSL1のトンネル問題
 
-標準の `shopify app dev` ではCloudflare Tunnelの起動に失敗した。詳細ログに `quic: transport closed: invalid IPTOS size` が出力された。HTTP/2指定により起動に成功したため、WSL1では上記のコマンドを使用する。WSL2移行やOS設定変更は現時点で不要。
+WSL1では、標準の `shopify app dev` を使うとCloudflare Tunnelの起動に失敗し、詳細ログに `quic: transport closed: invalid IPTOS size` が出力される。トンネルにHTTP/2を指定する `npm run dev:wsl` を使用する。WSL2への移行やOSの設定変更は不要。
 
-`npm run dev:wsl` は `TUNNEL_TRANSPORT_PROTOCOL=http2 shopify app dev --config shopify.app.toml` を実行する。通常の起動には `npm run dev` を使う。
+`npm run dev:wsl` は `TUNNEL_TRANSPORT_PROTOCOL=http2 shopify app dev --config shopify.app.toml` を実行する。WSL1以外では `npm run dev` を使う。
 
 開発サーバー再起動後、開いていたアプリ画面からの遷移で `trycloudflare.com` の HTTP 530 が出た場合は、CLIの `Ready, watching for changes in your app` を確認し、Shopify管理画面のアプリ一覧から開き直す。530が続く場合は、レスポンスに含まれるCloudflareの1XXXエラーコードを確認する。[CloudflareのHTTP 530の説明](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-530/)
 
-### MVPの開発環境とDocker
+### 開発環境とDocker
 
-Shopifyアプリの開発とコーディングエージェントの実行は、引き続きWSL1のDebianで行う。MVPの実装中は起動・認証・Webhookなどの基本動作を確認する。複数プロセスからのSQLiteへの書き込みなど、並行動作の検証はMVP終盤に、その構成が必要になった時点で行う。
+Shopifyアプリの開発とコーディングエージェントの実行は、WSL1のDebianで行う。アプリは単一プロセスでSQLiteを使用する。複数プロセスから書き込む構成に変える場合は、並行動作を検証する。
 
 コンテナが必要になったら、WSL2上のDocker EngineにWSL1のDocker CLIから `DOCKER_HOST` を指定して接続する構成を試す。接続にはSSHを使える。この環境での接続は未検証。bind mountのパスはDocker Engineが動くホストを基準に解決される。開発ディレクトリのbind mountやボリュームを使った開発・検証が必要になった段階で、開発環境をWSL2に移す。[Dockerのリモート接続](https://docs.docker.com/engine/security/protect-access/)・[bind mountの仕様](https://docs.docker.com/engine/storage/bind-mounts/)
 
@@ -128,11 +122,11 @@ CLIの `p` はWindowsの意図しないブラウザを開くことがある。�
 
 ### 停止と確認
 
-CLIで `q` または `Ctrl+C` を押し、`git status` を確認する。開発時に作成されたサンプル商品はストアに残り得る。
+CLIで `q` または `Ctrl+C` を押し、`git status` を確認する。生成したテストデータは、生成履歴から削除するまでストアに残る。
 
 ## Git運用
 
-リポジトリは `git@github.com:yanoryuichi/shopify-test-data-jp.git`。初期はPrivateで運用。既存のSSH接続で認証できることを確認済み。ローカルのコミット情報は設定済み。個人のメールアドレスや他アカウントの情報を資料に記載する必要はない。
+リポジトリは `git@github.com:yanoryuichi/shopify-test-data-jp.git`。個人のメールアドレスや他アカウントの情報を資料に記載する必要はない。
 
 `main` はリリース用の安定版、`develop` は開発の基点とする。作業ブランチは最新の `develop` から作成する。PRのマージ先は原則 `develop` とし、`main` へのマージはリリース時に行う。
 
@@ -141,14 +135,14 @@ CLIで `q` または `Ctrl+C` を押し、`git status` を確認する。開発�
 ```bash
 git fetch origin
 git switch -c develop --track origin/develop
-git switch -c docs/3-issue-workflow
+git switch -c <ラベル名>/<Issue番号>-<作業内容>
 git status
 git diff
 ```
 
 ローカルに `develop` がある場合は、`git switch develop` と `git merge --ff-only origin/develop` で同期してから作業ブランチを作成する。
 
-コミット前に差分、秘密情報、生成物を確認する。初回テンプレートに行末空白の警告が1件あるが、初期状態を保存する目的で未修正。
+コミット前に差分、秘密情報、生成物を確認する。
 
 ### GitHub Issuesによるタスク管理
 
@@ -202,7 +196,7 @@ Issue Typeを正式なタスク分類とする。AIチャットサービスのGi
 
 #### `gh api` によるType・Fieldsの確認と変更
 
-このリポジトリの設定は個人アカウントに属する。前回の検証ではTypeとフィールドの定義一覧がHTTP 403を返し、GitHub CLIの認証に `read:user` を追加した後、両方の一覧を取得できた。スコープ追加はユーザーの承認を得て実施する。
+このリポジトリの設定は個人アカウントに属する。Typeとフィールドの定義一覧の取得には、GitHub CLIの認証に `read:user` スコープが必要で、不足しているとHTTP 403が返る。スコープの追加はユーザーの承認を得て実施する。
 
 ```bash
 gh auth refresh -h github.com -s read:user
@@ -223,11 +217,11 @@ gh api "${headers[@]}" "$issue_path" --jq '{number,state,status,type,labels,body
 gh api "${headers[@]}" --paginate "$issue_path/issue-field-values"
 ```
 
-Typeだけの更新は `PATCH` に `type` の名前を送る。Issue #5では `-f type=Research` で更新し、Order 10、Priority High、Effort Mediumを含む既存項目の維持を確認した。
+Typeだけの更新は `PATCH` に `type` の名前を送る。例: `-f type=Research`。フィールド値など、ほかの項目は維持される。
 
-フィールド値の `PATCH` では、送信する配列が既存値を置き換える挙動をIssue #20で確認した。既存値のあるIssueでは、直前のGETで取得した値から更新後の全フィールドを組み立てる。維持対象の値も含めて送信できることを確認し、更新対象だけの配列や空配列による上書きを避ける。名前と型で定義を照合して `field_id` を取得し、Number型は数値、単一選択は選択肢名を文字列で送る。Type・Fieldsの更新リクエストにはStatus、State、本文、Labelを含めず、更新後のGETでこれらと他のフィールド値を照合する。
+フィールド値の `PATCH` では、送信する配列が既存値をすべて置き換える。たとえばPriorityだけを送ると、設定済みのOrderは外れる。既存値のあるIssueでは、直前のGETで取得した値から更新後の全フィールドを組み立てる。維持対象の値も含めて送信できることを確認し、更新対象だけの配列や空配列による上書きを避ける。名前と型で定義を照合して `field_id` を取得し、Number型は数値、単一選択は選択肢名を文字列で送る。Type・Fieldsの更新リクエストにはStatus、State、本文、Labelを含めず、更新後のGETでこれらと他のフィールド値を照合する。
 
-以下の例はIssue #20のフィールド値を全置換する。対象・操作の承認を得て実行する。Order・Priority・Effort以外の値がある場合は、保持する値を送信配列に含めるか、更新を中断する。この例は全ページの取得に失敗した場合や、3項目以外の値が見つかった場合に、書き込み前に停止する。全ページの値の集計には `jq` コマンドを使う。`gh api` の `--slurp` は `--jq`・`--template` と併用できないため、`--slurp` の出力をパイプで `jq` に渡す。`pipefail` により、`gh api` の失敗もパイプラインの失敗として扱う。
+以下の例は、`issue_number` で指定したIssueのTypeを更新し、フィールド値を全置換する。番号と値は対象に合わせて変更する。対象・操作の承認を得て実行する。Order・Priority・Effort以外の値がある場合は、保持する値を送信配列に含めるか、更新を中断する。この例は全ページの取得に失敗した場合や、3項目以外の値が見つかった場合に、書き込み前に停止する。全ページの値の集計には `jq` コマンドを使う。`gh api` の `--slurp` は `--jq`・`--template` と併用できないため、`--slurp` の出力をパイプで `jq` に渡す。`pipefail` により、`gh api` の失敗もパイプラインの失敗として扱う。
 
 ```bash
 (
@@ -258,11 +252,7 @@ JSON
 )
 ```
 
-Issue #20ではType DocsとOrder 5を設定した後に、Priorityだけを送るとOrderが外れることを再取得で確認した。全3フィールドをJSONで送信し、Order 5、Priority High、Effort Lowを確認した。Type Docs、Label `docs`、本文、コメント、`open` / `Backlog` も照合した。フィールド値専用エンドポイントの `POST` と `PUT` による書き込みは未検証。[フィールド値の追加・置換](https://docs.github.com/en/rest/issues/issue-field-values?apiVersion=2026-03-10#add-issue-field-values-to-an-issue)・[GitHub CLIのgh apiリファレンス](https://cli.github.com/manual/gh_api)
-
-既存16件（#3、#5〜#19）ではTypeとLabelの一致を確認した。#5〜#19のOrderは10〜150を10刻みで設定し、#3のOrderと `closed` / `Done` を維持した。全16件についてState、Status、Priority、Effort、本文、コメント、Labelの維持を再取得で確認した。
-
-2026年12月9日に [Issue #60](https://github.com/yanoryuichi/shopify-test-data-jp/issues/60) で、`--slurp` と `--jq` の併用がGitHub CLI 2.98.0で `the --slurp option is not supported with --jq or --template` となり、終了コード1で停止することを確認した。`| jq` に渡す修正後の手順では、#60のOrder以外の値を0件と判定した。存在しないIssueを指定した場合は、書き込み前に終了コード1で停止した。この場合は `pipefail` がなくても `jq` のエラーで停止したため、`pipefail` 単独の効果は未検証。#60には既存値がOrderだけだったため、Order 215だけを送信してOrder 215を同じ値で上書きした。更新後のGETでOrder 215、Type Docs、Label `docs`、本文、コメント0件、`open` / `In progress` の維持を確認した。Type・Priority・Effortの更新は行っていない。
+更新にはフィールド値専用エンドポイント（`POST`・`PUT`）を使わない。書き込みの動作を確認していないためである。[フィールド値の追加・置換](https://docs.github.com/en/rest/issues/issue-field-values?apiVersion=2026-03-10#add-issue-field-values-to-an-issue)・[GitHub CLIのgh apiリファレンス](https://cli.github.com/manual/gh_api)
 
 #### Issue Statusesの運用
 
@@ -312,9 +302,7 @@ gh api --method PATCH -H 'Accept: application/vnd.github+json' -H "$api_version"
   --jq '{number,state,status}'
 ```
 
-2026年11月29日に [Issue #3](https://github.com/yanoryuichi/shopify-test-data-jp/issues/3) で検証した。一覧で7種類を取得し、変更前は `Backlog` だった。`Todo`、`In progress` の順で更新し、各更新後のGETで指定したStatusと `state: open` を確認した。
-
-#3は [PR #4](https://github.com/yanoryuichi/shopify-test-data-jp/pull/4) 作成時に `In review`、マージ時に `Done` へ自動遷移し、クローズされた。自動遷移は [Issue #20](https://github.com/yanoryuichi/shopify-test-data-jp/issues/20) に記録された確認結果で、今回のAPI取得でもPRのマージと#3の `closed` / `Done` を確認した。#20では `Backlog` → `Todo` → `In progress` をAPIで更新し、各段階で `open` とType・Fields・Labelの維持を確認した。
+PRの作成時に `In review`、マージ時に `Done` へ自動遷移し、Issueはクローズされる。遷移後のStatusとStateは取得コマンドで確認する。
 
 #### Repository Boards
 
@@ -330,13 +318,11 @@ gh api --method PATCH -H 'Accept: application/vnd.github+json' -H "$api_version"
 6. カードの表示項目をIssue番号、タイトル、Type、Order、Priority、Effortに設定し、Labelを非表示にしてViewを保存する。
 7. 保存した `Development Board` を開き、Statusごとに列が表示されることを確認する。通常の列はOrderの昇順、例外の `Done` 列は最近完了した順に並ぶ。
 
-初期設定ではユーザーがプライベートViewの表示と、[Issue #3](https://github.com/yanoryuichi/shopify-test-data-jp/issues/3) の `In progress` 列への表示を確認した。[Issue #20](https://github.com/yanoryuichi/shopify-test-data-jp/issues/20) の報告では、上記の最新設定でOrder昇順の表示も確認済み。
-
 ## コーディングとテスト
 
 - TypeScriptの型を活用し、不要なanyや型アサーションを避ける。
 - サーバー専用コードは `.server.ts` 等で明確に分け、認証情報がクライアントに混入しないようにする。
-- 外部入力をValibotで検証する（導入後）。HTMLフォーム由来の文字列を数値へ変換する際は欠損・空文字・不正値を扱う。
+- 外部入力をValibotで検証する。HTMLフォーム由来の文字列を数値へ変換する際は欠損・空文字・不正値を扱う。
 - 生成ロジックは純粋関数に近づけ、乱数シードを使った再現性を検討する。
 - Shopify APIアクセスはサービスに集約し、GraphQL errorsとuserErrors、通信失敗を区別する。
 - UIは日本語、コード識別子は英語を基本とする。ESLintとPrettierの既存設定は当面維持する。
@@ -364,47 +350,18 @@ PRの **Checks** タブにある **Quality checks** で結果を確認する。�
 
 `npm test` は `tests/` 配下の `*.test.ts` を Node.js 環境で一度実行する。開発中は `npm run test:watch` で変更を監視できる。テスト用の `vitest.config.ts` を使うため、アプリの起動やストアの認証情報は不要。
 
-- 入力検証とデータ生成は、実際の Valibot と Faker.js を使って直接テストする。現在の代表テストは、下記の件数検証例の境界値と、日本語の氏名・都道府県の生成を固定シードで再現できることを確認する。アプリに生成処理を実装したら、その実装をテストから呼び出す。
+- 入力検証とデータ生成は、実際の Valibot と Faker.js を使って直接テストする。件数検証の境界値、日本語の氏名・都道府県の生成の再現性に加え、顧客・商品・注文の生成、複製、削除、Webhookなどの実装をテストから呼び出して確認する。
 - Shopify APIなどの外部サービスに依存する処理は、サービスとの境界でレスポンスをモックする。必要に応じて成功・APIエラー・通信失敗を再現し、テストごとにモックを初期化する。DBが必要なテストでは、テスト専用のインメモリSQLiteまたは一時DBを使う。
 - 固定のテストデータには架空のストア識別子や予約済みドメインのメールアドレスを使う。Gmail・Microsoftの個人向けメールの別名生成のテストは `foo@gmail.com` などの見本を使い、Shopify APIを模擬する。Faker.js の結果を比較する場合はテスト内でシードを設定し、特定の氏名に依存せず、形式や再現性を確認する。
 
-機能の実装に合わせて、生成件数・境界値・架空メール・ストア分離・ジョブ排他・部分失敗・削除対象制限をテストする。実際のShopify APIを変更する結合テストは専用開発ストアに限定し、対象・副作用を確認する。
+機能を追加・変更するときは、生成件数・境界値・架空メール・ストア分離・ジョブ排他・部分失敗・削除対象制限をテストする。実際のShopify APIを変更する結合テストは専用開発ストアに限定し、対象・副作用を確認する。
 
-### 入力検証と日本向けテストデータの利用例
+### 入力検証と日本向けテストデータ
 
-以下はローカルで実行できる利用例。実際の生成件数上限は生成条件の設計時に決める。
-
-```js
-import * as v from "valibot";
-
-const countSchema = v.pipe(
-  v.string(),
-  v.trim(),
-  v.regex(/^[0-9]+$/),
-  v.transform(Number),
-  v.safeInteger(),
-  v.minValue(1),
-);
-
-const form = new FormData();
-form.set("count", "10");
-const result = v.safeParse(countSchema, form.get("count"));
-// result.success が true のとき result.output は数値の 10
-```
-
-フォーム項目の欠損、空文字、負数、小数、数字以外の文字列、安全な整数の範囲外は検証エラーになる。
-
-```js
-import { fakerJA } from "@faker-js/faker";
-
-const fullName = fakerJA.person.fullName();
-const prefecture = fakerJA.location.state();
-const exampleEmail = "testdata-1@example.com";
-```
-
-- サーバー側の生成処理で日本語ロケール `fakerJA` を使う。氏名は偶然一致する場合があり、一部の項目には英語のデータが使われる。
-- メールは `example.com` などの予約済みドメインを固定し、アプリ側で同じストア内の一意性を確保する。例の固定文字列は形式の見本。メールの一意性と通知抑制は顧客生成の実装時に検証する。
-- 電話番号は原則省略する。住所は必要な場合に日本の形式を使い、実在する個人宅を避ける方法を顧客生成の設計時に決める。
+- 件数などの入力はValibotのスキーマで検証し、画面とサーバーで共有する。顧客の件数は `app/customer-generation.ts` の `customerCountSchema` で、欠損、空文字、小数、数字以外の文字列、1〜10の範囲外を検証エラーにする。
+- 氏名は日本語ロケール `fakerJA` で生成する（`app/services/customer-test-data.server.ts`、`app/services/order-shipping-address.server.ts`）。氏名は実在の人物と偶然一致する場合がある。
+- メールアドレスは `app/customer-generation.ts` の `customerRunEmail` で、実行IDと連番から一意に作る。既定は予約済みドメインの `example.com`、利用者が選んだ場合は指定したアドレスの別名とする。
+- 電話番号は省略する。住所は郵便番号に対応する町域までとし、番地を省略して「テスト用・配送不可」と明記する。
 
 [Valibot の `safeParse`](https://valibot.dev/api/safeParse/)・[Faker のロケール](https://fakerjs.dev/guide/localization.html)・[予約済みドメイン（RFC 2606）](https://datatracker.ietf.org/doc/html/rfc2606)・[生成データの要件](requirements.md#生成データ)
 
@@ -416,7 +373,7 @@ const exampleEmail = "testdata-1@example.com";
 - https://shopify.dev/docs/apps/build/ai-toolkit
 - https://github.com/Shopify/shopify-app-template-react-router
 
-公式テンプレートのAGENTS.mdにあるShopify AI Toolkit利用指示を維持する。コーディングエージェント（現在はCodex CLIが中心）で開発し、CLAUDE.mdは `@AGENTS.md` の参照を維持する。エージェントホストへのツール導入はユーザーの事前承認を得る。認証情報はコミットしない。
+Shopify APIの作業では、AGENTS.mdの指示に従ってShopify AI Toolkitを使用する。Codex CLI、Claude Codeなどのコーディングエージェントで開発し、CLAUDE.mdは `@AGENTS.md` の参照を維持する。エージェントホストへのツール導入はユーザーの事前承認を得る。認証情報はコミットしない。
 
 ## ライセンス管理
 
@@ -428,4 +385,4 @@ const exampleEmail = "testdata-1@example.com";
 
 ## ドキュメント管理
 
-READMEは概要と起動手順、setup.mdは第三者向けの環境構築手順、AGENTS.mdはエージェントの指示、requirements.mdは仕様、architecture.mdは設計、development.mdは開発方法、roadmap.mdは進捗を記載する。仕様変更時は該当資料を更新する。既存のCHANGELOG.mdは公式テンプレート由来のため後日整理する。元のREADMEはGitの初回コミットから参照できる。
+READMEはアプリの概要・機能・公開状況、setup.mdは第三者向けの環境構築手順、AGENTS.mdはエージェントの指示、requirements.mdは仕様、ui-design.mdは画面と操作、architecture.mdは設計、development.mdは開発方法、roadmap.mdは進捗を記載する。仕様変更時は該当資料を更新する。

@@ -8,7 +8,7 @@ Use the [Shopify AI Toolkit](https://shopify.dev/docs/apps/build/ai-toolkit) for
 
 ## プロジェクトの目的
 
-開発環境には、開発環境のためのデータを。日本向けのテストデータを生成し、個人情報保護と開発効率の両立を支援する。特定の事故や他社の手法を批判する表現は使用しない。
+日本向けのテストデータを生成し、個人情報保護と開発効率の両立を支援する。特定の事故や他社の手法を批判する表現は使用しない。
 
 ## 作業前に参照する資料
 
@@ -26,7 +26,7 @@ Use the [Shopify AI Toolkit](https://shopify.dev/docs/apps/build/ai-toolkit) for
 - TypeScript、React Router Framework Mode、Polaris Web Componentsを使用する。独立したREST API、Express/Fastify、Next.jsは当面導入しない。
 - Loader/Actionを薄く保ち、ビジネスロジック、Shopify APIアクセス、データ生成、DBアクセスを分離する。
 - Shopify公式SDKで認証し、ストアの識別は認証済みセッションから行う。クライアント入力だけで対象ストアを決定しない。
-- Drizzle ORM、SQLite、Valibot、Faker.js、Vitestを採用予定。現在はPrismaの公式テンプレートであるため、移行作業を独立させる。
+- DBはDrizzle ORMとSQLite（better-sqlite3）、入力検証はValibot、データ生成はFaker.js、テストはVitestを使用する。スキーマの変更時はDrizzle Kitでマイグレーションを生成する。
 - 日本語UIを基本とし、識別子は英語を使用する。既存スタイルに従い、不必要な依存関係・抽象化を増やさない。
 - Shopify APIのバージョン、権限、入力型、制限は公式資料で確認する。サンプルコードや推測だけで実装しない。
 
