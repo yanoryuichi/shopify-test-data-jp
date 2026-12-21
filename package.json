@@ -1,6 +1,7 @@
 {
   "name": "test-data-jp",
   "private": true,
+  "license": "MIT",
   "scripts": {
     "build": "react-router build",
     "dev": "shopify app dev --config shopify.app.toml",

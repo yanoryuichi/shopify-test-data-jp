@@ -266,6 +266,18 @@ MVP開発中は同じShopifyアプリ登録と開発ストアを使い、Fly.io�
   - 最終的に `test`（162件、`--pool=threads` で実行）・`lint`・`typecheck`・`build`・`git diff --check` が通過した。ダイアログの開閉・キャンセル・選択の保持・登録の画面操作は自動テストの対象外である。変更内容はIssue #80 にコメントした。
   - 2026年12月13日に、ユーザーが開発サーバー（開発ストア）で画面を確認し、網羅的ではないがおおむね問題ないとの結果だった。確認した項目の内訳は記録していない。ローカルSQLiteの読み取り専用の確認で、確認中にテスト顧客の登録が1件記録されていた（ダイアログからの登録と考えられる）。実装後の注文生成の記録はなく、新しいUIで指定した顧客での注文の生成（確認ダイアログと生成した注文の顧客の一致、複製、自動選択の回帰）は、開発ストアでは未確認（自動テストで確認）。
 
+## GitHub一般公開準備
+
+- [ ] MIT Licenseの適用と第三者ライセンスの確認（[#85](https://github.com/yanoryuichi/shopify-test-data-jp/issues/85)、作業ブランチで実施）
+  - `LICENSE`（`Copyright (c) 2026 Ryuichi`）と `THIRD_PARTY_NOTICES.md` を追加し、`package.json` と `package-lock.json` に `"license": "MIT"` を設定した。`package.json` の `private: true` はnpmへの誤公開を防ぐため維持した。
+  - 2026年12月21日に次を確認した。リポジトリでソースコードを配布する範囲では、ライセンス上の未解決事項はない。
+    - Shopify公式テンプレート: MIT License。取り込み時のファイルに `LICENSE.md` が含まれていなかったため、配布元の著作権表示と許諾文を `THIRD_PARTY_NOTICES.md` に転記した。
+    - Noto Sans JP Bold: SIL Open Font License 1.1。フォントとライセンス文は配布元と一致し、無改変である。ライセンス文に含まれない著作権表示は、フォントのメタデータから `THIRD_PARTY_NOTICES.md` に記載した。
+    - `public/favicon.ico`: 配布元のテンプレートと一致するRemixのロゴ。テンプレートのMIT Licenseの対象だが、名称とロゴはShopify Inc.の商標のため、その旨を記載した。独自アイコンの作成は[#97](https://github.com/yanoryuichi/shopify-test-data-jp/issues/97)で扱う。
+    - `docs/ui-design/` のSVG: 外部画像の埋め込みやフォントの同梱はない。
+    - npmパッケージ: リポジトリに含まれない。`package-lock.json` の記載では、本番依存はMIT、ISC、Apache-2.0、BSD系などの許諾型と、`caniuse-lite` のCC-BY-4.0だった。開発依存には `axe-core` のMPL-2.0がある。`@shopify/polaris-types`（開発時の型定義のみ）はライセンスの記載がないが、再配布していない。
+  - 未検証: Dockerイメージやビルド成果物を第三者に配布する場合の、同梱パッケージとネイティブバイナリ（`@napi-rs/canvas` のSkiaなど）の表示条件。現在は配布していない。GitHubでのライセンスの自動判定は、既定ブランチの `develop` へのマージ後に確認する。法律の専門家による確認は受けていない。
+
 ## Phase 5: 将来候補（優先順位未確定）
 
 - [ ] ストアオーナーによる通常ストアのオプトイン。開発ストアのみを許可する設定を初期値とし、生成・削除の共通ガードにストア単位の許可確認を追加する。提供前の検証条件は[要件定義](requirements.md#生成削除を許可するストア)を参照する。
