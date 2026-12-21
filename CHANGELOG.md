@@ -1,3 +1,11 @@
+# 変更履歴について
+
+以下は、このアプリの土台にした[Shopify公式テンプレート](https://github.com/Shopify/shopify-app-template-react-router)の変更履歴です。取り込んだ時点の内容を原文のまま残しており、TestData JPの変更履歴ではありません。Prismaなど、現在は使用していない技術の記載も含みます。
+
+TestData JPの変更内容は、[ロードマップ](docs/roadmap.md)と、そこに記載したIssue・PRを参照してください。テンプレートの著作権表示とライセンスは [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) に記載しています。
+
+---
+
 # @shopify/shopify-app-template-react-router
 
 ## 2026.10.21

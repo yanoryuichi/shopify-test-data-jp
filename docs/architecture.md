@@ -1,10 +1,10 @@
 # アーキテクチャ
 
-状態: 初期設計案。実装済みの構成と目標構成を区別する。
+状態: 実装済みの構成を記載する。設計時の検討や調査の記録には、Issue番号や日付を付けて残す。
 
 ## 基本方針
 
-Shopify管理画面に埋め込まれるアプリとして、React Router Framework Modeを使用する。フロントエンドとバックエンドを統合したモノリスとし、初期段階ではFly.ioの単一Machineで稼働させる。長時間の生成処理はHTTPリクエストから切り離す。
+Shopify管理画面に埋め込まれるアプリとして、React Router Framework Modeを使用する。フロントエンドとバックエンドを統合したモノリスで、MVPの検証環境はFly.ioの単一Machineで稼働する。長時間の生成処理はHTTPリクエストから切り離す。
 
 ```mermaid
 flowchart TD
@@ -18,7 +18,7 @@ flowchart TD
   G -->|Webhook| B
 ```
 
-図は目標構成。アプリ、ジョブ実行処理、SQLiteは同一Machine上に配置する。Workerのプロセス分離方法は未確定。
+アプリ、ジョブ実行処理、SQLiteは同一Machine上に配置する。ジョブ実行処理はWebサーバーと同じプロセスで動き、サーバーの起動時に開始する（`app/entry.server.tsx`）。Workerのプロセス分離は将来候補とする。
 
 ## 技術選定
 
@@ -30,10 +30,10 @@ flowchart TD
 | SQLite | 小規模な履歴・認証・ジョブ管理に十分と想定。外部DB不要で低コスト |
 | Valibot | 型安全でモジュール化された入力検証。Zod v4でも十分だが軽量さを重視 |
 | Faker.js | AIや実データを必要とせず、架空データを生成可能 |
-| @napi-rs/canvas | テスト商品の文字画像（PNG）の生成（#44）。文字幅の計測・描画・PNG出力を単一ライブラリで行う。試作で動作を確認して採用を確定する |
+| @napi-rs/canvas | テスト商品の文字画像（PNG）の生成（#44）。文字幅の計測・描画・PNG出力を単一ライブラリで行う |
 | Vitest | TypeScript/Vite環境との親和性 |
 | Fly.io / Fly Volume | Dockerで実行可能。永続ストレージを利用して単一Machineで完結 |
-| GitHub Actions | CIと将来のデプロイ自動化 |
+| GitHub Actions | PRの品質チェックと、手動起動によるFly.ioへのデプロイ |
 
 Neon/Supabaseは将来PostgreSQLが必要になった場合の候補。現段階では外部DBを設けない。SQLiteからPostgreSQLへの移行にはスキーマ・SQL・マイグレーションの調整が必要となる。
 
@@ -48,52 +48,57 @@ Neon/Supabaseは将来PostgreSQLが必要になった場合の候補。現段階
 
 独立したREST API、OpenAPI、tRPCは初期段階で導入しない。外部向けHTTPエンドポイントが必要な場合はResource Routeを使用する。Loader/Actionは認証と入力検証を行い、サービス層に処理を委譲する。セッションからストアを特定し、すべてのDB操作をストア単位で制限する。
 
-生成・削除のActionは、認証済みセッションに紐づくAdmin GraphQLクライアントで `shop.plan.partnerDevelopment` を確認する。`true` の場合に処理を続け、`false` は403、APIの失敗や判定情報の欠落は503で拒否する。照会は実行のたびに行う。顧客生成・注文生成・生成履歴の各Actionに共通ガードを適用し、ジョブから書き込む機能を追加する際も、実行側で同じストア判定を使用する。 [Shopify Admin API 2026-07のShopPlan](https://shopify.dev/docs/api/admin-graphql/2026-07/objects/ShopPlan)
+生成・削除のActionは、認証済みセッションに紐づくAdmin GraphQLクライアントで `shop.plan.partnerDevelopment` を確認する。`true` の場合に処理を続け、`false` は403、APIの失敗や判定情報の欠落は503で拒否する。照会は実行のたびに行う。顧客生成・注文生成・生成履歴の各Actionに共通ガードを適用し、商品生成、テスト顧客の登録・解除にも適用し、ジョブの実行側でも同じストア判定を使用する。 [Shopify Admin API 2026-07のShopPlan](https://shopify.dev/docs/api/admin-graphql/2026-07/objects/ShopPlan)
 
-バックグラウンドジョブは、ブラウザのセッションに依存せず利用可能なShopifyオフライン認証情報を使用する方針。トークン更新・失効・アンインストール時の挙動を公式SDKとAPIの仕様に従って検証する。
+バックグラウンドジョブは、ブラウザのセッションに依存せず利用可能なShopifyオフライン認証情報を使用する。トークンはSDKが有効期限に応じて更新し、有効なセッションを取得できない場合はジョブを停止する。アンインストール時の処理は[ジョブの設計](#ジョブの設計)に記載する。
 
-## ディレクトリ構成（案）
+## ディレクトリ構成
 
 ```text
 shopify-test-data-jp/
   app/
-    routes/             # UI、Loader、Action、Webhook
+    routes/             # UI、Loader、Action、Webhook、ヘルスチェック
     components/         # 共通UI
-    generators/         # Shopifyに依存しないデータ生成
-    services/           # ユースケース、Shopify API連携
-      shopify/
-    jobs/               # ジョブ管理・実行
-    schemas/            # Valibot
-    db/                 # Drizzleスキーマ
+    services/           # ユースケース、データ生成、ジョブ実行（generation-worker）
+      shopify/          # Admin GraphQL APIへのアクセス
+    db/                 # Drizzleスキーマ、テーブルごとのDBアクセス
+    *.ts                # 画面とサーバーで共有する入力検証・集計（Valibotを使用）
     db.server.ts
-    shopify.server.ts
+    entry.server.tsx    # サーバーの入口。ワーカーを開始
+    shopify.server.ts   # Shopify公式SDKの設定
+  assets/fonts/         # 商品画像用フォント
   drizzle/              # Drizzleマイグレーション
-  workers/              # Workerエントリーポイント（必要な場合）
-  tests/
+  scripts/migrate.mjs   # マイグレーションの実行
+  tests/                # Vitest
   docs/
-  extensions/
-  public/
-  shopify.app.toml
+  extensions/           # Shopify拡張機能用（未使用）
+  .github/workflows/    # CI、Fly.ioへの手動デプロイ
+  shopify.app.toml      # ローカル開発用のアプリ設定
+  shopify.app.flyio.toml # Fly.io環境用のアプリ設定
   shopify.web.toml
   Dockerfile
-  fly.toml              # 将来追加
+  fly.toml
   package.json
 ```
 
 リポジトリ直下にShopifyアプリを配置する。サブプロジェクト化・モノレポ化は行わない。
 
-## DB設計（案）
+## DB設計
+
+スキーマは `app/db/schema.ts` を正とする。
 
 | テーブル | 主な項目 |
 |---|---|
-| `session` | Shopify SDKに必要なセッションID、shop、アクセストークン、有効期限等（公式アダプターの仕様に従う） |
-| `generation_job` | shop、実行ID、種別、状態、実行モード、停止理由、キュー登録時刻 |
-| GeneratedResource | ID、jobId、shop、リソース種別、Shopify GID、生成・削除時刻、削除状態 |
-| `generated_customer` | 顧客生成のストア、実行ID、実行内の連番、記録作成時刻、顧客GID、処理状態 |
-| `generated_product` | 商品生成のストア、実行ID、商品GID、作成と画像処理の状態、削除結果（#44で追加予定。列は実装時に確定） |
-| `test_customer` | テスト用に登録した既存顧客のストア、顧客GID、登録日時。ストアと顧客GIDの組を主キーとする（#79） |
+| `session` | Shopify SDKに必要なセッションID、shop、アクセストークン、リフレッシュトークン、有効期限等（公式アダプターの仕様に従う） |
+| `generation_job` | shop、実行ID、種別（顧客・注文・商品）、状態、実行モード、停止理由、キュー登録時刻、確定した生成条件 |
+| `generated_customer` | 顧客生成のストア、実行ID、実行内の連番、記録作成時刻、顧客GID、処理状態、削除結果 |
+| `generated_order` | 注文生成のストア、実行ID、実行内の連番、注文GID、割り当てた顧客GID、最終試行時刻、処理状態、拒否理由、削除結果 |
+| `generated_product` | 商品生成のストア、実行ID、記録作成時刻、商品GID、作成と画像処理の状態、拒否理由、削除結果（#44） |
+| `test_customer` | テスト用に登録した既存顧客のストア、顧客GID、登録日時（#79） |
 
-Shopify上の顧客・注文データ全体はDBに複製しない。GeneratedResourceに生成したIDを記録し、対象ストアとの整合性を確認する。shopとjobId、shopとリソースIDなどのインデックス・一意制約を検討する。トークンや生成条件に機密情報が含まれる場合の保存・保護を設計する。
+`generation_job` はストアと実行ID、`generated_customer` と `generated_order` はストア・実行ID・連番、`generated_product` はストアと実行ID、`test_customer` はストアと顧客GIDの組を主キーとする。履歴専用のテーブルは設けず、ジョブと生成データの記録から表示する。
+
+Shopify上の顧客・注文データ全体はDBに複製しない。種別ごとのテーブルに生成したIDを記録し、認証済みストアの記録だけを照会・削除の対象とする。DBにはアクセストークンと、再開に必要な生成条件を保存するため、ファイルへのアクセスを制限する。公開用環境での暗号化とバックアップは #95 で扱う。
 
 顧客生成はストアと実行IDで識別する1〜10件を順次処理する。別名アドレスを使う実行は、指定されたアドレスを `generation_job.baseEmail` に保存し、実行IDの先頭8桁を別名の識別子にする。全件が住所まで登録済み・作成失敗・削除済みのいずれかになった時点で `baseEmail` を消去する。結果不明などが残る間は保持する。Loaderはこの値を画面に返さない。表示用には方法だけを `emailSource`（`example` / `alias`）に記録し、`baseEmail` を消去した後も残す。この列を追加する前の実行は、`baseEmail` が残っているか `baseEmailErased` が立っているものだけを `alias` とし、それ以外は判別できないため空（画面では「不明」）とする。ジョブと対象件数分の `generated_customer` を同一トランザクションで保存する。同じ実行IDの再送時は記録済みの結果を返す。顧客作成後はGIDを保存してから住所を登録し、件ごとの状態から進捗を集計する。ジョブ導入前の顧客IDと実行記録はそのまま参照できる。
 
@@ -103,7 +108,7 @@ Actionは認証済みストアのジョブを登録し、実行IDを含む顧客
 
 Webと同じプロセスの常駐ワーカーを単一Machineで動かす。ワーカーはジョブをトランザクション内で取得し、1件ずつ実行する。起動時に中断された `running` を `pending` に戻す。Shopify SDKで対象ストアのオフラインセッションを取得し、SDKが有効期限に応じて更新する。ワーカーは各ジョブの開始・再試行・再開時に開発ストア判定と顧客へのアクセスを確認し、失敗時は停止理由を保存する。
 
-Shopifyへの書き込み前に対象行の状態を保存する。中断・通信断などで結果が不明な場合は、同じストア内で顧客の識別タグと生成したメールアドレスが一致する1件を照合する。住所は記録済みの顧客IDと既定のテスト住所が一致した場合に完了とする。検索結果が空、複数件、または照合できない場合は結果不明を保持し、作成や住所登録を再送しない。未送信の処理、明示的に拒否された住所登録、実行前と判定できたスロットリングは再試行可能とする。認証エラーやスロットリングで停止した場合は画面から再開する。注文ジョブは #16、履歴画面は #17 で扱う。
+Shopifyへの書き込み前に対象行の状態を保存する。中断・通信断などで結果が不明な場合は、同じストア内で顧客の識別タグと生成したメールアドレスが一致する1件を照合する。住所は記録済みの顧客IDと既定のテスト住所が一致した場合に完了とする。検索結果が空、複数件、または照合できない場合は結果不明を保持し、作成や住所登録を再送しない。未送信の処理、明示的に拒否された住所登録、実行前と判定できたスロットリングは再試行可能とする。認証エラーやスロットリングで停止した場合は画面から再開する。注文ジョブ（#16）と商品ジョブ（#44）も同じキューとワーカーで処理する。
 
 `app/uninstalled` Webhookは、認証済みの配信ごとにセッションの有無にかかわらず次を1トランザクションで行う。対象はWebhookのストアに限る。基準時刻は `X-Shopify-Triggered-At`（SDKの `triggeredAt`）で、欠落・不正・未来の値は受信時刻とする。
 
@@ -117,7 +122,7 @@ Shopifyへの書き込み前に対象行の状態を保存する。中断・通�
 
 ## Shopify API
 
-Admin GraphQLと型生成は `2026-07`、Webhookは `2027-01`、SDKの配布設定は `AppDistribution.AppStore` を使用する。現段階のホーム画面はAdmin GraphQLでストアデータを操作しないため、追加のアクセススコープは要求しない。アプリ設定では `app/scopes_update` と `app/uninstalled` を購読する。公開方針や機能ごとのAPI要件は、関連する設計・実装時に確認する。
+Admin GraphQLと型生成は `2026-07`、Webhookは `2027-01`、SDKの配布設定は `AppDistribution.AppStore` を使用する。アクセススコープは `write_customers`、`write_products`、`write_orders`、`read_shipping` とする。アプリ設定では `app/scopes_update` と `app/uninstalled` を購読する。App Storeの公開要件への適合は #91・#92、必須のコンプライアンスWebhookは #93 で扱う。
 
 | 用途 | Mutation | 方針 |
 |---|---|---|
@@ -234,7 +239,7 @@ Shopifyが注文作成を拒否した場合は、取得できたエラーコー�
 
 ### テスト商品の生成（#44）
 
-要件は[要件定義の商品](requirements.md#商品)を参照。以下は実装前の設計で、APIとライブラリーは試作で確認して確定する。開発ストアでの確認結果は節の末尾に記載した。
+要件は[要件定義の商品](requirements.md#商品)を参照。以下は実装前にまとめた設計の記録で、この設計に沿って実装済みである。「試作で確認する」とした事項の結果は節の末尾に記載した。
 
 - **画像生成**: サーバーで `@napi-rs/canvas` を使い、1024×1024pxのPNGをメモリ上で生成する。フォントはNoto Sans JP Bold（固定ウェイト版、SIL Open Font License）を同梱し、ライセンス文も同梱する。文字の大きさは約120px・約80px・約56pxの順に試し、`measureText` で測った描画幅で1文字単位に折り返して5行以内に収まる最大のものを使う。収まらない場合は約56pxで5行目の末尾を「…」で省略する。禁則処理は行わない。WSL1、Docker（`node:26-alpine`）、Fly.ioでの動作を確認する。ネイティブバイナリなどに問題があれば `satori` と `@resvg/resvg-wasm` を代替候補として相談する。[@napi-rs/canvas](https://github.com/Brooooooklyn/canvas)
 - **画像の送信**: `stagedUploadsCreate` で送信先を発行し、生成したPNGをサーバーから送信する。返された `resourceUrl` を商品作成時の画像の `originalSource` に指定する。必要な権限と入力は試作で確認する。[stagedUploadsCreate](https://shopify.dev/docs/api/admin-graphql/2026-07/mutations/stagedUploadsCreate)
@@ -273,7 +278,7 @@ Shopifyが注文作成を拒否した場合は、取得できたエラーコー�
 
 注文入力の `sourceName` は指定しない。開発ストアでの確認では、Shopify管理画面の注文のチャネルは「TestData JP」と表示された。`sourceName` による注文の帰属の変更は、販売チャネルアプリが定義した値を指定する仕組みである。[注文の帰属](https://shopify.dev/docs/apps/build/sales-channels/order-attribution)
 
-開発ストア向けMVPでは、注文作成に `orderCreate`、注文削除に `orderDelete` を採用する。注文生成は #16、アプリが生成したデータの削除は #18 で実装する。
+開発ストア向けMVPでは、注文作成に `orderCreate`、注文削除に `orderDelete` を採用する。注文生成は #16、アプリが生成したデータの削除は #18 で実装した。
 
 - 作成には `orderCreate` を使用する。認証済みストアのオフライントークンと `write_orders` が必要。既存バリエーションは `productVariants` と `read_products` で照会する。顧客は同じストアでアプリが生成したとDBに記録されているID、または指定時はテスト用に登録した既存顧客のID（#79）を `customer.toAssociate.id` に渡す。明細には `variantId` と数量を指定する。既存の `write_customers` は顧客の読み取りも含む。注文と顧客を扱うため、スコープの取得に加えて、Dev Dashboardの保護対象顧客データの設定と実際のアクセスを確認する。初回検証では氏名・住所・メール・電話番号を注文入力や照会項目から省いた。[注文作成](https://shopify.dev/docs/api/admin-graphql/2026-07/mutations/orderCreate)・[顧客の関連付け](https://shopify.dev/docs/api/admin-graphql/2026-07/input-objects/OrderCreateCustomerInput)・[バリエーション照会](https://shopify.dev/docs/api/admin-graphql/2026-07/queries/productVariants)・[アクセススコープ](https://shopify.dev/docs/api/usage/access-scopes)・[保護対象顧客データ](https://shopify.dev/docs/apps/launch/protected-customer-data)
 - 検証時の入力は `test: true`、`financialStatus: PENDING`、`inventoryBehaviour: BYPASS`、`sendReceipt: false`、`sendFulfillmentReceipt: false`。決済取引、配送処理、支払いの確定操作は省く。過去の注文日時を表す `processedAt` は入力にある。検証時は日時を指定せず、単一バリエーションを数量1で関連付けた。`processedAt` は#41で検証した。[注文入力](https://shopify.dev/docs/api/admin-graphql/2026-07/input-objects/OrderCreateOrderInput)・[通知と在庫の設定](https://shopify.dev/docs/api/admin-graphql/2026-07/input-objects/OrderCreateOptionsInput)
@@ -293,7 +298,7 @@ Shopify CLIが生成した公式React RouterテンプレートにはPrisma＋SQL
 
 WSL1 DebianのNode.js `26.14.0` で、一時DBと架空セッションを使って、保存・再読込・同一IDの更新・削除、ストア単位の検索と削除、DBを開き直した後の有効期限とリフレッシュトークンの保持を確認した。スコープ列だけを更新した後もトークン情報は保持された。実ストアでの認証・トークン更新・Webhook、DockerとFly.ioは未検証。
 
-MVPの実装中は単一プロセスでSQLiteを利用する構成を検証する。複数プロセスから同じDBに書き込む構成が必要になった段階で、WAL、`busy_timeout`、短いトランザクションを含めてロック競合を確認する。[MVPの開発環境とDocker](development.md#mvpの開発環境とdocker)
+単一プロセスでSQLiteを利用する。複数プロセスから同じDBに書き込む構成が必要になった段階で、WAL、`busy_timeout`、短いトランザクションを含めてロック競合を確認する。[MVPの開発環境とDocker](development.md#mvpの開発環境とdocker)
 
 ## ホスティング（MVP検証中）
 

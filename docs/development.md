@@ -2,20 +2,20 @@
 
 ## 確認済みの環境
 
-2026年11月の初期構築時点。
+「初期構築時」は2026年11月の記録、「現在」は2026年12月21日に作者の開発環境で確認した値。
 
-| 項目 | 値 |
-|---|---|
-| OS | WSL1 / Debian |
-| Node.js | 26.13.1 |
-| npm | 11.20.0 |
-| Git | 2.39.5 |
-| Shopify CLI | 5.1.0 |
-| GitHub CLI | 2.98.0（認証未設定、必須ではない） |
-| React Router | 7.18.2 |
-| React | package.jsonで ^18.3.1 |
-| TypeScript | package.jsonで ^5.9.3 |
-| Prisma | 初期テンプレートで6.19.3 |
+| 項目 | 初期構築時 | 現在 |
+|---|---|---|
+| OS | WSL1 / Debian | 同じ |
+| Node.js | 26.13.1 | 26.14.0 |
+| npm | 11.20.0 | 11.21.3 |
+| Git | 2.39.5 | 2.39.5 |
+| Shopify CLI | 5.1.0 | 5.2.4 |
+| GitHub CLI | 2.98.0（認証未設定） | 2.98.0（認証済み。Issue・PRの操作に使用し、アプリの起動には不要） |
+| React Router | 7.18.2 | 同じ |
+| React | package.jsonで ^18.3.1 | 同じ |
+| TypeScript | package.jsonで ^5.9.3 | 同じ |
+| ORM | Prisma 6.19.3（初期テンプレート） | Drizzle ORM 0.45.4（#6で移行） |
 
 開発・実行環境はNode.js 26系を前提とする。`package.json` の `engines.node` は `^26.0.0`、Dockerのビルド・実行イメージは `node:26-alpine` を使用する。実際の依存バージョンは `package-lock.json` を正とする。
 
@@ -42,7 +42,7 @@ npm run dev:wsl
 
 `shopify.app.toml` はローカル開発専用で、Shopifyにリリースしない。`application_url` と `redirect_urls` の `example.com` はテンプレートの仮の値で、`automatically_update_urls_on_dev = true` により開発プレビューではトンネルのURLに置き換わる。この設定をリリースすると、Shopify管理画面でアプリが開けなくなる（[復旧手順](#examplecomが表示された場合の復旧)）。
 
-初期確認に使用した開発ストアでは、公式テンプレートの表示、商品生成（Yellow Snowboard）、Webhook受信を確認した。テンプレートの生成時点で初回コミット `5e2c919` を作成し、mainにpush済み。
+初期構築時の記録: 確認に使用した開発ストアでは、公式テンプレートの表示、商品生成（Yellow Snowboard）、Webhook受信を確認した。テンプレートの生成時点で初回コミット `5e2c919` を作成し、mainにpush済み。
 
 ### SQLiteの初期化と復旧
 
@@ -132,7 +132,7 @@ CLIで `q` または `Ctrl+C` を押し、`git status` を確認する。開発�
 
 ## Git運用
 
-リポジトリは `git@github.com:yanoryuichi/shopify-test-data-jp.git`。初期はPrivateで運用。既存のSSH接続で認証できることを確認済み。ローカルのコミット情報は設定済み。個人のメールアドレスや他アカウントの情報を資料に記載する必要はない。
+リポジトリは `git@github.com:yanoryuichi/shopify-test-data-jp.git`。既存のSSH接続で認証できることを確認済み。ローカルのコミット情報は設定済み。個人のメールアドレスや他アカウントの情報を資料に記載する必要はない。
 
 `main` はリリース用の安定版、`develop` は開発の基点とする。作業ブランチは最新の `develop` から作成する。PRのマージ先は原則 `develop` とし、`main` へのマージはリリース時に行う。
 
@@ -336,7 +336,7 @@ gh api --method PATCH -H 'Accept: application/vnd.github+json' -H "$api_version"
 
 - TypeScriptの型を活用し、不要なanyや型アサーションを避ける。
 - サーバー専用コードは `.server.ts` 等で明確に分け、認証情報がクライアントに混入しないようにする。
-- 外部入力をValibotで検証する（導入後）。HTMLフォーム由来の文字列を数値へ変換する際は欠損・空文字・不正値を扱う。
+- 外部入力をValibotで検証する。HTMLフォーム由来の文字列を数値へ変換する際は欠損・空文字・不正値を扱う。
 - 生成ロジックは純粋関数に近づけ、乱数シードを使った再現性を検討する。
 - Shopify APIアクセスはサービスに集約し、GraphQL errorsとuserErrors、通信失敗を区別する。
 - UIは日本語、コード識別子は英語を基本とする。ESLintとPrettierの既存設定は当面維持する。
@@ -364,15 +364,15 @@ PRの **Checks** タブにある **Quality checks** で結果を確認する。�
 
 `npm test` は `tests/` 配下の `*.test.ts` を Node.js 環境で一度実行する。開発中は `npm run test:watch` で変更を監視できる。テスト用の `vitest.config.ts` を使うため、アプリの起動やストアの認証情報は不要。
 
-- 入力検証とデータ生成は、実際の Valibot と Faker.js を使って直接テストする。現在の代表テストは、下記の件数検証例の境界値と、日本語の氏名・都道府県の生成を固定シードで再現できることを確認する。アプリに生成処理を実装したら、その実装をテストから呼び出す。
+- 入力検証とデータ生成は、実際の Valibot と Faker.js を使って直接テストする。件数検証の境界値、日本語の氏名・都道府県の生成の再現性に加え、顧客・商品・注文の生成、複製、削除、Webhookなどの実装をテストから呼び出して確認する。
 - Shopify APIなどの外部サービスに依存する処理は、サービスとの境界でレスポンスをモックする。必要に応じて成功・APIエラー・通信失敗を再現し、テストごとにモックを初期化する。DBが必要なテストでは、テスト専用のインメモリSQLiteまたは一時DBを使う。
 - 固定のテストデータには架空のストア識別子や予約済みドメインのメールアドレスを使う。Gmail・Microsoftの個人向けメールの別名生成のテストは `foo@gmail.com` などの見本を使い、Shopify APIを模擬する。Faker.js の結果を比較する場合はテスト内でシードを設定し、特定の氏名に依存せず、形式や再現性を確認する。
 
-機能の実装に合わせて、生成件数・境界値・架空メール・ストア分離・ジョブ排他・部分失敗・削除対象制限をテストする。実際のShopify APIを変更する結合テストは専用開発ストアに限定し、対象・副作用を確認する。
+機能を追加・変更するときは、生成件数・境界値・架空メール・ストア分離・ジョブ排他・部分失敗・削除対象制限をテストする。実際のShopify APIを変更する結合テストは専用開発ストアに限定し、対象・副作用を確認する。
 
 ### 入力検証と日本向けテストデータの利用例
 
-以下はローカルで実行できる利用例。実際の生成件数上限は生成条件の設計時に決める。
+以下は導入時（#7）に作成した、ローカルで実行できる利用例。アプリの件数の上限は[要件定義](requirements.md#生成データ)を参照する。
 
 ```js
 import * as v from "valibot";
@@ -403,8 +403,8 @@ const exampleEmail = "testdata-1@example.com";
 ```
 
 - サーバー側の生成処理で日本語ロケール `fakerJA` を使う。氏名は偶然一致する場合があり、一部の項目には英語のデータが使われる。
-- メールは `example.com` などの予約済みドメインを固定し、アプリ側で同じストア内の一意性を確保する。例の固定文字列は形式の見本。メールの一意性と通知抑制は顧客生成の実装時に検証する。
-- 電話番号は原則省略する。住所は必要な場合に日本の形式を使い、実在する個人宅を避ける方法を顧客生成の設計時に決める。
+- メールは `example.com` などの予約済みドメインを固定し、アプリ側で同じストア内の一意性を確保する。例の固定文字列は形式の見本。アプリでの生成方法は[要件定義の顧客](requirements.md#顧客)を参照する。
+- 電話番号は省略する。住所は郵便番号に対応する町域までとし、番地を省略して「テスト用・配送不可」と明記する。
 
 [Valibot の `safeParse`](https://valibot.dev/api/safeParse/)・[Faker のロケール](https://fakerjs.dev/guide/localization.html)・[予約済みドメイン（RFC 2606）](https://datatracker.ietf.org/doc/html/rfc2606)・[生成データの要件](requirements.md#生成データ)
 
@@ -416,7 +416,7 @@ const exampleEmail = "testdata-1@example.com";
 - https://shopify.dev/docs/apps/build/ai-toolkit
 - https://github.com/Shopify/shopify-app-template-react-router
 
-公式テンプレートのAGENTS.mdにあるShopify AI Toolkit利用指示を維持する。コーディングエージェント（現在はCodex CLIが中心）で開発し、CLAUDE.mdは `@AGENTS.md` の参照を維持する。エージェントホストへのツール導入はユーザーの事前承認を得る。認証情報はコミットしない。
+公式テンプレートのAGENTS.mdにあるShopify AI Toolkit利用指示を維持する。Codex CLI、Claude Codeなどのコーディングエージェントで開発し、CLAUDE.mdは `@AGENTS.md` の参照を維持する。エージェントホストへのツール導入はユーザーの事前承認を得る。認証情報はコミットしない。
 
 ## ライセンス管理
 
@@ -428,4 +428,4 @@ const exampleEmail = "testdata-1@example.com";
 
 ## ドキュメント管理
 
-READMEは概要と起動手順、setup.mdは第三者向けの環境構築手順、AGENTS.mdはエージェントの指示、requirements.mdは仕様、architecture.mdは設計、development.mdは開発方法、roadmap.mdは進捗を記載する。仕様変更時は該当資料を更新する。既存のCHANGELOG.mdは公式テンプレート由来のため後日整理する。元のREADMEはGitの初回コミットから参照できる。
+READMEはアプリの概要・機能・公開状況、setup.mdは第三者向けの環境構築手順、AGENTS.mdはエージェントの指示、requirements.mdは仕様、ui-design.mdは画面と操作、architecture.mdは設計、development.mdは開発方法、roadmap.mdは進捗を記載する。仕様変更時は該当資料を更新する。CHANGELOG.mdは公式テンプレートの変更履歴として保存し、本アプリの変更は追記しない。元のREADMEはGitの初回コミットから参照できる。

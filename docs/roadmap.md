@@ -1,6 +1,9 @@
 # 開発ロードマップ
 
-2026年11月時点。完了は実際に確認された事項に限定する。
+2026年12月21日時点。MVPと、その後に計画した機能の開発は完了し、GitHub一般公開とShopify App Store審査の準備を進めている。
+
+- `[x]` は、Issueの完了とPRのマージ、または記載した確認が済んだことを示す。全項目の実機検証が済んだことは意味しない。
+- 各項目の検証結果と「未検証」の記載は、特記がない限り、その作業を行った時点の記録である。公開までに確認する事項は[未検証・保留事項](#未検証保留事項)にまとめる。
 
 ## Phase 1: 初期環境構築（完了）
 
@@ -13,9 +16,9 @@
 - [x] Prisma・SQLite初期化、Webhook受信、管理画面表示
 - [x] サンプル商品生成によるAdmin GraphQL API動作確認
 
-## Phase 2: 開発基盤（次の作業）
+## Phase 2: 開発基盤（完了）
 
-MVPはWSL1のDebianで進める。コンテナが必要な場合はWSL2上のDocker Engineへの接続を試し、ボリュームを使った開発・検証が必要になった段階で開発環境をWSL2に移す。複数プロセスからのSQLiteへの書き込みの検証は、MVP終盤に必要になった時点で行う。[MVPの開発環境とDocker](development.md#mvpの開発環境とdocker)
+開始時の方針: MVPはWSL1のDebianで進める。コンテナが必要な場合はWSL2上のDocker Engineへの接続を試し、ボリュームを使った開発・検証が必要になった段階で開発環境をWSL2に移す。複数プロセスからのSQLiteへの書き込みの検証は、MVP終盤に必要になった時点で行う。[MVPの開発環境とDocker](development.md#mvpの開発環境とdocker)
 
 - [x] README、AGENTS.md、設計資料の初版をレビューし、`develop` に反映
 - [x] `origin/develop` を追跡するローカルの `develop` と、作業ブランチ `chore/dev-setup` を作成
@@ -25,16 +28,16 @@ MVPはWSL1のDebianで進める。コンテナが必要な場合はWSL2上のDoc
 - [x] プライベートView `Development Board` でStatus別の列とOrder昇順の表示を確認（[作成手順](development.md#development-boardの作成手順)）
 - [x] 既存16件のTypeとLabelの一致、#5〜#19のOrder 10〜150、#3の `closed` / `Done` 維持を確認
 - [x] Issue Types・Issue Fieldsの運用を文書化して `develop` に反映（[#20](https://github.com/yanoryuichi/shopify-test-data-jp/issues/20)、[PR #21](https://github.com/yanoryuichi/shopify-test-data-jp/pull/21)）
-- [ ] コーディングエージェント共通のPR作成準備完了の通知ルールと、`Backlog` / `Todo` からのStatus変更ルールを文書化（[#47](https://github.com/yanoryuichi/shopify-test-data-jp/issues/47)、作業ブランチ `docs/47-pr-ready-notification`、PR作成・マージ待ち）
-- [x] DrizzleとShopify公式セッションストレージの互換性調査と、WSL1での `better-sqlite3` の基本動作確認（[#5](https://github.com/yanoryuichi/shopify-test-data-jp/issues/5)）
-- [x] 公式テンプレートのPrismaセッション保存を、Shopify公式のDrizzleアダプターと `better-sqlite3` に切り替える（[#6](https://github.com/yanoryuichi/shopify-test-data-jp/issues/6)）
+- [x] コーディングエージェント共通のPR作成準備完了の通知ルールと、`Backlog` / `Todo` からのStatus変更ルールを文書化（[#47](https://github.com/yanoryuichi/shopify-test-data-jp/issues/47)、[PR #48](https://github.com/yanoryuichi/shopify-test-data-jp/pull/48)）
+- [x] DrizzleとShopify公式セッションストレージの互換性調査と、WSL1での `better-sqlite3` の基本動作確認（[#5](https://github.com/yanoryuichi/shopify-test-data-jp/issues/5)、[PR #22](https://github.com/yanoryuichi/shopify-test-data-jp/pull/22)）
+- [x] 公式テンプレートのPrismaセッション保存を、Shopify公式のDrizzleアダプターと `better-sqlite3` に切り替える（[#6](https://github.com/yanoryuichi/shopify-test-data-jp/issues/6)、[PR #23](https://github.com/yanoryuichi/shopify-test-data-jp/pull/23)）
 - [x] 開発ストアで起動・認証・サンプル商品生成、ローカルでスコープ更新・アンインストールWebhookの回帰確認
-- [x] Valibot・Faker.jsの導入（[#7](https://github.com/yanoryuichi/shopify-test-data-jp/issues/7)）
-- [x] Vitestによるテスト環境の構築（[#8](https://github.com/yanoryuichi/shopify-test-data-jp/issues/8)）。フォーム入力の境界値と日本語データ生成の再現性を確認する13件のテストを追加し、ローカルで `test`・`lint`・`typecheck`・`build` が通過
-- [ ] GitHub ActionsによるCIの構築（[#9](https://github.com/yanoryuichi/shopify-test-data-jp/issues/9)）。ワークフローと[実行手順](development.md#github-actionsによるprの品質チェック)を追加。成功と失敗検出の検証結果は [PR #26](https://github.com/yanoryuichi/shopify-test-data-jp/pull/26) に記録する。
+- [x] Valibot・Faker.jsの導入（[#7](https://github.com/yanoryuichi/shopify-test-data-jp/issues/7)、[PR #24](https://github.com/yanoryuichi/shopify-test-data-jp/pull/24)）
+- [x] Vitestによるテスト環境の構築（[#8](https://github.com/yanoryuichi/shopify-test-data-jp/issues/8)、[PR #25](https://github.com/yanoryuichi/shopify-test-data-jp/pull/25)）。フォーム入力の境界値と日本語データ生成の再現性を確認する13件のテストを追加し、ローカルで `test`・`lint`・`typecheck`・`build` が通過
+- [x] GitHub ActionsによるCIの構築（[#9](https://github.com/yanoryuichi/shopify-test-data-jp/issues/9)）。ワークフローと[実行手順](development.md#github-actionsによるprの品質チェック)を追加。成功と失敗検出の検証結果は [PR #26](https://github.com/yanoryuichi/shopify-test-data-jp/pull/26) に記録した。
 - [x] .gitignoreと.dockerignoreにSQLite関連ファイルを追加
-- [ ] Dockerでマイグレーションとアプリ起動を確認
-- [ ] npmパッケージ名・pnpm用設定・不要なテンプレート資料の整理（必要性確認後）
+- [x] Dockerでマイグレーションとアプリ起動を確認。Fly.ioのリモートビルドで作成したイメージが、起動時のマイグレーションを経て稼働し、`/healthz` がHTTP 200を返した（#19）。ローカルのDockerでのアプリ起動は未検証
+- [ ] pnpm用設定の整理（保留、必要性は未確認）。npmパッケージ名は `test-data-jp` に設定済みで、テンプレート由来の `CHANGELOG.md` の扱いは #88 で整理した
 
 変更前のテンプレート（`d770081`）では、Node.js 26.9.0 / npm 11.19.1で `npm run lint`、`npm run typecheck`、`npm run build` がすべて成功した。ビルド時にReact Router v8への移行に関する警告が出力された。
 
@@ -44,46 +47,46 @@ MVPはWSL1のDebianで進める。コンテナが必要な場合はWSL2上のDoc
 
 [#7](https://github.com/yanoryuichi/shopify-test-data-jp/issues/7) でValibot `1.5.0` とFaker.js `10.6.0` を追加し、Node.js 26系に揃えた。ローカルのNode.js `26.14.0` で開発ガイドの利用例とメモリ上のSQLiteを実行し、`lint`・`typecheck`・`build`・`git diff --check` が通過した。Node.js 26への切り替え後のDockerビルド・起動は未検証。
 
-## Phase 3: アプリ基盤とMVP
+## Phase 3: アプリ基盤とMVP（開発完了）
 
-- [x] サンプル機能と不要なデモ権限・イベント・メタオブジェクト設定の整理（[#10](https://github.com/yanoryuichi/shopify-test-data-jp/issues/10)、作業ブランチで実装・検証済み）
+- [x] サンプル機能と不要なデモ権限・イベント・メタオブジェクト設定の整理（[#10](https://github.com/yanoryuichi/shopify-test-data-jp/issues/10)、[PR #27](https://github.com/yanoryuichi/shopify-test-data-jp/pull/27)、検証済み）
   - 商品生成・バリエーション更新・メタオブジェクト作成のデモと追加ページを削除し、認証付きホーム画面に置き換えた。
   - アプリ設定からデモ用のアクセススコープ、商品価格変更イベントの購読、商品メタフィールドとメタオブジェクトの定義を削除した。
   - 一時SQLiteとテスト用セッショントークンで、未認証時のアクセス制御、認証済みホーム画面の表示、スコープ更新・アンインストールWebhookを確認した。開発ストアでは設定反映、プレビュー起動、認証時のセッション作成、管理画面での日本語ホーム表示を確認した。
   - `lint`・`typecheck`・`test`（13件）・`build`・`git diff --check` が通過した。
-- [x] 日本語のホーム・顧客生成・注文生成・生成履歴への導線、準備中・空状態・ページエラーの表示（[#11](https://github.com/yanoryuichi/shopify-test-data-jp/issues/11)、作業ブランチで実装・検証済み）
+- [x] 日本語のホーム・顧客生成・注文生成・生成履歴への導線、準備中・空状態・ページエラーの表示（[#11](https://github.com/yanoryuichi/shopify-test-data-jp/issues/11)、[PR #28](https://github.com/yanoryuichi/shopify-test-data-jp/pull/28)、検証済み）
   - 顧客・注文それぞれの入力フォームと、入力から確認・実行結果までの流れは、後続の生成機能と合わせて設計・実装する。
   - 一時SQLiteとテスト用セッションで、未認証時のアクセス制御、4画面の表示、存在しないURLの404、予期しないページエラーの日本語表示を確認した。
   - 開発ストアの埋め込み管理画面で、ホーム内の3リンクとサイドメニューの3リンクから顧客生成・注文生成・生成履歴へそれぞれ遷移できることをユーザーが確認した。
   - `lint`・`typecheck`・`test`（13件）・`build`・`git diff --check` が通過した。
-- [x] MVP向けの開発ストア判定と、生成・削除の共通ガード（[#12](https://github.com/yanoryuichi/shopify-test-data-jp/issues/12)、作業ブランチで実装・検証済み）
+- [x] MVP向けの開発ストア判定と、生成・削除の共通ガード（[#12](https://github.com/yanoryuichi/shopify-test-data-jp/issues/12)、[PR #29](https://github.com/yanoryuichi/shopify-test-data-jp/pull/29)、検証済み）
   - 顧客生成・注文生成・生成履歴の書き込み入口に共通ガードを実装した。`shop.plan.partnerDevelopment` の照会はShopify AI ToolkitでAdmin GraphQL `2026-07` のスキーマ検証に通過した。
   - ローカルで許可・拒否・判定不能と、拒否時に書き込み処理が呼ばれないことを確認した。`lint`・`typecheck`・`test`（26件）・`build`・`git diff --check` が通過した。
   - 2026年12月4日に、このアプリの開発ストアで `shopify app execute` を使い、Admin GraphQL `2026-07` の読み取り照会で `partnerDevelopment: true` を確認した。各Actionの許可・拒否はローカルで模擬応答を使って検証した。
-- [x] 顧客データ生成とテスト（架空情報・一意性・通知防止、[#13](https://github.com/yanoryuichi/shopify-test-data-jp/issues/13)、作業ブランチで実装・開発ストアで検証済み）
+- [x] 顧客データ生成とテスト（架空情報・一意性・通知防止、[#13](https://github.com/yanoryuichi/shopify-test-data-jp/issues/13)、[PR #30](https://github.com/yanoryuichi/shopify-test-data-jp/pull/30)、開発ストアで検証済み）
   - ジョブ基盤の完成までは1回1〜10件、初期値10件。日本形式のテスト住所を付け、顧客IDと処理結果をストア別に記録する。
-  - 作業ブランチで実装。模擬応答と一時SQLiteで、10件生成、ストア分離、二重送信、住所登録の部分失敗、結果不明時の再送抑止を確認した。Shopify AI Toolkitで顧客作成・住所登録のGraphQLとPolaris 2の画面を検証した。
+  - 模擬応答と一時SQLiteで、10件生成、ストア分離、二重送信、住所登録の部分失敗、結果不明時の再送抑止を確認した。Shopify AI Toolkitで顧客作成・住所登録のGraphQLとPolaris 2の画面を検証した。
   - 開発ストアでの初回確認では、顧客が1件作成されたが結果表示は「顧客作成の結果不明」となった。読み取り照会で保護対象顧客データへのアクセス拒否を確認し、生成前にアクセスを照会するガードを追加した。
   - 保護対象顧客データの設定後、開発ストアで1件と10件の生成を実行し、画面にそれぞれ「住所まで登録済み 1件」「住所まで登録済み 10件」と表示された。計11件の顧客ID・識別タグ・既定住所をSQLiteとShopifyの読み取り照会で照合した。ユーザー報告では両実行とも完了まで数秒〜10秒程度。
   - 開発ストアのShopify Flow「最近の実行」は、ユーザー確認時に空だった。ユーザーによると、TestData JP以外のインストール済みアプリはShopify ChatGPT MCP AppとFlowのみで、メール配信・顧客同期用アプリは未導入だった。
-- [x] 注文生成APIの仕様・制限・副作用の調査（[#14](https://github.com/yanoryuichi/shopify-test-data-jp/issues/14)）
+- [x] 注文生成APIの仕様・制限・副作用の調査（[#14](https://github.com/yanoryuichi/shopify-test-data-jp/issues/14)、[PR #31](https://github.com/yanoryuichi/shopify-test-data-jp/pull/31)）
   - Admin GraphQL `2026-07` のスキーマ検証と、開発ストアでのテスト注文1件の作成・照合・削除を実施した。開発ストア向けMVPでは `orderCreate` と `orderDelete` を採用する。件数は1ジョブ1〜5件、同一ストアで15秒以上の間隔とする。[調査結果](architecture.md#テスト注文の調査結果)に入力・権限・実機検証結果を記載した。メール配信、Flow・外部連携、売上レポートへの反映は未確認。
-- [x] バックグラウンドジョブ管理、部分失敗、再起動時の回復処理（[#15](https://github.com/yanoryuichi/shopify-test-data-jp/issues/15)、作業ブランチで実装）
+- [x] バックグラウンドジョブ管理、部分失敗、再起動時の回復処理（[#15](https://github.com/yanoryuichi/shopify-test-data-jp/issues/15)、[PR #32](https://github.com/yanoryuichi/shopify-test-data-jp/pull/32)）
   - 顧客生成をSQLiteの永続キューと単一プロセスのワーカーに移し、生成画面から進捗と結果を確認できるようにした。顧客の件数は1〜10件のままとする。
   - 結果不明の書き込みは、照合で確認できた結果だけを記録する。未送信の処理、明示的に拒否された住所登録、実行前と判定できたスロットリングは再試行できる。
   - `test`（38件）・`lint`・`typecheck`・`build`・`git diff --check` が通過した。一時SQLiteでビルド済みサーバーを起動し、HTTPアクセスなしで中断ジョブを取得し、オフラインセッションがなければ停止することを確認した。実ストアとFly.ioでの動作は未検証。
-- [x] 既存の商品バリエーションを使用し、生成済み顧客に関連付けたテスト注文生成（[#16](https://github.com/yanoryuichi/shopify-test-data-jp/issues/16)、作業ブランチで実装・開発ストアで検証済み）
+- [x] 既存の商品バリエーションを使用し、生成済み顧客に関連付けたテスト注文生成（[#16](https://github.com/yanoryuichi/shopify-test-data-jp/issues/16)、[PR #33](https://github.com/yanoryuichi/shopify-test-data-jp/pull/33)、開発ストアで検証済み）
   - MVPではユーザーが生成件数のみを指定する。処理日時はShopifyの既定値を使い、既存バリエーション1種類・数量1で生成する。注文処理日時、バリエーション、個数の指定はMVP後に扱う。
   - 開発ストアの埋め込み画面で「作成済み 1件」が表示され、対応する注文IDの保存をローカルDBで確認した。ユーザーは生成結果から新規入力への遷移と、Shopify管理画面で注文が「決済保留中」と表示されることを確認した。決済状態の追加検証は別チケットで扱う。
-- [x] 生成履歴・進捗表示（[#17](https://github.com/yanoryuichi/shopify-test-data-jp/issues/17)、作業ブランチで実装・ローカル検証済み）
+- [x] 生成履歴・進捗表示（[#17](https://github.com/yanoryuichi/shopify-test-data-jp/issues/17)、[PR #34](https://github.com/yanoryuichi/shopify-test-data-jp/pull/34)、ローカル検証済み）
   - 顧客・注文の生成履歴をストア別に表示し、実行待ち・処理中の間は進捗を自動更新する。ジョブ導入前の顧客生成も表示する。
   - 一時SQLiteと認証のモックで、他ストアの記録の除外、ジョブの進捗と最終集計、空状態・失敗時の表示を確認した。
   - 開発ストアの埋め込み管理画面で、生成履歴への遷移と、顧客・注文の生成結果が一覧に反映されることをユーザーが確認した。
-- [x] アプリ自身が生成したデータの削除と削除条件の確認（[#18](https://github.com/yanoryuichi/shopify-test-data-jp/issues/18)、作業ブランチで実装・開発ストアで削除確認済み）
+- [x] アプリ自身が生成したデータの削除と削除条件の確認（[#18](https://github.com/yanoryuichi/shopify-test-data-jp/issues/18)、[PR #35](https://github.com/yanoryuichi/shopify-test-data-jp/pull/35)、開発ストアで削除確認済み）
   - ストア別の生成履歴から実行単位で削除を確認し、Shopifyで削除可能と確認できた対象を処理する。生成件数と削除結果を履歴に表示する。
   - 一時SQLiteとShopifyの模擬応答で、他ストア・確認対象の不一致の拒否、対象ごとの削除可否、部分失敗、結果不明時の再照合、削除結果の履歴反映を確認した。
   - 開発サーバーでユーザーが注文と顧客を削除し、正常に動作することを確認した。ローカルSQLiteの読み取り専用集計で、注文3件・顧客1件の削除結果が履歴データに保存されていることを確認した。
-- [x] 商品名の文字画像付きテスト商品の生成（[#44](https://github.com/yanoryuichi/shopify-test-data-jp/issues/44)、作業ブランチで実装・開発ストアで動作確認済み）
+- [x] 商品名の文字画像付きテスト商品の生成（[#44](https://github.com/yanoryuichi/shopify-test-data-jp/issues/44)、[PR #67](https://github.com/yanoryuichi/shopify-test-data-jp/pull/67)、開発ストアで動作確認済み）
   - 注文テスト用の商品を1件ずつ作成する補助機能としてMVPに含める（F08）。商品名の文字だけを描いたPNGをサーバーで生成してメイン画像にし、生成履歴から商品を削除できる。仕様は[要件定義](requirements.md#商品)、設計は[アーキテクチャ](architecture.md#テスト商品の生成44)に記載した。
   - 商品生成は `productSet`、画像の送信は `stagedUploadsCreate`、画像生成は `@napi-rs/canvas` を採用した。スコープの `read_products` を `write_products` に置き換えた。
   - `@napi-rs/canvas` とNoto Sans JP Boldによる画像生成を追加し、WSL1とDocker（`node:26-alpine`）でPNGの生成を確認した。スコープを `write_products` に置き換え、開発ストアで画像の送信、`productSet` による商品作成、テスト注文での利用、`productDelete` による商品と画像の削除を確認した。詳細は[アーキテクチャ](architecture.md#テスト商品の生成44)に記載した。
@@ -91,70 +94,73 @@ MVPはWSL1のDebianで進める。コンテナが必要な場合はWSL2上のDoc
   - `test`（111件、`--pool=threads` で実行）・`lint`・`typecheck`・`build`・`git diff --check` が通過した。照会・書き込みはAdmin GraphQL `2026-07` のスキーマ、画面の部品はPolaris v2.0の型で検証した。
   - 2026年12月10日に開発サーバーでユーザーが商品を1件生成し、確認ダイアログを閉じても入力が保持されること、進捗と結果・商品ページへのリンクの表示、画像の折り返し・価格・在庫を追跡しない設定・販売チャネル非公開を確認した。照会でも同じ内容と画像の `READY` を確認した。生成履歴からの削除で、商品と管理画面の「ファイル」の画像が残らないことをユーザーが確認し、照会で商品が `null`、識別タグの検索が0件であることを確認した。
   - アプリの注文生成で生成した商品を使う操作、円以外の通貨、画像の処理の失敗・時間切れの実環境での表示、Fly.ioでの動作（`write_products` を含む設定のリリース、Fly.ioのシークレットに `SCOPES` がある場合はその更新）は未検証。注文での利用は `orderCreate` の直接実行で確認済み。
-- [ ] ストア分離・安全性・異常系の確認
+- [ ] ストア分離・安全性・異常系の確認。各機能の自動テストと、上記の範囲の開発ストアでの確認は実施済み。公開版での総合的な確認は [#99](https://github.com/yanoryuichi/shopify-test-data-jp/issues/99) で行う
 
 少量のデータで顧客・注文生成の成立性を先に検証する。長時間の生成を有効化する前にジョブ管理を実装する。
 
-## Phase 4: MVPデプロイ
+## Phase 4: MVPデプロイ（開発完了）
 
-Fly.ioへのデプロイ環境の構築は [#19](https://github.com/yanoryuichi/shopify-test-data-jp/issues/19) で管理する。
+Fly.ioへのデプロイ環境の構築は [#19](https://github.com/yanoryuichi/shopify-test-data-jp/issues/19)（[PR #36](https://github.com/yanoryuichi/shopify-test-data-jp/pull/36)）で行った。
 
 MVP開発中は同じShopifyアプリ登録と開発ストアを使い、Fly.ioでの確認時だけ開発プレビューを切り替える。Fly Machineは自動停止・起動を有効にする。定期バックアップは行わず、検証用DBで復元を一度確認する。初回デプロイとGitHub Actionsからの更新は手動で実行する。[運用手順](development.md#flyio-mvp検証環境)
 
 作業ブランチでDocker、Fly.io、Shopify用のデプロイ設定と手動ワークフローを追加した。`fly config validate`、一時SQLiteでの起動・再起動・バックアップ復元を確認済み。Fly.ioのリモートビルドが成功し、`nrt` にMachine 1台と1GBのVolumeを作成した。`/healthz` はHTTP 200を返し、Fly.ioのヘルスチェックも通過した。ユーザーが `shopify.app.flyio.toml` の検証を通過させ、既存アプリのバージョン `testdata-jp-2` をリリースした。開発ストアの管理画面から初回アクセスするとHTTP 401を返した。Fly.ioのSecrets画面でシークレットを登録・反映した後、TestData JPの表示と、顧客および注文の生成・削除をユーザーが確認した。同じMachineが自動停止した後、管理画面からアプリを開くと再起動し、生成・削除履歴が残っていた。
 
 - 顧客10件の生成リクエストを受けた2秒後にMachineに停止シグナルが送られた。再起動後、同じ履歴は住所登録済み10件、失敗・未処理0件だった。ユーザーがFly.io版で10件を削除し、Shopifyに今回のテスト顧客が残っていないことを確認した。停止時点のジョブ状態は未確認。中断した顧客・注文の書き込みを二重送信せずに照合する挙動は、模擬応答を使う既存テストで確認済み。
-- Shopify CLIで `app/scopes_update` のサンプルを送信し、Fly.ioのハンドラーが受信してHTTP 200を返したことを確認した。実際の権限変更を起点とする購読からの配信と、GitHub Actionsからのデプロイは未検証。
+- Shopify CLIで `app/scopes_update` のサンプルを送信し、Fly.ioのハンドラーが受信してHTTP 200を返したことを確認した。実際の権限変更を起点とする購読からの配信は未検証。
+- GitHub Actionsの **Deploy to Fly.io** は、2026年12月5日から13日までに `develop` から7回手動起動し、6回成功、1回失敗した（12月11日）。直近の12月13日の実行は成功した。
 - 2026年12月12日、Fly.io上のアプリは稼働していたが、管理画面でexample.comの案内が表示された。Fly.io向け設定をバージョン `testdata-jp-4` としてリリースし直して復旧した。[#72](https://github.com/yanoryuichi/shopify-test-data-jp/issues/72) で、npm scriptsが使用するTOMLを `--config` で明示し、Shopify側の設定リリース（`deploy:shopify`）とFly.ioへのデプロイ（`deploy:flyio`）を分けた。曖昧な `deploy` scriptは削除した。切り替え・復旧手順は[運用手順](development.md#flyio-mvp検証環境)に記載した。誤更新を引き起こした操作は未特定。
 
-- [ ] Fly.ioの最新料金とリージョン・サイズ確認
+- [x] Fly.ioの料金とリージョン・サイズの確認（[MVP検証環境の構成](development.md#flyio-mvp検証環境)）。本番運用環境の構成と費用は [#95](https://github.com/yanoryuichi/shopify-test-data-jp/issues/95) で扱う
 - [x] Dockerfile、fly.toml、Fly Volume、シークレット管理
-- [ ] DBマイグレーション・バックアップ・復元手順
+- [x] MVP検証環境のDBマイグレーション・バックアップ・復元手順。復元は一時SQLiteで確認した。本番運用環境のバックアップ・復旧は [#95](https://github.com/yanoryuichi/shopify-test-data-jp/issues/95) で扱う
 - [x] 単一MachineでWebとジョブ処理を起動し、自動停止設定を確認
 - [x] Shopify側のデプロイ用URL・Webhook設定を開発用設定と区別
-- [x] デプロイ手順の整備（[#72](https://github.com/yanoryuichi/shopify-test-data-jp/issues/72)）
-- [ ] デプロイ先での動作確認
+- [x] デプロイ手順の整備（[#72](https://github.com/yanoryuichi/shopify-test-data-jp/issues/72)、[PR #73](https://github.com/yanoryuichi/shopify-test-data-jp/pull/73)）
+- [x] デプロイ先でのMVPの動作確認（アプリの表示、顧客・注文の生成と削除、自動停止・起動後の履歴の保持）。MVP後に追加した機能のFly.ioでの動作確認の記録はなく、公開版の確認は [#99](https://github.com/yanoryuichi/shopify-test-data-jp/issues/99) で行う
 
-## MVP後の機能追加
+## MVP後の機能追加（完了）
 
-- [x] 注文番号・顧客名の画面表示（[#37](https://github.com/yanoryuichi/shopify-test-data-jp/issues/37)、作業ブランチで実装・開発ストアで検証済み）
+用途別プリセットの追加（[#43](https://github.com/yanoryuichi/shopify-test-data-jp/issues/43)）は `Not planned` とし、実装していない。
+
+- [x] 注文番号・顧客名の画面表示（[#37](https://github.com/yanoryuichi/shopify-test-data-jp/issues/37)、[PR #49](https://github.com/yanoryuichi/shopify-test-data-jp/pull/49)、開発ストアで検証済み）
   - 顧客生成・注文生成の結果、生成履歴、削除画面に表示する。値はDBに保存せず、削除済みなど取得できない対象はIDで表示する。
   - 照会はAdmin GraphQL `2026-07` のスキーマで検証した。`test`（57件）・`lint`・`typecheck`・`build`・`git diff --check` が通過した。
   - ユーザーがブラウザでアプリ管理画面を操作し、動作確認で問題がないことを確認した。
   - 履歴が多い場合の応答時間と、60日より前の注文の表示は未検証。
-- [x] メールエイリアスによる顧客の一括生成（[#38](https://github.com/yanoryuichi/shopify-test-data-jp/issues/38)、作業ブランチで実装・動作確認済み）
+- [x] メールエイリアスによる顧客の一括生成（[#38](https://github.com/yanoryuichi/shopify-test-data-jp/issues/38)、[PR #51](https://github.com/yanoryuichi/shopify-test-data-jp/pull/51)、動作確認済み）
   - 既定の `example.com` に加え、指定した Gmail・Microsoft の個人向けメール（対象ドメインは[要件定義](requirements.md#顧客)）の `+` 別名を選べる。確認はダイアログで行う。
   - `test`（62件）・`lint`・`typecheck`・`build`・`git diff --check` が通過した。
   - 開発サーバーでユーザーが動作確認し、問題がないことを確認した。
   - 各ドメインの `+` 付き宛先でのメール受信は未検証。
 
-- [x] 顧客を指定したテスト注文の生成（[#39](https://github.com/yanoryuichi/shopify-test-data-jp/issues/39)、作業ブランチで実装・開発ストアで動作確認済み）
+- [x] 顧客を指定したテスト注文の生成（[#39](https://github.com/yanoryuichi/shopify-test-data-jp/issues/39)、[PR #53](https://github.com/yanoryuichi/shopify-test-data-jp/pull/53)、開発ストアで動作確認済み）
   - 生成済み顧客を氏名・メールアドレスで検索して任意で指定できる。確認はダイアログで行い、同じページに進捗と結果を表示する。
   - `test`（64件、`--pool=threads` で実行）・`lint`・`typecheck`・`build`・`git diff --check` が通過した。顧客検索の照会はAdmin GraphQL `2026-07` のスキーマ、画面の部品はPolarisの型で検証した。
   - ユーザーが開発ストアで動作を確認した。生成した注文のShopify管理画面のチャネルは「TestData JP」と表示された。
   - Fly.ioでの動作と、生成済み顧客が多い場合の検索の応答時間は未検証。
-- [x] アンインストール時のメールアドレス消去と未完了ジョブの管理（[#52](https://github.com/yanoryuichi/shopify-test-data-jp/issues/52)、作業ブランチで実装・開発ストアで回帰確認済み）
+- [x] アンインストール時のメールアドレス消去と未完了ジョブの管理（[#52](https://github.com/yanoryuichi/shopify-test-data-jp/issues/52)、[PR #54](https://github.com/yanoryuichi/shopify-test-data-jp/pull/54)、開発ストアで回帰確認済み）
   - `app/uninstalled` Webhookで、アンインストール前の実行の受信先アドレスを消去し、未完了のジョブを停止する。消去した実行は `example.com` で作成・照合を再開しない。設計は[アーキテクチャ](architecture.md#ジョブの設計)に記載した。
   - `test`（70件、`--pool=threads` で実行）・`lint`・`typecheck`・`build`・`git diff --check` が通過した。マイグレーション `0008_job_base_email_erased` を追加した。
   - PRレビューを受け、実行中のワーカーが各データの処理前・追加の書き込み前にジョブの状態を確認し、停止後に次の生成APIを呼ばないようにした。
   - 開発サーバーでユーザーがアプリをアンインストールし、Webhookの受信とセッションの削除、マイグレーションの適用を確認した。この時点で未完了のジョブと保存済みのアドレスはなく、消去・停止の処理は自動テストで確認した。
   - 未完了のジョブがある状態での実環境のアンインストール、再インストール後の画面表示、Webhookの再送は未検証。再インストール後に遅れて届いた再送が新しいセッションを削除し得る点は、テンプレート由来の既存動作のため対象外とした。
 
-- [x] 注文番号からのテスト注文の複製（[#40](https://github.com/yanoryuichi/shopify-test-data-jp/issues/40)、作業ブランチで実装・開発ストアで動作確認済み）
+- [x] 注文番号からのテスト注文の複製（[#40](https://github.com/yanoryuichi/shopify-test-data-jp/issues/40)、[PR #55](https://github.com/yanoryuichi/shopify-test-data-jp/pull/55)、開発ストアで動作確認済み）
   - 注文生成画面で商品構成に「注文番号から複製」を選び、同じストアの注文を注文番号で検索して、商品バリエーションと注文時の数量を引き継いだテスト注文を作成する。仕様は[要件定義](requirements.md#注文)、設計は[アーキテクチャ](architecture.md#テスト注文の調査結果)に記載した。
   - `test`（73件、`--pool=threads` で実行）・`lint`・`typecheck`・`build`・`git diff --check` が通過した。照会はAdmin GraphQL `2026-07` のスキーマ、画面の部品はPolarisの型で検証した。マイグレーション `0009_job_line_items` を追加した。
   - PRレビューを受け、検索後・検索中に注文番号を変更した場合は、再検索が成功するまで以前の結果を複製元にしないようにした。
   - 開発サーバーでユーザーがブラウザから複製を実行し、問題がないことを確認した。
   - Fly.ioでの動作、60日より前の注文の検索、明細が100件を超える注文、ギフトカードを含む注文の複製は未検証。
 
-- [x] テスト注文の処理日時の指定（[#41](https://github.com/yanoryuichi/shopify-test-data-jp/issues/41)、作業ブランチで実装・開発ストアで動作確認済み）
+- [x] テスト注文の処理日時の指定（[#41](https://github.com/yanoryuichi/shopify-test-data-jp/issues/41)、[PR #57](https://github.com/yanoryuichi/shopify-test-data-jp/pull/57)、開発ストアで動作確認済み）
   - 日本時間の日時を任意で指定し、1回の実行の全件に同じ処理日時を設定する。未来の日時は拒否する。仕様は[要件定義](requirements.md#注文)、設計と検証結果は[アーキテクチャ](architecture.md#テスト注文の調査結果)に記載した。
   - 開発ストアで約90日前の `processedAt` の注文を作成・照会・削除できることを確認し、60日より前の日時も許可した。
   - `test`（76件、`--pool=threads` で実行）・`lint`・`typecheck`・`build`・`git diff --check` が通過した。`orderCreate` はAdmin GraphQL `2026-07` のスキーマ、画面の部品はPolarisの型で検証した。マイグレーション `0010_job_processed_at` を追加した。
   - 画面上の表記は「注文日時」とした。
   - 開発サーバーでユーザーが日時を指定して注文を生成し、正常に作成されることを確認した。分析での日付の扱いは未検証。
 
-- [x] テスト注文の追加項目と配送の指定（[#42](https://github.com/yanoryuichi/shopify-test-data-jp/issues/42)、作業ブランチで実装・開発ストアで動作確認済み）
+- [x] テスト注文の追加項目と配送の指定（[#42](https://github.com/yanoryuichi/shopify-test-data-jp/issues/42)、[PR #58](https://github.com/yanoryuichi/shopify-test-data-jp/pull/58)、開発ストアで動作確認済み）
   - 注文番号からの複製では、元注文の追加項目（追加の詳細）を全件に引き継ぐ。通常の注文生成では、配送先（なし・テスト顧客の住所・架空住所）と、ストアの配送設定にある日本向けの固定料金の配送方法を指定できる。仕様は[要件定義](requirements.md#注文)、設計は[アーキテクチャ](architecture.md#テスト注文の調査結果)に記載した。
   - `test`（82件、`--pool=threads` で実行）・`lint`・`typecheck`・`build` が通過した。照会・`orderCreate` はAdmin GraphQL `2026-07` のスキーマ、画面の部品はPolarisの型で検証した。マイグレーション `0011_job_order_details` を追加した。
   - `read_shipping` なしでは開発ストアで配送設定を読めず権限の案内が表示されたため、アプリ設定のスコープに `read_shipping` を追加した。Fly.io版への設定のリリースは未実施。
@@ -165,14 +171,14 @@ MVP開発中は同じShopifyアプリ登録と開発ストアを使い、Fly.io�
   - PRレビューを受け、例外で終了する場合も既定住所を戻すようにした。元のエラーを残し、戻せなかった場合は実行結果に表示する。
   - Fly.ioでの動作（`read_shipping` を含む設定のリリース）、運送会社の計算料金や市場別の配送設定を使うストア、アンインストール時の追加項目の消去の実環境での動作は未検証。
 
-- [x] 注文生成の入力項目拡張と複製時の引き継ぎ項目選択（[#59](https://github.com/yanoryuichi/shopify-test-data-jp/issues/59)、作業ブランチで実装・開発ストアで動作確認済み）
+- [x] 注文生成の入力項目拡張と複製時の引き継ぎ項目選択（[#59](https://github.com/yanoryuichi/shopify-test-data-jp/issues/59)、[PR #63](https://github.com/yanoryuichi/shopify-test-data-jp/pull/63)、開発ストアで動作確認済み）
   - 通常の注文生成と複製で追加項目と注文メモを入力・編集でき、複製では追加項目・注文メモ・タグの引き継ぎを選べる。アプリの管理用タグは引き継がない。仕様は[要件定義](requirements.md#注文)、設計は[アーキテクチャ](architecture.md#テスト注文の調査結果)に記載した。
   - `test`（85件、`--pool=threads` で実行）・`lint`・`typecheck`・`build` が通過した。照会・`orderCreate` はAdmin GraphQL `2026-07` のスキーマ、画面の部品はPolarisの型で検証した。マイグレーション `0013_job_note_tags` を追加した。
   - 開発ストアで、通常の注文生成での追加項目・注文メモの入力と、複製でのタグの引き継ぎ・管理用タグの除外・追加項目と注文メモの編集が反映されることを確認した（#1036、#1037）。
   - PRレビューを受け、複製元を切り替えたときに引き継ぎの選択を初期状態に戻すようにし、開発ストアで確認した。`test` は86件が通過した。
   - Shopifyでのタグ・追加項目の上限、タグの引き継ぎによるShopify Flowの動作、アンインストール時の消去の実環境での動作は未検証。
 
-- [x] 注文複製でメタフィールドを引き継ぐ（[#61](https://github.com/yanoryuichi/shopify-test-data-jp/issues/61)、作業ブランチで実装・開発ストアで動作確認済み）
+- [x] 注文複製でメタフィールドを引き継ぐ（[#61](https://github.com/yanoryuichi/shopify-test-data-jp/issues/61)、[PR #64](https://github.com/yanoryuichi/shopify-test-data-jp/pull/64)、開発ストアで動作確認済み）
   - 公式資料で名前空間・アクセス権・型・上限を確認し、引き継ぐ対象・除外する対象をユーザーと決定した。仕様は[要件定義](requirements.md#注文)、設計は[アーキテクチャ](architecture.md#テスト注文の調査結果)に記載した。
   - 開発ストアのテスト注文 #1033 に検証用のメタフィールドと定義2件を設定し、照会結果・照会コスト・定義違反の値の書き込みを確認した。
   - 複製でメタフィールドの引き継ぎを選べるようにした。`test`（88件、`--pool=threads` で実行）・`lint`・`typecheck`・`build` が通過した。照会はAdmin GraphQL `2026-07` のスキーマ、画面の部品はPolarisの型で検証した。マイグレーション `0014_job_metafields` を追加した。
@@ -180,28 +186,28 @@ MVP開発中は同じShopifyアプリ登録と開発ストアを使い、Fly.io�
   - 違反する値を直した後に生成した注文（#1038）に、引き継いだ4件だけが同じ値で付き、除外した2件が付かないことを照会で確認した。
   - 他アプリのメタフィールドの照会結果、メタフィールドの引き継ぎによるShopify Flowの動作、アンインストール時の消去の実環境での動作は未検証。
 
-- [ ] 注文複製でメタフィールドの値を編集して設定する（[#65](https://github.com/yanoryuichi/shopify-test-data-jp/issues/65)、作業中）
+- [x] 注文複製でメタフィールドの値を編集して設定する（[#65](https://github.com/yanoryuichi/shopify-test-data-jp/issues/65)、[PR #71](https://github.com/yanoryuichi/shopify-test-data-jp/pull/71)）
   - Issueの方針案とコメントの補足仕様に基づき、編集できる型（テキスト・数値・真偽値・日付・日時・`json` と対応する `list.` 型）、空欄の扱い、個別の除外、サーバー側の照合方式を決定した。`date_time` を含めること、編集できる `list.` 型の範囲、数値に整数・小数の両方を含めることはユーザーの確認を得た。仕様は[要件定義](requirements.md#注文)、設計は[アーキテクチャ](architecture.md#テスト注文の調査結果)に記載した。
   - 複製の画面で引き継ぐメタフィールドの値を編集し、個別に除外できるようにした。読み取り専用の型は値の表示と除外だけを扱う。サーバーは複製元を再取得して名前空間・キー・型と読み取り専用の値を照合し、編集した値を型ごとに再検証する。
   - `test`（122件、`--pool=threads` で実行）・`lint`・`typecheck`・`build` が通過した。画面の部品はShopify AI Toolkitの検証で確認した。DBのスキーマは変更していない。
   - 開発ストアで、#1033 を複製元に、不正な入力（JSONの誤り・空欄）のエラー表示、値の編集と「複製元の値に戻す」、個別の除外、確認ダイアログの表示を確認した。生成した注文（#1053）を照会し、編集後の値と除外が反映され、複製元が変わっていないことを確認した。
   - 開発ストアの検証用メタフィールドにない型（数値・真偽値・日付・日時・`list.` 型・読み取り専用の型）の画面での編集とShopifyの受け付け、タイムゾーン付きの日時や `[]` の書き込み、他アプリのメタフィールド、Shopify Flowの動作、アンインストール時の消去の実環境での動作は未検証。これらは自動テストで検証規則だけを確認した。
 
-- [x] 顧客未指定時に注文ごとに別の顧客をランダムに割り当てる（[#56](https://github.com/yanoryuichi/shopify-test-data-jp/issues/56)、作業ブランチで実装・開発ストアで動作確認済み）
+- [x] 顧客未指定時に注文ごとに別の顧客をランダムに割り当てる（[#56](https://github.com/yanoryuichi/shopify-test-data-jp/issues/56)、[PR #66](https://github.com/yanoryuichi/shopify-test-data-jp/pull/66)、開発ストアで動作確認済み）
   - 顧客を指定しない場合、生成済み顧客をランダムな順に並べて注文ごとに割り当て、足りなければ一巡後に重複して使う。配送先が「テスト顧客の住所」の場合は既定の住所がある顧客だけを使い、架空住所では使用した全顧客の既定住所を戻す。仕様は[要件定義](requirements.md#注文)、設計は[アーキテクチャ](architecture.md#テスト注文の調査結果)に記載した。
   - `test`（94件、`--pool=threads` で実行）・`lint`・`typecheck`・`build` が通過した。照会はAdmin GraphQL `2026-07` のスキーマで検証した。マイグレーション `0015_order_customer_id` を追加した。
   - 開発ストアで、顧客を指定せず3件ずつ生成した。配送先なし（#1039〜#1041）、テスト顧客の住所（#1042〜#1044）、架空住所（#1045〜#1047）のいずれも、ローカルSQLiteの読み取り専用の確認で3件が別々の顧客に割り当てられていた。架空住所では3人分の元の既定住所が記録され、Shopifyの応答で戻ったことを確認した（`restored: true`）。
   - 住所のない顧客を除外する動作と、再開時に割り当てを引き継ぐ動作は自動テストでのみ確認した。
   - PRレビューを受け、既定住所の読み取り中にジョブが停止した場合は注文を作成しないようにし、回帰テストを追加した。`test` は95件が通過した。
 
-- [x] 生成履歴のページネーション（[#50](https://github.com/yanoryuichi/shopify-test-data-jp/issues/50)、作業ブランチで実装・開発ストアで動作確認済み）
+- [x] 生成履歴のページネーション（[#50](https://github.com/yanoryuichi/shopify-test-data-jp/issues/50)、[PR #68](https://github.com/yanoryuichi/shopify-test-data-jp/pull/68)、開発ストアで動作確認済み）
   - 生成履歴を20件ずつ表示し、表の前後ページのボタンで移動できる。DBからは表示するページの分だけ取得し、注文番号・顧客名・商品名の照会もそのページの対象に限る。設計は[アーキテクチャ](architecture.md#生成履歴)に記載した。
   - 自動更新と照会の判定は表示中のページの行だけで行う（Issueのコメントでユーザーと決定）。ページ外に実行中のジョブがあっても、完了済みのページは自動更新せず、開いたときに1回だけ照会する。
   - `test`（114件、`--pool=threads` で実行）・`lint`・`typecheck`・`build`・`git diff --check` が通過した。画面の部品はPolarisの型とShopify AI Toolkitの検証で確認した。
   - 開発ストアでユーザーが生成履歴の表示・ページ移動・削除画面からの戻り・実行中ジョブの自動更新を確認し、問題がないことを確認した。
   - 履歴が非常に多い場合の応答時間は未検証。
 
-- [x] 生成履歴から選択したデータを一括削除する（[#46](https://github.com/yanoryuichi/shopify-test-data-jp/issues/46)、作業ブランチで実装・開発ストアで動作確認済み）
+- [x] 生成履歴から選択したデータを一括削除する（[#46](https://github.com/yanoryuichi/shopify-test-data-jp/issues/46)、[PR #69](https://github.com/yanoryuichi/shopify-test-data-jp/pull/69)、開発ストアで動作確認済み）
   - #45 より先に着手するため、Issueの依存関係から #45 を外した。部分失敗の理由は従来の削除画面で確認し、詳細ダイアログでの表示と個別削除の導線は #45 で検討する。削除順序・商品の扱い・選択範囲などの決定はIssueのコメントに記録した。設計は[アーキテクチャ](architecture.md#生成履歴)に記載した。
   - 一覧の行にチェックボックスを追加し、確認ダイアログで対象ストアと種別ごとの件数を確認して削除できるようにした。従来の実行単位の削除画面は残した。
   - `test`（117件、`--pool=threads` で実行）・`lint`・`typecheck`・`build` が通過した。画面の部品はPolarisの型とShopify AI Toolkitの検証で確認した。Shopifyへの照会・削除の操作は変更していない。
@@ -209,12 +215,12 @@ MVP開発中は同じShopifyアプリ登録と開発ストアを使い、Fly.io�
   - 顧客の実行だけを選んだ場合の拒否の記録、商品の実行を含む削除、多数の実行を選んだ場合の応答時間は、開発ストアでは未検証（自動テストで確認）。
   - PRレビューを受け、確認ダイアログを開いた時点の対象・件数・確認用ハッシュを固定して表示と送信に使うようにした。確認用ハッシュに対象の削除状態を含め、対象IDが同じでも削除状態が変われば、Shopifyを照会せずに拒否するようにした（実行単位の削除画面と共通）。回帰テストを追加し、`test`（118件）・`lint`・`typecheck`・`build` が通過した。開発ストアで、2つの実行を選んで確認ダイアログを開いたまま、別のタブで一方の実行（注文3件）を実行単位の削除画面から削除した。元のダイアログで削除を実行すると、選び直しを求めるメッセージが表示された。ローカルSQLiteの読み取り専用の確認で、別のタブで削除した注文3件以外に新しい削除の記録がなく、もう一方の実行が削除されていないことを確認した。
 
-- [ ] UI設計仕様に基づく管理画面の改善（[#74](https://github.com/yanoryuichi/shopify-test-data-jp/issues/74)、作業ブランチで実装中）
+- [x] UI設計仕様に基づく管理画面の改善（[#74](https://github.com/yanoryuichi/shopify-test-data-jp/issues/74)、[PR #76](https://github.com/yanoryuichi/shopify-test-data-jp/pull/76)）
   - [UI設計](ui-design.md)（#45）に基づき、トップページ、顧客・商品・注文の生成画面、生成履歴、個別・一括削除の画面を実装した。調整した点と理由は[UI設計の第13章](ui-design.md#13-実装での調整74)に記録した。
   - 生成履歴の一覧はShopifyを照会せず、表示名は詳細ダイアログを開いたときに1実行分だけ取得する。設計は[アーキテクチャ](architecture.md#生成履歴)に記載した。
-  - 開発ストアでの表示・操作の確認は未実施。
+  - 開発ストアでの表示は、ユーザーが画面ごとに確認しながら調整した（[PR #76](https://github.com/yanoryuichi/shopify-test-data-jp/pull/76)）。確認した操作の内訳は記録していない。
 
-- [x] 注文の新規作成で商品バリエーションと数量を指定する（[#77](https://github.com/yanoryuichi/shopify-test-data-jp/issues/77)、作業ブランチで実装・開発ストアで動作確認済み）
+- [x] 注文の新規作成で商品バリエーションと数量を指定する（[#77](https://github.com/yanoryuichi/shopify-test-data-jp/issues/77)、[PR #78](https://github.com/yanoryuichi/shopify-test-data-jp/pull/78)、開発ストアで動作確認済み）
   - 公式資料（Admin GraphQL `2026-07`）で `productVariants` の検索構文・ページング、`InventoryItem.tracked` の権限（`read_products` で可）、`orderCreate` の `inventoryBehaviour` を確認した。明細数・数量の上限は資料に記載がないため、ユーザーと合意して明細50行・数量1〜999とした。`BYPASS` は既存の実装で指定済みで、複製と共通である。仕様は[要件定義](requirements.md#注文)、設計は[アーキテクチャ](architecture.md#商品バリエーションと数量の指定77)、画面は[UI設計](ui-design.md#7-注文生成)に記載した。
   - 新規作成の商品の自動選択をやめ、検索・絞り込み（初期値はテスト商品）・複数選択・数量編集・行削除と、通常商品を含む場合の注意を追加した。テスト商品はアプリの生成記録で判定する。サーバーは送信時と各注文の作成前にバリエーションを再取得し、削除・価格変更などがあれば置き換えずに拒否・停止する。マイグレーション `0018_order_line_item_source` を追加した。#77以前の実行は従来どおり再開・表示できる。
   - 開発中の画面をユーザーが確認し、Issueのコメントで補足仕様を決めた。商品の検索を商品追加ダイアログに分け（チェックボックスでの複数選択、追加済みの選択不可、検索条件を変えても選択を保持、キャンセルで反映しない）、「数量を追加」を廃止し、ラベルを見直した。商品区分は横並びの切り替え、検索語は約400msのデバウンスで自動検索とした。Polarisに選択状態を持つ横並びの部品がないため、切り替えは `s-clickable-chip` で実装した（[UI設計の第13章](ui-design.md#13-実装での調整74)）。参考図 `order-create.svg` を更新し、`order-add-products.svg` を追加した。
@@ -222,7 +228,7 @@ MVP開発中は同じShopifyアプリ登録と開発ストアを使い、Fly.io�
   - 2026年12月12日に、ユーザーが開発ストアで動作を確認した。
   - [PR #78](https://github.com/yanoryuichi/shopify-test-data-jp/pull/78) のレビューを受け、「さらに表示」が検索語の変更直後に別の検索条件のカーソルを使わないよう、結果に検索条件を保持して同じ条件の続きだけを読み込むようにした。また、確認時の通貨を送信し、サーバーで再取得したストアの通貨と照合して、不一致や通貨の混在を拒否するようにした。回帰テストを追加し、`test`（144件）・`lint`・`typecheck`・`build`・`git diff --check` が通過した。2026年12月12日に、修正後の動作をユーザーが開発ストアで確認した。ダイアログの開閉・キャンセル・複数追加・検索条件変更時の選択保持・追加済みの重複防止の画面操作は、自動テストの対象外である。
 
-- [ ] 既存顧客をテスト用顧客として登録する（[#79](https://github.com/yanoryuichi/shopify-test-data-jp/issues/79)、作業中）
+- [x] 既存顧客をテスト用顧客として登録する（[#79](https://github.com/yanoryuichi/shopify-test-data-jp/issues/79)、[PR #81](https://github.com/yanoryuichi/shopify-test-data-jp/pull/81)）
   - 公式資料（Admin GraphQL `2026-07`）で `customers` の検索構文・並び順・必要な権限（`read_customers`、既存の `write_customers` に含まれる）を確認した。未確定だった4点はユーザーが決定した。登録・解除は新しいページで行う。検索はShopifyの顧客検索を使う。アンインストール時に登録を削除し、プライバシー関連Webhookは今回追加しない。元の既定の住所がない顧客は実行を止めず、結果で明示する。仕様は[要件定義](requirements.md#テスト用に登録した既存顧客79)、設計は[アーキテクチャ](architecture.md#テスト用に登録した既存顧客79)、画面は[UI設計](ui-design.md#テスト顧客の登録79)に記載した。
   - 登録テーブル `test_customer`（マイグレーション `0019_test_customers`）、「テスト顧客の登録」ページ、注文生成での登録顧客の指定（新規・複製）、各注文の作成前の再確認、アンインストール時の登録の削除、既定の住所を戻せない場合の表示を追加した。依存関係は追加していない。
   - `test`（151件、`--pool=threads` で実行）・`lint`・`typecheck`・`build`・`git diff --check` が通過した。照会はAdmin GraphQL `2026-07` のスキーマ、画面の部品はShopify AI Toolkitの検証で確認した。
@@ -238,7 +244,7 @@ MVP開発中は同じShopifyアプリ登録と開発ストアを使い、Fly.io�
     - `test`（153件、`--pool=threads`）・`lint`・`typecheck`・`build`・`git diff --check` が通過した。
   - 開発ストアで、登録顧客を指定した5件の生成中に登録を解除した。2件の作成後に `selected_customer` で停止し、残り3件は未処理のまま作成されなかった（画面の表示とDBの記録で確認）。解除後の再開での再停止は自動テストだけで確認した。登録したままShopifyで削除した顧客での新しい実行・再開と、アンインストール時の登録の削除は、開発ストアでは未検証（自動テストで確認）。
 
-- [ ] テスト注文を「配送が必要」な注文として作成する（[#82](https://github.com/yanoryuichi/shopify-test-data-jp/issues/82)、作業ブランチで実装中）
+- [x] テスト注文を「配送が必要」な注文として作成する（[#82](https://github.com/yanoryuichi/shopify-test-data-jp/issues/82)、[PR #83](https://github.com/yanoryuichi/shopify-test-data-jp/pull/83)）
   - 公式資料（Admin GraphQL `2026-07`）で、`OrderCreateLineItemInput.requiresShipping`（省略時は `false`、バリエーションから引き継がない）、`InventoryItem.requiresShipping`（`read_inventory` または `read_products` で読める）、`LineItem.requiresShipping` を確認した。スコープは追加していない。仕様は[要件定義](requirements.md#注文)、設計は[アーキテクチャ](architecture.md#配送の要否82)、画面は[UI設計](ui-design.md#7-注文生成)に記載した。
   - 新規作成ではバリエーションの設定を、複製では複製元の明細の値を明細ごとに `orderCreate` に渡すようにした。配送が必要な明細がある場合は配送先を画面・サーバーで必須にし、複製でも配送先を指定できるようにした。確認ダイアログに外部連携の注意を追加し、実行結果・生成履歴の詳細に複製の配送先を表示するようにした。配送の要否はジョブの `lineItems`（JSON）に保存するため、マイグレーションは追加していない。#82以前のジョブは従来どおり配送の要否を渡さずに作成・再開する。依存関係は追加していない。
   - `test`（156件、`--pool=threads` で実行）・`lint`・`typecheck`・`build`・`git diff --check` が通過した。照会はAdmin GraphQL `2026-07` のスキーマ、画面の部品はShopify AI Toolkitの検証で確認した。
@@ -253,7 +259,7 @@ MVP開発中は同じShopifyアプリ登録と開発ストアを使い、Fly.io�
     - ジョブの `lineItems` に明細ごとの `requiresShipping` が保存されていた。
   - 開発ストアでは未検証（自動テストで確認）: 架空の住所での生成、確認後・実行中の配送設定の変更による拒否・停止、#82以前のジョブの再開。
 
-- [ ] 注文生成の顧客選択を検索ダイアログに変更する（[#80](https://github.com/yanoryuichi/shopify-test-data-jp/issues/80)、作業ブランチで実装・開発ストアで概ね確認済み）
+- [x] 注文生成の顧客選択を検索ダイアログに変更する（[#80](https://github.com/yanoryuichi/shopify-test-data-jp/issues/80)、[PR #84](https://github.com/yanoryuichi/shopify-test-data-jp/pull/84)、開発ストアで概ね確認済み）
   - 新規作成と複製で共通の顧客選択ダイアログを追加し、注文生成画面には確定した顧客と選択・変更・解除の操作だけを表示するようにした。検索対象（テスト顧客・通常顧客・すべて）の切り替え、表での単一選択とテスト顧客の区分（生成済み・登録済み・未登録）の表示、「さらに表示」、未確定の選択の保持を実装した。仕様は[要件定義](requirements.md#注文)、設計は[アーキテクチャ](architecture.md#テスト注文の調査結果)、画面は[UI設計](ui-design.md#7-注文生成)に記載した。
   - 未登録の顧客の登録導線は、入力中の注文フォームを失わないよう、ユーザーの決定によりダイアログ内で#79と同じ注意の確認と明示的な確定を経て登録する方式とした。登録処理は#79のActionをそのまま使う。
   - 公式資料（Admin GraphQL `2026-07`）で `customers` のカーソルによるページング（`after`、`pageInfo`）を確認し、スキーマで検証した。スコープは追加していない。Polarisの単一選択は行ごとの `s-choice-list` で実装し、Shopify AI Toolkitで部品を検証した。マイグレーションと依存関係は追加していない。参考図 `order-choose-customer.svg` を追加し、`order-create.svg`・`order-copy.svg` の顧客欄を更新した。
@@ -266,9 +272,9 @@ MVP開発中は同じShopifyアプリ登録と開発ストアを使い、Fly.io�
   - 最終的に `test`（162件、`--pool=threads` で実行）・`lint`・`typecheck`・`build`・`git diff --check` が通過した。ダイアログの開閉・キャンセル・選択の保持・登録の画面操作は自動テストの対象外である。変更内容はIssue #80 にコメントした。
   - 2026年12月13日に、ユーザーが開発サーバー（開発ストア）で画面を確認し、網羅的ではないがおおむね問題ないとの結果だった。確認した項目の内訳は記録していない。ローカルSQLiteの読み取り専用の確認で、確認中にテスト顧客の登録が1件記録されていた（ダイアログからの登録と考えられる）。実装後の注文生成の記録はなく、新しいUIで指定した顧客での注文の生成（確認ダイアログと生成した注文の顧客の一致、複製、自動選択の回帰）は、開発ストアでは未確認（自動テストで確認）。
 
-## GitHub一般公開準備
+## Phase 5: GitHub一般公開準備
 
-- [ ] MIT Licenseの適用と第三者ライセンスの確認（[#85](https://github.com/yanoryuichi/shopify-test-data-jp/issues/85)、作業ブランチで実施）
+- [x] MIT Licenseの適用と第三者ライセンスの確認（[#85](https://github.com/yanoryuichi/shopify-test-data-jp/issues/85)、[PR #101](https://github.com/yanoryuichi/shopify-test-data-jp/pull/101)）
   - `LICENSE`（`Copyright (c) 2026 Ryuichi`）と `THIRD_PARTY_NOTICES.md` を追加し、`package.json` と `package-lock.json` に `"license": "MIT"` を設定した。`package.json` の `private: true` はnpmへの誤公開を防ぐため維持した。
   - 2026年12月21日に次を確認した。リポジトリでソースコードを配布する範囲では、ライセンス上の未解決事項はない。
     - Shopify公式テンプレート: MIT License。取り込み時のファイルに `LICENSE.md` が含まれていなかったため、配布元の著作権表示と許諾文を `THIRD_PARTY_NOTICES.md` に転記した。
@@ -277,24 +283,62 @@ MVP開発中は同じShopifyアプリ登録と開発ストアを使い、Fly.io�
     - `docs/ui-design/` のSVG: 外部画像の埋め込みやフォントの同梱はない。
     - npmパッケージ: リポジトリに含まれない。`package-lock.json` の記載では、本番依存はMIT、ISC、Apache-2.0、BSD系などの許諾型と、`caniuse-lite` のCC-BY-4.0だった。開発依存には `axe-core` のMPL-2.0がある。`@shopify/polaris-types`（開発時の型定義のみ）はライセンスの記載がないが、再配布していない。
   - 未検証: Dockerイメージやビルド成果物を第三者に配布する場合の、同梱パッケージとネイティブバイナリ（`@napi-rs/canvas` のSkiaなど）の表示条件。現在は配布していない。GitHubでのライセンスの自動判定は、既定ブランチの `develop` へのマージ後に確認する。法律の専門家による確認は受けていない。
-- [ ] 公開前の情報点検と整理（[#86](https://github.com/yanoryuichi/shopify-test-data-jp/issues/86)、作業ブランチで実施）
+- [x] 公開前の情報点検と整理（[#86](https://github.com/yanoryuichi/shopify-test-data-jp/issues/86)、[PR #102](https://github.com/yanoryuichi/shopify-test-data-jp/pull/102)）
   - 2026年12月21日に、現行ファイル、全ブランチのコミット履歴（110件）とPRの参照、Issue・PRの本文・コメント・レビュー・編集履歴、Actionsのログ（59件）を、パターン検索と文脈の確認で点検した。タグ・リリース・Actionsの成果物・添付画像はなかった。
   - 認証情報、実在の顧客・取引先の情報、個人のメールアドレス、実ストアのドメインは見つからなかった。コミットのメールアドレスはGitHubのnoreplyである。
   - `public/favicon.ico`（Remixのロゴ）を削除し、`THIRD_PARTY_NOTICES.md` を更新した。過去のコミットには残る。独自アイコンは[#97](https://github.com/yanoryuichi/shopify-test-data-jp/issues/97)で扱う。
   - 開発ストアでの検証注文の記載、ShopifyアプリのID、デプロイログのFly.ioのマシンIDとイメージ名は、秘密情報ではないため、ユーザーの判断により現状のまま公開可とした。履歴の書き換えと認証情報の変更は行っていない。
   - 未検証: 専用の秘密情報スキャナーは使用していない。
-- [ ] 第三者向けの環境構築手順・設定ファイルの整備（[#87](https://github.com/yanoryuichi/shopify-test-data-jp/issues/87)、作業ブランチで実施）
+- [x] 第三者向けの環境構築手順・設定ファイルの整備（[#87](https://github.com/yanoryuichi/shopify-test-data-jp/issues/87)、[PR #103](https://github.com/yanoryuichi/shopify-test-data-jp/pull/103)）
   - [環境構築ガイド](setup.md)を追加した。第三者は `shopify.app.toml` を編集せず、`--client-id` で自分のアプリを指定して起動する。Fly.io用の設定ファイルには作者の環境専用であることを記載した。
   - 2026年12月21日に、WSL1のDebianとNode.js 26.14.0で、変更前の `develop` を別ディレクトリに新規クローンし、`npm ci`、`npm run setup`、lint、typecheck、test（162件、threadsプール）、buildの通過を確認した。
   - Shopify CLI 5.2.4のヘルプとソースで、`--client-id` が `client_id` だけを起動時に上書きすることを確認した。
   - 同日、新規クローンから、作者のアプリとは別に登録したアプリと新しい開発ストアを使い、`npm run dev:wsl -- --client-id <Client ID>` で起動した。4つのスコープの自動付与、管理画面での表示、顧客1件の生成と削除をユーザーが確認した。検証用DBの記録でも、生成の完了と削除済みを照合した。注文・商品の生成はこの環境では確認していない。終了後の `git status` に差分はなく、アプリ登録と保護対象顧客データの設定の手順に、実際の画面との相違はなかった。
   - 未検証: 作者と異なるShopifyアカウント・組織での構築、WSL1以外のOSでの起動（`npm run dev` を含む）、第三者のFly.io環境へのデプロイ。
+- [x] 公開用README・関連ドキュメントの整備（[#88](https://github.com/yanoryuichi/shopify-test-data-jp/issues/88)）
+  - READMEを現行の実装に合わせて全面的に書き直し、機能、利用上の制限、公開状況、技術スタックを記載した。
+  - `AGENTS.md`、要件定義、アーキテクチャ、開発ガイドの古い記述を更新し、過去の経緯と現行仕様を区別した。`CHANGELOG.md` は公式テンプレートの変更履歴であることを明記して残した。
+  - ロードマップの完了状況をIssue・PR・GitHub Actionsの記録と照合し、Phase 5・6と将来候補を整理した。
+  - 2026年12月21日に、Markdownの相対リンクと見出しへのリンクに切れがないこと、`test`（`--pool=threads` で実行）・`lint`・`typecheck`・`build`・`git diff --check` の通過を確認した。アプリのコードと設定は変更していない。
+  - 未検証: 資料・コード・GitHub上の記録に基づく確認で、実機での再検証は行っていない。外部リンクの到達確認と、GitHub上での表示確認も行っていない。
+- [ ] AI駆動開発とIssue・PRを活用した開発プロセスの紹介（[#89](https://github.com/yanoryuichi/shopify-test-data-jp/issues/89)）
+- [ ] GitHubリポジトリの一般公開（[#90](https://github.com/yanoryuichi/shopify-test-data-jp/issues/90)）
 
-## Phase 5: 将来候補（優先順位未確定）
+## Phase 6: Shopify App Store審査準備
 
-- [ ] ストアオーナーによる通常ストアのオプトイン。開発ストアのみを許可する設定を初期値とし、生成・削除の共通ガードにストア単位の許可確認を追加する。提供前の検証条件は[要件定義](requirements.md#生成削除を許可するストア)を参照する。
+無料・日本語対応・開発ストア限定の公開アプリを目指す。審査の申請時期は未定。新機能の追加は原則停止し、審査・公開に必要な修正と準備に限定する。
 
-商品の一括生成・バリエーション・コレクション生成（#44の1件ずつの商品生成を除く）、注文日・金額・リピーター率・季節性の分布設定、乱数シード、複数言語、PostgreSQL移行、Worker分離、App Store公開・課金を検討する。一般公開に際しては、Shopifyの審査・保護対象顧客データ・プライバシーポリシー等の要件を確認する。
+- [ ] Shopify App Storeの公開要件・配布方針の確認（[#91](https://github.com/yanoryuichi/shopify-test-data-jp/issues/91)）
+- [ ] Shopify App Store審査要件への適合性調査（[#92](https://github.com/yanoryuichi/shopify-test-data-jp/issues/92)）
+- [ ] 必須コンプライアンスWebhookの実装（[#93](https://github.com/yanoryuichi/shopify-test-data-jp/issues/93)）
+- [ ] 保護対象顧客データの審査対策（[#94](https://github.com/yanoryuichi/shopify-test-data-jp/issues/94)）
+- [ ] 本番運用環境の整備（[#95](https://github.com/yanoryuichi/shopify-test-data-jp/issues/95)）
+- [ ] プライバシーポリシー・利用規約・サポート窓口の整備（[#96](https://github.com/yanoryuichi/shopify-test-data-jp/issues/96)）
+- [ ] アプリアイコン・ロゴの作成（[#97](https://github.com/yanoryuichi/shopify-test-data-jp/issues/97)）
+- [ ] App Store掲載情報・スクリーンショットの作成（[#98](https://github.com/yanoryuichi/shopify-test-data-jp/issues/98)）
+- [ ] 公開前の総合テスト（[#99](https://github.com/yanoryuichi/shopify-test-data-jp/issues/99)）
+- [ ] 審査担当者向け資料・操作動画の作成と申請前チェック（[#100](https://github.com/yanoryuichi/shopify-test-data-jp/issues/100)）
+
+### 未検証・保留事項
+
+各機能の記録にある未検証事項のうち、公開までに扱うものを次にまとめる。個別の条件は各項目の記録を参照する。
+
+| 事項 | 扱い |
+|---|---|
+| MVP後に追加した機能のFly.ioでの動作 | #99 |
+| 未完了のジョブがある状態でのアンインストール、再インストール後の表示、Webhookの再送 | #99 |
+| 顧客選択ダイアログ（#80）で指定した顧客での注文の生成・複製 | #99 |
+| Shopify Flow・外部アプリ・メール配信・分析レポートへの影響 | #99。外部連携の設定はストアごとに異なるため、影響がないことは保証しない |
+| 本番運用環境のバックアップ・復旧・監視、環境の分離 | #95 |
+| WSL1以外のOSでの起動、作者と異なるShopifyアカウント・組織での構築 | 保留。[環境構築ガイド](setup.md)に未検証と記載 |
+| 大量の履歴・顧客がある場合の応答時間、JPY以外の通貨、特殊な型のメタフィールド | 保留。必要に応じて #99 の対象に含める |
+
+## 将来候補（優先順位未確定）
+
+- ストアオーナーによる通常ストアのオプトイン。開発ストアのみを許可する設定を初期値とし、生成・削除の共通ガードにストア単位の許可確認を追加する。提供前の検証条件は[要件定義](requirements.md#生成削除を許可するストア)を参照する。
+- 商品の一括生成・バリエーション・コレクション生成（#44の1件ずつの商品生成を除く）
+- 注文日・金額・リピーター率・季節性の分布設定、乱数シード
+- 複数言語、PostgreSQL移行、Worker分離、課金
 
 ## 作業ブランチ
 
