@@ -87,7 +87,7 @@
   - 一時SQLiteとShopifyの模擬応答で、他ストア・確認対象の不一致の拒否、対象ごとの削除可否、部分失敗、結果不明時の再照合、削除結果の履歴反映を確認した。
   - 開発サーバーでユーザーが注文と顧客を削除し、正常に動作することを確認した。ローカルSQLiteの読み取り専用集計で、注文3件・顧客1件の削除結果が履歴データに保存されていることを確認した。
 - [x] 商品名の文字画像付きテスト商品の生成（[#44](https://github.com/yanoryuichi/shopify-test-data-jp/issues/44)、[PR #67](https://github.com/yanoryuichi/shopify-test-data-jp/pull/67)、開発ストアで動作確認済み）
-  - 注文テスト用の商品を1件ずつ作成する補助機能としてMVPに含める（F08）。商品名の文字だけを描いたPNGをサーバーで生成してメイン画像にし、生成履歴から商品を削除できる。仕様は[要件定義](requirements.md#商品)、設計は[アーキテクチャ](architecture.md#商品生成)に記載した。
+  - 注文テスト用の商品を1件ずつ作成する補助機能としてMVPに含める。商品名の文字だけを描いたPNGをサーバーで生成してメイン画像にし、生成履歴から商品を削除できる。仕様は[要件定義](requirements.md#商品)、設計は[アーキテクチャ](architecture.md#商品生成)に記載した。
   - 商品生成は `productSet`、画像の送信は `stagedUploadsCreate`、画像生成は `@napi-rs/canvas` を採用した。スコープの `read_products` を `write_products` に置き換えた。
   - `@napi-rs/canvas` とNoto Sans JP Boldによる画像生成を追加し、WSL1とDocker（`node:26-alpine`）でPNGの生成を確認した。スコープを `write_products` に置き換え、開発ストアで画像の送信、`productSet` による商品作成、テスト注文での利用、`productDelete` による商品と画像の削除を確認した。詳細は[アーキテクチャ](architecture.md#商品生成)に記載した。
   - 商品生成画面（入力・確認ダイアログ・進捗と結果・管理画面の商品ページへのリンク）、永続ジョブとワーカーの処理、生成履歴での表示と実行単位の削除を実装した。マイグレーション `0016_product_generation` を追加した。新規依存関係は `@napi-rs/canvas`、同梱フォントはNoto Sans JP Bold（SIL OFL 1.1）。
