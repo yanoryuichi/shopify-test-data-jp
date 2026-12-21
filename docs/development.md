@@ -416,6 +416,14 @@ const exampleEmail = "testdata-1@example.com";
 
 公式テンプレートのAGENTS.mdにあるShopify AI Toolkit利用指示を維持する。コーディングエージェント（現在はCodex CLIが中心）で開発し、CLAUDE.mdは `@AGENTS.md` の参照を維持する。エージェントホストへのツール導入はユーザーの事前承認を得る。認証情報はコミットしない。
 
+## ライセンス管理
+
+独自開発部分のライセンスは `LICENSE`（MIT License）、第三者の素材の表示は `THIRD_PARTY_NOTICES.md` で管理する。
+
+- フォント・画像・ソースコードなど第三者の素材をリポジトリに追加・更新・削除する場合は、配布元、ライセンス、改変の有無、商標を確認し、`THIRD_PARTY_NOTICES.md` を更新する。既存の著作権・ライセンス表示は、対象の素材が残る限り削除しない。
+- 依存パッケージを追加する場合は `package-lock.json` の `license` を確認し、コピーレフトやライセンス不明のものは採用前にユーザーに確認する。
+- リポジトリではソースコードだけを配布する。`node_modules` を含むDockerイメージやビルド成果物を第三者に配布する場合は、同梱するパッケージとネイティブバイナリのライセンス表示を別途確認する。
+
 ## ドキュメント管理
 
 READMEは概要と起動手順、AGENTS.mdはエージェントの指示、requirements.mdは仕様、architecture.mdは設計、development.mdは開発方法、roadmap.mdは進捗を記載する。仕様変更時は該当資料を更新する。既存のCHANGELOG.mdは公式テンプレート由来のため後日整理する。元のREADMEはGitの初回コミットから参照できる。

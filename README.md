@@ -56,3 +56,7 @@ npm run dev:wsl
 ## 開発状況
 
 公式React Routerテンプレートの初回コミット `5e2c919` を保存済みです。開発ストアで画面表示、サンプル商品生成、アンインストールWebhookの受信を確認済みです。顧客・注文生成や本番デプロイは未検証です。
+
+## ライセンス
+
+独自に開発したソースコードは [MIT License](LICENSE) で提供します。Shopify公式テンプレート、同梱フォントなど第三者の素材の著作権表示とライセンスは [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) を参照してください。
