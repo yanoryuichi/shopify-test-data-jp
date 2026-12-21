@@ -1,3 +1,4 @@
+# 作者のFly.io環境専用。利用する場合は client_id とURLを自分の値に変更する（docs/setup.md）。
 client_id = "b41807c1e61add7c2082bf9cb0818d82"
 application_url = "https://testdata-jp-mvp.fly.dev"
 embedded = true

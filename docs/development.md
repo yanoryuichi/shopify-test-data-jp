@@ -21,6 +21,8 @@
 
 ## ローカル起動
 
+作者のアプリ登録を使う場合の手順を示す。自分のアプリ登録で環境を構築する場合は[環境構築ガイド](setup.md)を参照する。
+
 リポジトリのルートで実行する。
 
 ```bash
@@ -426,4 +428,4 @@ const exampleEmail = "testdata-1@example.com";
 
 ## ドキュメント管理
 
-READMEは概要と起動手順、AGENTS.mdはエージェントの指示、requirements.mdは仕様、architecture.mdは設計、development.mdは開発方法、roadmap.mdは進捗を記載する。仕様変更時は該当資料を更新する。既存のCHANGELOG.mdは公式テンプレート由来のため後日整理する。元のREADMEはGitの初回コミットから参照できる。
+READMEは概要と起動手順、setup.mdは第三者向けの環境構築手順、AGENTS.mdはエージェントの指示、requirements.mdは仕様、architecture.mdは設計、development.mdは開発方法、roadmap.mdは進捗を記載する。仕様変更時は該当資料を更新する。既存のCHANGELOG.mdは公式テンプレート由来のため後日整理する。元のREADMEはGitの初回コミットから参照できる。

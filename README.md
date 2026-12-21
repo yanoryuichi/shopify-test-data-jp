@@ -34,19 +34,18 @@ TestData JPは、日本のECサイトに適したリアルなダミーデータ�
 
 ## ローカル開発
 
-Node.js、npm、Git、Shopify CLIが必要です。WSL1 Debianで動作確認した手順は以下です。
+Node.js 26系、npm、Git、Shopify CLIと、自分のShopifyアプリ登録・開発ストアが必要です。
 
 ```bash
 npm ci
-npm run dev:wsl
+npm run dev -- --client-id <自分のClient ID>
 ```
 
-`Ready, watching for changes in your app` が表示されたら、開発用ブラウザで対象開発ストアの管理画面を開き、アプリ一覧からTestData JPを選択します。終了はCLIの `q` または `Ctrl+C` です。WSL1向けの `npm run dev:wsl` はトンネルにHTTP/2を使用します。通常は `npm run dev` で起動できます。
-
-開発起動時にDrizzleのマイグレーションを実行します。SQLiteの保存先と復旧手順は[開発ガイド](docs/development.md#sqliteの初期化と復旧)を参照してください。
+アプリの登録、保護対象顧客データの設定、環境変数、DBの初期化、品質チェックを含む手順は[環境構築ガイド](docs/setup.md)を参照してください。
 
 ## ドキュメント
 
+- [環境構築ガイド](docs/setup.md)
 - [要件定義](docs/requirements.md)
 - [アーキテクチャ](docs/architecture.md)
 - [開発ガイド](docs/development.md)
