@@ -48,7 +48,20 @@ Neon/Supabaseは将来PostgreSQLが必要になった場合の候補。現段階
 
 独立したREST API、OpenAPI、tRPCは導入しない。外部向けHTTPエンドポイントが必要な場合はResource Routeを使用する。Loader/Actionは認証と入力検証を行い、サービス層に処理を委譲する。セッションからストアを特定し、すべてのDB操作をストア単位で制限する。
 
-生成・削除のActionは、認証済みセッションに紐づくAdmin GraphQLクライアントで `shop.plan.partnerDevelopment` を確認する。`true` の場合に処理を続け、`false` は403、APIの失敗や判定情報の欠落は503で拒否する。照会は実行のたびに行う。顧客・商品・注文の生成、テスト顧客の登録・解除、生成データの削除の各Actionに共通ガード（`app/store-write-action.server.ts`）を適用し、ジョブの実行側でも同じ判定を行う。[Shopify Admin API 2026-07のShopPlan](https://shopify.dev/docs/api/admin-graphql/2026-07/objects/ShopPlan)
+`/app` 配下の画面、読み取り、書き込みは、認証済みセッションに紐づくAdmin GraphQLクライアントで `shop.plan.partnerDevelopment` を確認してから処理する。`true` の場合に処理を続け、`false` は403、APIの失敗や判定情報の欠落は503で拒否する。判定は `checkDevelopmentStore` に集約し、ジョブの実行側でも同じ判定を行う。[Shopify Admin API 2026-07のShopPlan](https://shopify.dev/docs/api/admin-graphql/2026-07/objects/ShopPlan)
+
+各ルートには、`app/development-store-access.server.ts` の共通ガードを適用する（閲覧の制限は#112）。
+
+| ガード | 対象 | 許可しない場合 |
+|---|---|---|
+| `developmentStoreLoader` | 画面のLoader（トップ、404を含む） | 案内画面（ErrorBoundary）を表示する |
+| `developmentStoreRead` | 画面から呼び出す検索・配送方法・履歴詳細 | 各ルートの空の応答とメッセージを返す。入力中の画面は維持する |
+| `developmentStoreAction` | 生成・削除、テスト顧客の登録・解除 | メッセージを返す |
+
+- 共通レイアウト（`app.tsx`）はストアのデータを返さないため、認証だけを行う。Webhookと開示用CLIには適用しない。`tests/read-access.test.ts` は `app/routes/app.*` の全Loader・Actionを列挙し、ガードのないルートの追加を検出する。
+- 判定結果はキャッシュせず、リクエストごとに照会する。開発ストアでなくなった後に、古い判定でデータを表示しないためである。追加の照会は、画面の表示、履歴・結果のポーリング、検索のそれぞれで1リクエストにつき1回となる。フィールドの少ない照会で、約1.5秒間隔のポーリングでも、Standardプランの回復速度（毎秒100ポイント）に対して十分小さいと見込む。[レート制限](https://shopify.dev/docs/apps/build/apis/graphql-admin/rate-limits)
+- 注文生成とテスト顧客の登録の画面は、検索など別のルートへの送信後にLoaderを再実行しない（`app/revalidation.ts`）。不要な照会を減らし、再実行時の判定の失敗で入力中のフォームが失われることを防ぐ。
+- SDKは401以外のHTTPエラー（429、5xxなど）も `Response` として投げる。これらは判定不能として扱い、再認証に必要な401とリダイレクトなどの応答だけをSDKに渡す。
 
 バックグラウンドジョブは、ブラウザのセッションに依存せず利用可能なShopifyオフライン認証情報を使用する。トークンはSDKが有効期限に応じて更新し、有効なセッションを取得できない場合はジョブを停止する。アンインストール時の処理は[ジョブの設計](#アンインストール時の処理)に記載する。
 
@@ -372,7 +385,7 @@ Shopify上の作成日時 `createdAt` は指定できず、常に実際の作成
 
 ### 一覧と詳細
 
-一覧は、認証済みストアの実行を最新の受付日時順に20件ずつ表示する。DBの記録と集計だけを使い、Shopifyを照会しない。表示中のページに実行待ち・処理中の記録がある間は、約1.5秒ごとに更新する。ページ外の実行中ジョブは更新の判定に含めない。
+一覧は、認証済みストアの実行を最新の受付日時順に20件ずつ表示する。DBの記録と集計だけを使い、開発ストアの判定以外ではShopifyを照会しない。表示中のページに実行待ち・処理中の記録がある間は、約1.5秒ごとに更新する。ページ外の実行中ジョブは更新の判定に含めない。
 
 詳細ダイアログは `/app/history/details` から、停止理由、生成条件、対象ごとの状態、削除計画を取得する。対象の表示に使う注文番号・氏名・メールアドレス・現在の商品名は、ダイアログを開いたときと実行が終わったときにだけShopifyから100件ずつ照会し、照会した値をDBに保存しない。取得できない対象はIDで表示する。
 

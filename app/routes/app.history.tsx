@@ -8,7 +8,6 @@ import {
   useRevalidator,
   useSearchParams,
   useSubmit,
-  type LoaderFunctionArgs,
 } from "react-router";
 import * as v from "valibot";
 
@@ -41,43 +40,46 @@ import {
   getGenerationHistoryPage,
   historyPageSize,
 } from "../services/generation-history.server";
-import { authenticate } from "../shopify.server";
 import type { loader as detailsLoader } from "./app.history_.details";
-import { developmentStoreAction } from "../store-write-action.server";
+import {
+  developmentStoreAction,
+  developmentStoreLoader,
+} from "../development-store-access.server";
 import { AppPage } from "../components/app-page";
 import { pageIcon } from "../app-pages";
 
 export { headers } from "../app-page.server";
 export { AppPageErrorBoundary as ErrorBoundary } from "../components/app-page-error";
 
-export async function loader({ request }: LoaderFunctionArgs) {
-  const { session } = await authenticate.admin(request);
-  const requestedPage = new URL(request.url).searchParams.get("page");
-  const { runs, page, pageCount } = getGenerationHistoryPage(
-    session.shop,
-    requestedPage ? Number(requestedPage) : 1,
-  );
-  // The list shows what the app recorded. Names are read from Shopify only
-  // in the detail dialog, so that polling an active job sends no lookup.
-  return data(
-    {
-      shop: session.shop,
-      runs: runs.map((run) => {
-        const plan = getCleanupPlan(session.shop, run.runId, run.kind);
-        return {
-          ...run,
-          // Recorded targets not yet removed; Shopify may still refuse some.
-          deletable: plan
-            ? { count: plan.rows.length, confirmation: plan.confirmation }
-            : null,
-        };
-      }),
-      page,
-      pageCount,
-    },
-    { headers: { "Cache-Control": "private, no-store" } },
-  );
-}
+export const loader = developmentStoreLoader(
+  async ({ request }, { session }) => {
+    const requestedPage = new URL(request.url).searchParams.get("page");
+    const { runs, page, pageCount } = getGenerationHistoryPage(
+      session.shop,
+      requestedPage ? Number(requestedPage) : 1,
+    );
+    // The list shows what the app recorded. Names are read from Shopify only
+    // in the detail dialog, so that polling an active job sends no lookup.
+    return data(
+      {
+        shop: session.shop,
+        runs: runs.map((run) => {
+          const plan = getCleanupPlan(session.shop, run.runId, run.kind);
+          return {
+            ...run,
+            // Recorded targets not yet removed; Shopify may still refuse some.
+            deletable: plan
+              ? { count: plan.rows.length, confirmation: plan.confirmation }
+              : null,
+          };
+        }),
+        page,
+        pageCount,
+      },
+      { headers: { "Cache-Control": "private, no-store" } },
+    );
+  },
+);
 
 const targetSchema = v.pipe(
   v.string(),
@@ -289,9 +291,7 @@ function DetailDialog({
             <s-text>詳細を読み込んでいます。</s-text>
           </s-stack>
         ) : (
-          <s-banner tone="critical">
-            生成履歴の詳細を表示できませんでした。一覧を確認してください。
-          </s-banner>
+          <s-banner tone="critical">{detail.data.message}</s-banner>
         )
       ) : confirming ? (
         <s-stack gap="base">

@@ -31,6 +31,7 @@ import {
 } from "../app/product-generation";
 import { productTag } from "../app/services/product-generation.server";
 import { authenticate, unauthenticated } from "../app/shopify.server";
+import { developmentStoreAdmin } from "./development-store";
 
 const sqlite = vi.hoisted(() => ({ close: () => {} }));
 vi.mock("../app/shopify.server", () => ({
@@ -163,6 +164,12 @@ function setup(name: string, responses: Responses = {}) {
       vi.mocked(authenticate.admin).mockResolvedValueOnce(
         context as Awaited<ReturnType<typeof authenticate.admin>>,
       );
+    },
+    authenticateRead() {
+      vi.mocked(authenticate.admin).mockResolvedValueOnce({
+        ...context,
+        admin: developmentStoreAdmin(context.admin),
+      } as Awaited<ReturnType<typeof authenticate.admin>>);
     },
     admin: context.admin,
     async runWorker() {
@@ -424,9 +431,9 @@ test("validates submissions in the store currency and scopes results to the shop
 
   await store.runWorker();
   const args = { request: new Request(url) } as LoaderFunctionArgs;
-  setup("product-route-other").authenticate();
+  setup("product-route-other").authenticateRead();
   expect((await loader(args)).data.result).toBeNull();
-  store.authenticate();
+  store.authenticateRead();
   const page = (await loader(args)).data;
   expect(page.currencyCode).toBe("JPY");
   expect(page.result).toMatchObject({ completed: 1, productId });
@@ -437,7 +444,7 @@ test("validates submissions in the store currency and scopes results to the shop
     { path: "/app/products", Component: Products, loader },
   ]);
   const render = async (search: string) => {
-    store.authenticate();
+    store.authenticateRead();
     const context = await handler.query(
       new Request(`https://test.example/app/products${search}`),
     );

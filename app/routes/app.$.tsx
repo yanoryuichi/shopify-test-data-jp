@@ -1,14 +1,14 @@
 import { data } from "react-router";
 import type { LoaderFunctionArgs } from "react-router";
 
-import { loader as authenticatePage } from "../app-page.server";
+import { loader as guardPage } from "../app-page.server";
 import { AppPageError } from "../components/app-page-error";
 
 export { headers } from "../app-page.server";
 export { AppPageErrorBoundary as ErrorBoundary } from "../components/app-page-error";
 
 export async function loader(args: LoaderFunctionArgs) {
-  await authenticatePage(args);
+  await guardPage(args);
   return data(null, { status: 404 });
 }
 

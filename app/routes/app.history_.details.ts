@@ -1,4 +1,4 @@
-import { data, type LoaderFunctionArgs } from "react-router";
+import { data } from "react-router";
 import * as v from "valibot";
 
 import { customerRunIdSchema } from "../customer-generation";
@@ -6,7 +6,7 @@ import { getGenerationJob } from "../db/generation-jobs.server";
 import { getCleanupPlan } from "../services/generated-data-cleanup.server";
 import { getGenerationRun } from "../services/generation-history.server";
 import { describeRunJob, getRunItems } from "../services/run-details.server";
-import { authenticate } from "../shopify.server";
+import { developmentStoreRead } from "../development-store-access.server";
 
 const querySchema = v.object({
   runId: customerRunIdSchema,
@@ -14,53 +14,63 @@ const querySchema = v.object({
   labels: v.optional(v.picklist(["0", "1"]), "0"),
 });
 
+const headers = { "Cache-Control": "private, no-store" };
+
+const failure = (message: string, status: number) =>
+  data({ message, details: null }, { status, headers });
+
 /**
  * One run of the history, for its detail dialog. Names are read from Shopify
  * only with labels=1, when the dialog opens or the run settles, so that
  * polling the status sends no lookup. They are never stored.
  */
-export async function loader({ request }: LoaderFunctionArgs) {
-  const { admin, session } = await authenticate.admin(request);
-  const headers = { "Cache-Control": "private, no-store" };
-  const query = v.safeParse(
-    querySchema,
-    Object.fromEntries(new URL(request.url).searchParams),
-  );
-  const run = query.success
-    ? getGenerationRun(session.shop, query.output.runId)
-    : undefined;
-  if (!query.success || !run || run.kind !== query.output.kind)
-    return data({ details: null }, { status: 404, headers });
+export const loader = developmentStoreRead(
+  failure,
+  async ({ request }, { admin, session }) => {
+    const query = v.safeParse(
+      querySchema,
+      Object.fromEntries(new URL(request.url).searchParams),
+    );
+    const run = query.success
+      ? getGenerationRun(session.shop, query.output.runId)
+      : undefined;
+    if (!query.success || !run || run.kind !== query.output.kind)
+      return failure(
+        "生成履歴の詳細を表示できませんでした。一覧を確認してください。",
+        404,
+      );
 
-  const { shop } = session;
-  const { runId, kind } = run;
-  const active = run.status === "pending" || run.status === "running";
-  const items = await getRunItems(
-    query.output.labels === "1" && !active ? admin : null,
-    shop,
-    runId,
-    kind,
-  );
-  const plan = getCleanupPlan(shop, runId, kind);
-  const conditions = describeRunJob(getGenerationJob(shop, runId));
-  return data(
-    {
-      details: {
-        ...run,
-        shop,
-        conditions,
-        items,
-        // Recorded targets not yet removed; Shopify may still refuse some.
-        deletable: plan
-          ? {
-              count: plan.rows.length,
-              confirmation: plan.confirmation,
-              // The targets the confirmation covers, to list them with it.
-              positions: plan.rows.map(({ position }) => position),
-            }
-          : null,
+    const { shop } = session;
+    const { runId, kind } = run;
+    const active = run.status === "pending" || run.status === "running";
+    const items = await getRunItems(
+      query.output.labels === "1" && !active ? admin : null,
+      shop,
+      runId,
+      kind,
+    );
+    const plan = getCleanupPlan(shop, runId, kind);
+    const conditions = describeRunJob(getGenerationJob(shop, runId));
+    return data(
+      {
+        message: null,
+        details: {
+          ...run,
+          shop,
+          conditions,
+          items,
+          // Recorded targets not yet removed; Shopify may still refuse some.
+          deletable: plan
+            ? {
+                count: plan.rows.length,
+                confirmation: plan.confirmation,
+                // The targets the confirmation covers, to list them with it.
+                positions: plan.rows.map(({ position }) => position),
+              }
+            : null,
+        },
       },
-    },
-    { headers },
-  );
-}
+      { headers },
+    );
+  },
+);

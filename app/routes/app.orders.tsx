@@ -10,7 +10,6 @@ import {
   useNavigation,
   useRevalidator,
   useSubmit,
-  type LoaderFunctionArgs,
 } from "react-router";
 import * as v from "valibot";
 
@@ -118,15 +117,20 @@ import {
   shippingMethodIdSchema,
   type ShippingMethod,
 } from "../services/shopify/shipping-methods.server";
-import { authenticate } from "../shopify.server";
-import { developmentStoreAction } from "../store-write-action.server";
+import {
+  developmentStoreAction,
+  developmentStoreLoader,
+} from "../development-store-access.server";
 import type { loader as shippingLoader } from "./app.orders_.shipping";
 import type { action as sourceSearchAction } from "./app.orders_.source";
 import { AppPage } from "../components/app-page";
 import { pageIcon } from "../app-pages";
+import { revalidateAfterOwnSubmissions } from "../revalidation";
 
 export { headers } from "../app-page.server";
 export { AppPageErrorBoundary as ErrorBoundary } from "../components/app-page-error";
+
+export const shouldRevalidate = revalidateAfterOwnSubmissions("/app/orders");
 
 const orderCounts = ["1", "2", "3", "4", "5"] as const;
 const countSchema = v.pipe(v.picklist(orderCounts), v.transform(Number));
@@ -154,47 +158,50 @@ const metafieldsInputSchema = v.pipe(
   v.maxLength(sourceMetafieldsMax),
 );
 
-export async function loader({ request }: LoaderFunctionArgs) {
-  const { admin, session } = await authenticate.admin(request);
-  const id = v.safeParse(
-    customerRunIdSchema,
-    new URL(request.url).searchParams.get("runId"),
-  );
-  const job = id.success ? getGenerationJob(session.shop, id.output) : null;
-  const orderJob = job?.kind === "orders" ? job : null;
-  const active =
-    orderJob?.status === "pending" || orderJob?.status === "running";
-  // Names are read only once the run stopped, not on every poll.
-  const items = orderJob
-    ? await getRunItems(
-        active ? null : admin,
-        session.shop,
-        orderJob.runId,
-        "orders",
-      )
-    : [];
-  const conditions = describeRunJob(orderJob);
-  return data(
-    {
-      items,
-      shop: session.shop,
-      runId: randomUUID(),
-      job: orderJob
-        ? {
-            status: orderJob.status,
-            at: orderJob.queuedAt.toISOString(),
-            error: orderJob.error,
-            conditions: conditions?.kind === "orders" ? conditions : null,
-          }
-        : null,
-      result: orderJob ? summarizeOrderRun(session.shop, orderJob.runId) : null,
-      recentErrors: orderJob
-        ? getRecentOrderErrors(session.shop, orderJob.runId)
-        : {},
-    },
-    { headers: { "Cache-Control": "private, no-store" } },
-  );
-}
+export const loader = developmentStoreLoader(
+  async ({ request }, { admin, session }) => {
+    const id = v.safeParse(
+      customerRunIdSchema,
+      new URL(request.url).searchParams.get("runId"),
+    );
+    const job = id.success ? getGenerationJob(session.shop, id.output) : null;
+    const orderJob = job?.kind === "orders" ? job : null;
+    const active =
+      orderJob?.status === "pending" || orderJob?.status === "running";
+    // Names are read only once the run stopped, not on every poll.
+    const items = orderJob
+      ? await getRunItems(
+          active ? null : admin,
+          session.shop,
+          orderJob.runId,
+          "orders",
+        )
+      : [];
+    const conditions = describeRunJob(orderJob);
+    return data(
+      {
+        items,
+        shop: session.shop,
+        runId: randomUUID(),
+        job: orderJob
+          ? {
+              status: orderJob.status,
+              at: orderJob.queuedAt.toISOString(),
+              error: orderJob.error,
+              conditions: conditions?.kind === "orders" ? conditions : null,
+            }
+          : null,
+        result: orderJob
+          ? summarizeOrderRun(session.shop, orderJob.runId)
+          : null,
+        recentErrors: orderJob
+          ? getRecentOrderErrors(session.shop, orderJob.runId)
+          : {},
+      },
+      { headers: { "Cache-Control": "private, no-store" } },
+    );
+  },
+);
 
 export const action = developmentStoreAction(
   async ({ request }, { admin, session }) => {

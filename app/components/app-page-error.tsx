@@ -1,7 +1,12 @@
 import { boundary } from "@shopify/shopify-app-react-router/server";
-import { isRouteErrorResponse, useRouteError } from "react-router";
+import {
+  isRouteErrorResponse,
+  useRevalidator,
+  useRouteError,
+} from "react-router";
 
 import { homePath } from "../app-pages";
+import { parseStoreAccessError, unknownStoreMessage } from "../store-access";
 
 export function AppPageError({
   title,
@@ -22,8 +27,52 @@ export function AppPageError({
   );
 }
 
+/** Shown instead of every page to stores that are not development stores. */
+function DevelopmentStoreOnly() {
+  return (
+    <s-page heading="開発ストア専用のアプリです">
+      <s-banner tone="info">
+        <s-paragraph>
+          TestData
+          JPは、Shopifyの開発ストアでのみ利用できます。このストアは開発ストアではないため、データの表示・生成・削除はできません。
+        </s-paragraph>
+        <s-paragraph>
+          利用するには、開発ストアにアプリをインストールしてください。
+        </s-paragraph>
+      </s-banner>
+    </s-page>
+  );
+}
+
+function StoreCheckFailed() {
+  const { state, revalidate } = useRevalidator();
+  const busy = state !== "idle";
+  return (
+    <s-page heading="ストアを確認できませんでした">
+      <s-banner tone="warning">
+        <s-paragraph>{unknownStoreMessage}</s-paragraph>
+        <s-button
+          slot="secondary-actions"
+          variant="secondary"
+          disabled={busy}
+          loading={busy}
+          onClick={() => void revalidate()}
+        >
+          再試行
+        </s-button>
+      </s-banner>
+    </s-page>
+  );
+}
+
 export function AppPageErrorBoundary() {
   const error = useRouteError();
+
+  if (isRouteErrorResponse(error)) {
+    const access = parseStoreAccessError(error.data);
+    if (access === "denied") return <DevelopmentStoreOnly />;
+    if (access === "unknown") return <StoreCheckFailed />;
+  }
 
   // Shopify authentication can throw responses that include App Bridge markup.
   if (isRouteErrorResponse(error)) {

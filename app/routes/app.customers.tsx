@@ -9,7 +9,6 @@ import {
   useNavigation,
   useRevalidator,
   useSubmit,
-  type LoaderFunctionArgs,
 } from "react-router";
 import * as v from "valibot";
 
@@ -47,55 +46,58 @@ import {
 } from "../components/run-conditions";
 import { runProgress, runState } from "../run-status";
 import { checkCustomerGenerationAccess } from "../services/shopify/customer-write.server";
-import { authenticate } from "../shopify.server";
-import { developmentStoreAction } from "../store-write-action.server";
+import {
+  developmentStoreAction,
+  developmentStoreLoader,
+} from "../development-store-access.server";
 import { AppPage } from "../components/app-page";
 import { pageIcon } from "../app-pages";
 
 export { headers } from "../app-page.server";
 export { AppPageErrorBoundary as ErrorBoundary } from "../components/app-page-error";
 
-export async function loader({ request }: LoaderFunctionArgs) {
-  const { admin, session } = await authenticate.admin(request);
-  const requestedRunId = v.safeParse(
-    customerRunIdSchema,
-    new URL(request.url).searchParams.get("runId"),
-  );
-  const result = requestedRunId.success
-    ? summarizeCustomerRun(session.shop, requestedRunId.output)
-    : null;
-  const job = result?.total
-    ? getGenerationJob(session.shop, result.runId)
-    : null;
-  // Names are read only once the run stopped, not on every poll.
-  const items = result?.total
-    ? await getRunItems(
-        job?.status !== "pending" && job?.status !== "running" ? admin : null,
-        session.shop,
-        result.runId,
-        "customers",
-      )
-    : [];
-  return data(
-    {
-      shop: session.shop,
-      runId: randomUUID(),
-      result: result?.total ? result : null,
-      // Keep the stored base address out of the page data.
-      job: job
-        ? {
-            status: job.status,
-            error: job.error,
-            at: job.queuedAt.toISOString(),
-          }
-        : null,
-      // The method only; never the address.
-      conditions: describeRunJob(job),
-      items,
-    },
-    { headers: { "Cache-Control": "private, no-store" } },
-  );
-}
+export const loader = developmentStoreLoader(
+  async ({ request }, { admin, session }) => {
+    const requestedRunId = v.safeParse(
+      customerRunIdSchema,
+      new URL(request.url).searchParams.get("runId"),
+    );
+    const result = requestedRunId.success
+      ? summarizeCustomerRun(session.shop, requestedRunId.output)
+      : null;
+    const job = result?.total
+      ? getGenerationJob(session.shop, result.runId)
+      : null;
+    // Names are read only once the run stopped, not on every poll.
+    const items = result?.total
+      ? await getRunItems(
+          job?.status !== "pending" && job?.status !== "running" ? admin : null,
+          session.shop,
+          result.runId,
+          "customers",
+        )
+      : [];
+    return data(
+      {
+        shop: session.shop,
+        runId: randomUUID(),
+        result: result?.total ? result : null,
+        // Keep the stored base address out of the page data.
+        job: job
+          ? {
+              status: job.status,
+              error: job.error,
+              at: job.queuedAt.toISOString(),
+            }
+          : null,
+        // The method only; never the address.
+        conditions: describeRunJob(job),
+        items,
+      },
+      { headers: { "Cache-Control": "private, no-store" } },
+    );
+  },
+);
 
 export const action = developmentStoreAction(
   async ({ request }, { admin, session }) => {

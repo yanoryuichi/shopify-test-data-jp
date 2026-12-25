@@ -1,6 +1,8 @@
 import type { AdminApiContext } from "@shopify/shopify-app-react-router/server";
 import * as v from "valibot";
 
+export type DevelopmentStoreAccess = "allowed" | "denied" | "unknown";
+
 const storePlanQuery = `#graphql
   query DevelopmentStorePlan {
     shop {
@@ -20,7 +22,9 @@ const storePlanResponse = v.object({
   errors: v.optional(v.pipe(v.array(v.unknown()), v.empty())),
 });
 
-export async function checkDevelopmentStore(admin: AdminApiContext) {
+export async function checkDevelopmentStore(
+  admin: AdminApiContext,
+): Promise<DevelopmentStoreAccess> {
   try {
     const response = await admin.graphql(storePlanQuery, {
       signal: AbortSignal.timeout(15_000),
@@ -34,8 +38,13 @@ export async function checkDevelopmentStore(admin: AdminApiContext) {
       ? "allowed"
       : "denied";
   } catch (error) {
-    // Preserve authentication responses from the Shopify SDK.
-    if (error instanceof Response) throw error;
+    // Preserve authentication responses from the Shopify SDK. It also throws
+    // a copy of any other HTTP error, such as 429 or 5xx, which decides nothing.
+    if (
+      error instanceof Response &&
+      (error.status < 400 || error.status === 401)
+    )
+      throw error;
     return "unknown";
   }
 }

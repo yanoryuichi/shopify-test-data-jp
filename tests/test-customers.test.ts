@@ -17,6 +17,7 @@ import { action as search } from "../app/routes/app.test-customers_.search";
 import { action as uninstalled } from "../app/routes/webhooks.app.uninstalled";
 import { toCustomerSearchQuery } from "../app/services/shopify/store-customers.server";
 import { authenticate, authenticateWebhookOnly } from "../app/shopify.server";
+import { developmentStoreAdmin } from "./development-store";
 
 const sqlite = vi.hoisted(() => ({ close: () => {} }));
 vi.mock("../app/shopify.server", () => ({
@@ -56,6 +57,11 @@ function setup() {
       .mockResolvedValueOnce(
         context as Awaited<ReturnType<typeof authenticate.admin>>,
       );
+  const authenticatedRead = () =>
+    vi.mocked(authenticate.admin).mockResolvedValueOnce({
+      ...context,
+      admin: developmentStoreAdmin(context.admin),
+    } as Awaited<ReturnType<typeof authenticate.admin>>);
   return {
     shop,
     graphql,
@@ -75,7 +81,7 @@ function setup() {
         : { status: result.init?.status ?? 200, ...result.data };
     },
     async search(term: string) {
-      authenticated();
+      authenticatedRead();
       const request = new Request(`${url}/search`, {
         method: "POST",
         body: new URLSearchParams({ term }),
@@ -83,7 +89,7 @@ function setup() {
       return (await search({ request } as ActionFunctionArgs)).data;
     },
     async list() {
-      authenticated();
+      authenticatedRead();
       return (await loader({ request: new Request(url) } as LoaderFunctionArgs))
         .data;
     },
