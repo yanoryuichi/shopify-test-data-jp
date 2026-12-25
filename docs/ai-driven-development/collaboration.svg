@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="626" viewBox="0 0 1040 626" role="img" aria-labelledby="title desc">
+  <title id="title">TestData JPの開発における人間とAIの役割分担</title>
+  <desc id="desc">人間の開発者はChatGPTとClaude Codeに作業を依頼し、方針を決定する。ChatGPTはGitHubプラグイン、Claude CodeはGitとgh CLIを利用して、Issue、PR、ソースコード、設計資料を共有する。AI間の直接通信は前提としない。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="6.5" refY="4" orient="auto-start-reverse" markerUnits="strokeWidth">
+      <path d="M 1 1 L 7 4 L 1 7" fill="none" stroke="#52647a" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <style>
+      text { font-family: "Noto Sans JP", "Yu Gothic", Meiryo, system-ui, sans-serif; fill: #1e293b; }
+      .heading { font-size: 25px; font-weight: 700; }
+      .role { font-size: 17px; font-weight: 600; fill: #475569; }
+      .detail { font-size: 20px; font-weight: 500; }
+      .connection { font-size: 19px; font-weight: 700; fill: #334155; }
+      .shared { font-size: 19px; font-weight: 600; }
+      .link { fill: none; stroke: #52647a; stroke-width: 2.4; marker-start: url(#arrow); marker-end: url(#arrow); }
+    </style>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="1039" height="625" rx="22" fill="#f8fafc" stroke="#dbe4ee"/>
+
+  <!-- Human developer -->
+  <rect x="250" y="23" width="540" height="99" rx="14" fill="#ffffff" stroke="#94a3b8" stroke-width="1.6"/>
+  <rect x="273" y="43" width="46" height="46" rx="12" fill="#e2e8f0"/>
+  <g fill="none" stroke="#334155" stroke-width="2.4" stroke-linecap="round">
+    <circle cx="296" cy="57.5" r="6.3"/>
+    <path d="M283.5 81v-4.5c0-6 5.6-9.5 12.5-9.5s12.5 3.5 12.5 9.5V81"/>
+  </g>
+  <text x="338" y="62" class="heading">人間の開発者</text>
+  <text x="338" y="92" class="detail">仕様決定・承認・実機確認・マージ判断</text>
+
+  <!-- Human to AI conversations -->
+  <path d="M 365 124 V 146 H 262 V 178" class="link"/>
+  <path d="M 675 124 V 146 H 778 V 178" class="link"/>
+  <rect x="112" y="139" width="142" height="28" rx="7" fill="#f8fafc"/>
+  <text x="183" y="159" text-anchor="middle" class="role">検討・合意</text>
+  <rect x="786" y="139" width="142" height="28" rx="7" fill="#f8fafc"/>
+  <text x="857" y="159" text-anchor="middle" class="role">依頼・確認</text>
+
+  <!-- ChatGPT -->
+  <rect x="38" y="182" width="448" height="153" rx="14" fill="#edf8f4" stroke="#80b6a1" stroke-width="1.6"/>
+  <rect x="60" y="203" width="46" height="46" rx="12" fill="#d4ede3"/>
+  <g fill="none" stroke="#24654f" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M70 213h26v19H82l-8 7v-7h-4z"/>
+    <path d="M76 220h14m-14 5h10"/>
+  </g>
+  <text x="122" y="225" class="heading">ChatGPT</text>
+  <text x="122" y="246" class="role">AIチャットサービス</text>
+  <path d="M 60 258 H 464" stroke="#b7d9cc" stroke-width="1.2"/>
+  <text x="65" y="285" class="detail">要件定義・技術調査・仕様検討</text>
+  <text x="65" y="312" class="detail">Issue作成・PRレビュー・再レビュー</text>
+
+  <!-- Claude Code -->
+  <rect x="554" y="182" width="448" height="153" rx="14" fill="#fff6ed" stroke="#d2a37e" stroke-width="1.6"/>
+  <rect x="576" y="203" width="46" height="46" rx="12" fill="#f5dfcc"/>
+  <g fill="none" stroke="#925c31" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="586" y="214" width="26" height="23" rx="3"/>
+    <path d="M591 221l5 4-5 4m8 0h7"/>
+  </g>
+  <text x="638" y="225" class="heading">Claude Code</text>
+  <text x="638" y="246" class="role">コーディングエージェント</text>
+  <path d="M 576 258 H 980" stroke="#e9cdb5" stroke-width="1.2"/>
+  <text x="581" y="285" class="detail">設計・実装・ローカルテスト</text>
+  <text x="581" y="312" class="detail">コミット・push・レビュー対応</text>
+
+  <!-- GitHub connections -->
+  <path d="M 262 338 V 432" class="link"/>
+  <path d="M 778 338 V 432" class="link"/>
+  <rect x="143" y="361" width="238" height="42" rx="9" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="262" y="388" text-anchor="middle" class="connection">GitHubプラグイン</text>
+  <rect x="665" y="361" width="226" height="42" rx="9" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="778" y="388" text-anchor="middle" class="connection">Git / gh CLI</text>
+
+  <!-- Shared workspace and records -->
+  <rect x="72" y="437" width="896" height="164" rx="14" fill="#eaf1f9" stroke="#9eb4cc" stroke-width="1.6"/>
+  <text x="96" y="473" class="heading">GitHub</text>
+  <text x="213" y="471" class="role">共通の作業・記録</text>
+  <path d="M96 487H944" stroke="#bdccdc" stroke-width="1.2"/>
+
+  <g fill="#ffffff" stroke="#cbd5e1" stroke-width="1.1">
+    <rect x="96" y="502" width="407" height="36" rx="7"/>
+    <rect x="537" y="502" width="407" height="36" rx="7"/>
+    <rect x="96" y="549" width="407" height="36" rx="7"/>
+    <rect x="537" y="549" width="407" height="36" rx="7"/>
+  </g>
+  <g text-anchor="middle" class="shared">
+    <text x="299.5" y="526">Issues・コメント・Status / Order</text>
+    <text x="740.5" y="526">PR・レビュー・CI</text>
+    <text x="299.5" y="573">ソースコード・コミット</text>
+    <text x="740.5" y="573">設計資料・AGENTS.md</text>
+  </g>
+</svg>
