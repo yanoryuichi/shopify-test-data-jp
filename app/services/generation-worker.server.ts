@@ -1,3 +1,4 @@
+import { eraseExpiredDataRequests } from "../db/data-requests.server";
 import {
   claimGenerationJob,
   finishGenerationJob,
@@ -103,12 +104,17 @@ export function startGenerationWorker() {
   globalThis.generationWorkerStarted = true;
 
   let recovered = false;
+  let nextErasure = 0;
   async function run() {
     let delay = 1000;
     try {
       if (!recovered) {
         recoverRunningJobs();
         recovered = true;
+      }
+      if (Date.now() >= nextErasure) {
+        eraseExpiredDataRequests();
+        nextErasure = Date.now() + 60 * 60_000;
       }
       if (await processNextGenerationJob()) delay = 0;
     } catch {

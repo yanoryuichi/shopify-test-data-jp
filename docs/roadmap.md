@@ -344,7 +344,12 @@ MVP開発中は同じShopifyアプリ登録と開発ストアを使い、Fly.io�
   - 2026年12月25日に、`lint`・`typecheck`・`test`（166件、`--pool=threads` で実行）・`build`・`git diff --check` の通過を確認した。ダミーの認証情報で本番サーバーと開発サーバーを起動し、プロキシ相当のリクエストで、公開ホストからのactionが認証処理まで届き（401）、外部のOriginからのactionが400で拒否されることを確認した。
   - ユーザーが `npm run dev:wsl` で起動し、Shopify管理画面から商品を生成・削除できることを確認した。
   - 未検証: Dockerイメージのビルド、Fly.ioでの動作、Dependabotによる実際のPR作成。
-- [ ] 必須コンプライアンスWebhookの実装（[#93](https://github.com/yanoryuichi/shopify-test-data-jp/issues/93)）
+- [x] 必須コンプライアンスWebhookの実装（[#93](https://github.com/yanoryuichi/shopify-test-data-jp/issues/93)）
+  - 3つのWebhookを両方のアプリ設定で購読し、開示要求の記録、顧客・ストア単位の消去、運営者用のCLIを追加した。設計は[アーキテクチャ](architecture.md#コンプライアンスwebhook)、対応手順は[開発ガイド](development.md#顧客データの開示要求への対応)に記載した。
+  - アンインストール時は、トークンの状態にかかわらずセッションを削除し、再インストール後のセッションは残すようにした。
+  - ユーザーが次の4点を決定した。複製元の注文ID・顧客IDをジョブに保存する。開示要求はID中心に記録し、完了後は要求IDと日時だけを残す。開示前に消去の通知が届いた場合は、必要なデータだけを期限付きで隔離する。Webhookの検証はローカルで行う。
+  - 2026年12月25日に、`lint`・`typecheck`・`test`（180件、`--pool=threads` で実行）・`build`・両方の設定の `shopify app config validate`・`git diff --check` の通過を確認した。ビルドしたアプリを一時DBとダミーの秘密鍵で起動し、HTTPで不正な署名の拒否（401）、期限切れセッションでの処理、再送、CLIでの抽出と完了を確認した。
+  - 未検証: Shopifyからの実際の配信、Dockerイメージ内でのCLIの実行、Fly.ioでの動作。#99で確認する。
 - [ ] 保護対象顧客データの審査対策（[#94](https://github.com/yanoryuichi/shopify-test-data-jp/issues/94)）
 - [ ] 本番運用環境の整備（[#95](https://github.com/yanoryuichi/shopify-test-data-jp/issues/95)）
 - [ ] プライバシーポリシー・利用規約・サポート窓口の整備（[#96](https://github.com/yanoryuichi/shopify-test-data-jp/issues/96)）
@@ -361,6 +366,8 @@ MVP開発中は同じShopifyアプリ登録と開発ストアを使い、Fly.io�
 |---|---|
 | MVP後に追加した機能のFly.ioでの動作 | #99 |
 | 未完了のジョブがある状態でのアンインストール、再インストール後の表示、Webhookの再送 | #99 |
+| コンプライアンスWebhookの実際の配信、DockerイメージとFly.ioでの開示用CLIの実行 | #99 |
+| 開示・消去の記録の保持期間、バックアップ内のデータの消去 | #94・#95 |
 | 顧客選択ダイアログ（#80）で指定した顧客での注文の複製と、自動選択の回帰 | #99 |
 | Shopify Flow・外部アプリ・メール配信・分析レポートへの影響 | #99。外部連携の設定はストアごとに異なるため、影響がないことは保証しない |
 | 本番運用環境のバックアップ・復旧・監視、環境の分離 | #95 |

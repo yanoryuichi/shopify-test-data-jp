@@ -98,6 +98,26 @@ Fly.io上のアプリは稼働しているのに、Shopify管理画面でアプ�
 - バックアップ復元の確認は、実トークンを入れていない検証用DBで行う。`better-sqlite3` の `Database#backup` で検証用DBをバックアップし、別パスにコピーして `SQLITE_DB_PATH` を指定する。`npm run setup` と `PRAGMA integrity_check` を実行し、投入したセッション・生成履歴のテストレコードを読み出せることを確認する。
 - MVP検証環境では定期バックアップを設定しない。DBを失った場合は新規DBを初期化して再認証する。Shopifyに生成済みデータが残っている場合は、対象を確認して管理画面から片付ける。起動時のマイグレーションが失敗した場合は、ログと `SQLITE_DB_PATH` を確認し、移行を修正して再デプロイする。新規DBでの再開を選ぶ場合は `/data` 内の別パスを指定する。
 
+### 顧客データの開示要求への対応
+
+`customers/data_request` Webhookの要求は、アプリの運営者がCLIで確認し、手動で回答する。通知機能はないため、少なくとも週1回は `list` で確認する。Machineの停止中は期限切れデータの自動消去も動かないため、この確認が期限管理を兼ねる。
+
+| コマンド | 内容 |
+|---|---|
+| `npm run data-requests -- list` | 要求の状態と期限の一覧。期限を過ぎた隔離データはこの時点で消去する |
+| `npm run data-requests -- show <ストア> <要求ID>` | 回答用のデータをJSONで出力。**個人情報を含む** |
+| `npm run data-requests -- complete <ストア> <要求ID>` | 対応完了を記録し、顧客を特定する項目と隔離データを消去 |
+
+Fly.ioでは `fly ssh console` で接続し、`/app` で実行する。
+
+1. `list` で `open` の要求と `answerBy`（受信から30日）を確認する。`eraseBy` がある要求は、消去の通知も届いている。この日時を過ぎると未回答でも消去されるため、優先して対応する。
+2. `show` で抽出する。`data` は現在の記録、`heldData` は消去の通知を受けて隔離したデータ。どちらも空なら、保持しているデータはない。
+3. 内容を確認し、要求した顧客以外の個人情報が、注文メモなどの自由入力に含まれていれば除く。
+4. 提供先がストア所有者本人であることを確認し、安全な方法で直接提供する。Webhookの応答、Issue、ログには載せない。保持データがない場合もその旨を回答する。
+5. `complete` を実行し、手元に保存した抽出データを削除する。
+
+`erased without answer` は、期限までに回答がなく消去した要求を示す。[データの特定範囲と制約](architecture.md#コンプライアンスwebhook)も確認する。本人確認や提供方法、対応記録の保持期間などの詳細は #94 で決める。
+
 ### GitHub Actionsからのデプロイ
 
 アプリ単位のFlyデプロイトークンを期限付きで発行し、GitHub Actionsのシークレット `FLY_API_TOKEN` に登録する。Actionsの **Deploy to Fly.io** を `develop` から手動起動する。実行後にMachine数、ヘルスチェック、アプリの動作を確認する。このワークフローは `npm run deploy:flyio` と同じオプションでFly.io側だけを更新する。Shopify側のアプリ設定を変更するときは別途 `npm run deploy:shopify` でリリースする。[Fly.ioのGitHub Actions連携](https://docs.fly.io/launch/continuous-deployment-with-github-actions)

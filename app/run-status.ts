@@ -260,6 +260,7 @@ export const jobErrorSummaries: Record<string, string> = {
     "指定した商品バリエーションの一部を利用できなくなりました。",
   line_item_changed: "指定した商品の価格などが確認時から変わりました。",
   uninstalled: "アプリのアンインストールにより停止しました。",
+  customer_redacted: "顧客データの消去要求により停止しました。",
   email_erased: "受信先メールアドレスを消去したため、再開できません。",
   product_access: "商品生成に必要なアクセス権限を確認できませんでした。",
   product_currency:

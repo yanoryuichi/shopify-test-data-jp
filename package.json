@@ -16,6 +16,7 @@
     "start": "react-router-serve ./build/server/index.js",
     "docker-start": "npm run setup && npm run start",
     "setup": "node scripts/migrate.mjs",
+    "data-requests": "node scripts/data-requests.ts",
     "test": "vitest run",
     "test:watch": "vitest watch",
     "lint": "eslint --ignore-path .gitignore --cache --cache-location ./node_modules/.cache/eslint .",

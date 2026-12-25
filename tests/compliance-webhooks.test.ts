@@ -1,0 +1,587 @@
+import { execFileSync } from "node:child_process";
+import { createHmac, randomUUID } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { AdminApiContext } from "@shopify/shopify-app-react-router/server";
+import { and, eq } from "drizzle-orm";
+import type { ActionFunctionArgs } from "react-router";
+import { afterAll, beforeEach, expect, test, vi } from "vitest";
+
+import { customerRunEmail } from "../app/customer-generation";
+import db from "../app/db.server";
+import {
+  completeDataRequest,
+  eraseExpiredDataRequests,
+  getDataRequestAnswer,
+  getDataRequests,
+} from "../app/db/data-requests.server";
+import { getCustomerRun } from "../app/db/generated-customers.server";
+import { getOrderRun } from "../app/db/generated-orders.server";
+import {
+  enqueueCustomerJob,
+  enqueueOrderJob,
+  enqueueProductJob,
+  getGenerationJob,
+  saveRestoreAddress,
+} from "../app/db/generation-jobs.server";
+import {
+  customerDataRequestTable as requests,
+  generatedCustomerTable as customers,
+  generatedOrderTable as orders,
+  generatedProductTable as products,
+  generationJobTable as jobs,
+  sessionTable as sessions,
+  shopUninstallTable as uninstalls,
+  testCustomerTable as testCustomers,
+} from "../app/db/schema";
+import {
+  getTestCustomerIds,
+  registerTestCustomer,
+} from "../app/db/test-customers.server";
+import { action as uninstalled } from "../app/routes/webhooks.app.uninstalled";
+import { action as dataRequest } from "../app/routes/webhooks.customers.data_request";
+import { action as customerRedact } from "../app/routes/webhooks.customers.redact";
+import { action as shopRedact } from "../app/routes/webhooks.shop.redact";
+import { processOrderJob } from "../app/services/order-generation.server";
+
+// Deliveries are signed and verified by the SDK as in production.
+const secret = vi.hoisted(() => {
+  process.env.SHOPIFY_API_KEY = "test-key";
+  process.env.SHOPIFY_API_SECRET = "test-secret";
+  process.env.SHOPIFY_APP_URL = "https://app.example";
+  process.env.SCOPES = "write_orders";
+  return "test-secret";
+});
+const sqlite = vi.hoisted(() => ({ close: () => {} }));
+vi.mock("../app/db.server", async () => {
+  const { default: SQLite } = await import("better-sqlite3");
+  const { drizzle } = await import("drizzle-orm/better-sqlite3");
+  const { migrate } = await import("drizzle-orm/better-sqlite3/migrator");
+  const connection = new SQLite(":memory:");
+  const db = drizzle(connection);
+  migrate(db, { migrationsFolder: "drizzle" });
+  sqlite.close = () => connection.close();
+  return { default: db };
+});
+afterAll(() => sqlite.close());
+const tables = [
+  requests,
+  customers,
+  orders,
+  products,
+  jobs,
+  sessions,
+  uninstalls,
+  testCustomers,
+];
+beforeEach(() => {
+  for (const table of tables) db.delete(table).run();
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
+const shop = "store.myshopify.com";
+const otherShop = "other.myshopify.com";
+const customerGid = (id: number) => `gid://shopify/Customer/${id}`;
+const orderGid = (id: number) => `gid://shopify/Order/${id}`;
+const hour = 60 * 60_000;
+const ago = (ms: number) => new Date(Date.now() - ms);
+
+const topics = {
+  "customers/data_request": dataRequest,
+  "customers/redact": customerRedact,
+  "shop/redact": shopRedact,
+  "app/uninstalled": uninstalled,
+};
+
+async function deliver(
+  topic: keyof typeof topics,
+  payload: object = {},
+  {
+    from = shop,
+    at = new Date(),
+    signature,
+    header = from,
+  }: { from?: string; at?: Date; signature?: string; header?: string } = {},
+) {
+  const body = JSON.stringify({ shop_id: 1, shop_domain: from, ...payload });
+  const request = new Request(`https://app.example/webhooks/${topic}`, {
+    method: "POST",
+    body,
+    headers: {
+      "Content-Type": "application/json",
+      "X-Shopify-Topic": topic,
+      "X-Shopify-Shop-Domain": header,
+      "X-Shopify-API-Version": "2027-01",
+      "X-Shopify-Webhook-Id": randomUUID(),
+      "X-Shopify-Triggered-At": at.toISOString(),
+      "X-Shopify-Hmac-Sha256":
+        signature ?? createHmac("sha256", secret).update(body).digest("base64"),
+    },
+  });
+  const response = await topics[topic]({
+    request,
+  } as ActionFunctionArgs).catch((thrown: unknown) => {
+    if (thrown instanceof Response) return thrown;
+    throw thrown;
+  });
+  expect(await response.text()).toBe("");
+  return response.status;
+}
+
+const person = (id: number) => ({
+  id,
+  email: `person${id}@example.com`,
+  phone: "000",
+});
+const redact = (id: number, orderIds: number[] = [], options = {}) =>
+  deliver(
+    "customers/redact",
+    { customer: person(id), orders_to_redact: orderIds },
+    options,
+  );
+const requestData = (id: number, orderIds: number[] = [], requestId = 9999) =>
+  deliver("customers/data_request", {
+    customer: person(id),
+    orders_requested: orderIds,
+    data_request: { id: requestId },
+  });
+
+function customerRun(
+  ids: (number | null)[],
+  { inShop = shop, baseEmail }: { inShop?: string; baseEmail?: string } = {},
+) {
+  const runId = randomUUID();
+  enqueueCustomerJob(inShop, runId, {
+    mode: "generate",
+    count: ids.length,
+    baseEmail,
+  });
+  ids.forEach((id, index) => {
+    if (id === null) return;
+    db.update(customers)
+      .set({ customerId: customerGid(id), status: "completed" })
+      .where(and(eq(customers.runId, runId), eq(customers.position, index + 1)))
+      .run();
+  });
+  setJob(runId, { status: "completed" });
+  return runId;
+}
+
+type OrderInput = Omit<
+  Extract<Parameters<typeof enqueueOrderJob>[2], { mode: "generate" }>,
+  "mode" | "count"
+>;
+function orderRun(
+  rows: { customer?: number; order?: number }[],
+  input: OrderInput = {},
+  inShop = shop,
+) {
+  const runId = randomUUID();
+  enqueueOrderJob(inShop, runId, {
+    mode: "generate",
+    count: rows.length,
+    ...input,
+  });
+  rows.forEach(({ customer, order }, index) =>
+    db
+      .update(orders)
+      .set({
+        customerId: customer ? customerGid(customer) : null,
+        orderId: order ? orderGid(order) : null,
+        status: order ? "completed" : "pending",
+      })
+      .where(and(eq(orders.runId, runId), eq(orders.position, index + 1)))
+      .run(),
+  );
+  setJob(runId, { status: "completed" });
+  return runId;
+}
+
+function setJob(runId: string, values: Partial<typeof jobs.$inferInsert>) {
+  db.update(jobs).set(values).where(eq(jobs.runId, runId)).run();
+}
+
+function addSession(inShop: string, updatedAt: Date | null, expired = false) {
+  db.insert(sessions)
+    .values({
+      id: `offline_${inShop}`,
+      shop: inShop,
+      state: "",
+      accessToken: "token",
+      expires: ago(expired ? hour : -hour).toISOString(),
+      refreshToken: "refresh",
+      updatedAt,
+    })
+    .run();
+}
+const sessionCount = (inShop: string) =>
+  db.select().from(sessions).where(eq(sessions.shop, inShop)).all().length;
+const positions = (rows: { position: number }[]) =>
+  rows.map(({ position }) => position);
+
+test("both app configurations subscribe to the compliance topics", () => {
+  for (const file of ["shopify.app.toml", "shopify.app.flyio.toml"]) {
+    const config = readFileSync(file, "utf8");
+    for (const topic of [
+      "customers/data_request",
+      "customers/redact",
+      "shop/redact",
+    ])
+      expect(config).toMatch(
+        new RegExp(
+          `uri = "/webhooks/${topic}"\\s+compliance_topics = \\[ ?"${topic}" ?\\]`,
+        ),
+      );
+  }
+});
+
+test("rejects invalid signatures and payloads of another store", async () => {
+  const runId = customerRun([1]);
+  addSession(shop, ago(hour));
+  for (const topic of Object.keys(topics) as (keyof typeof topics)[])
+    expect(await deliver(topic, {}, { signature: "aW52YWxpZA==" })).toBe(401);
+  // The signed body names another store than the header.
+  expect(await redact(1, [], { from: otherShop, header: shop })).toBe(400);
+  expect(
+    await deliver("shop/redact", {}, { from: otherShop, header: shop }),
+  ).toBe(400);
+  expect(await deliver("customers/data_request", { data_request: {} })).toBe(
+    400,
+  );
+  expect(getCustomerRun(shop, runId)).toHaveLength(1);
+  expect(sessionCount(shop)).toBe(1);
+  expect(getDataRequests()).toEqual([]);
+});
+
+test("processes deliveries without a usable session and without data", async () => {
+  // Refreshing the expired token would call Shopify and fail.
+  const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error());
+  addSession(shop, ago(hour), true);
+  expect(await requestData(1)).toBe(200);
+  expect(await redact(1)).toBe(200);
+  expect(await deliver("app/uninstalled")).toBe(200);
+  expect(await deliver("shop/redact")).toBe(200);
+  expect(await deliver("shop/redact")).toBe(200);
+  expect(fetch).not.toHaveBeenCalled();
+  expect(sessionCount(shop)).toBe(0);
+  fetch.mockRestore();
+});
+
+test("erases one customer and leaves the others and other stores", async () => {
+  const run = customerRun([1, 12]);
+  const single = customerRun([1]);
+  const other = customerRun([1], { inShop: otherShop });
+  registerTestCustomer(shop, customerGid(1));
+  registerTestCustomer(shop, customerGid(12));
+  registerTestCustomer(otherShop, customerGid(1));
+  const mixed = orderRun(
+    [{ customer: 1, order: 101 }, { customer: 12, order: 102 }, { order: 103 }],
+    { note: "memo" },
+  );
+  setJob(mixed, {
+    restoreAddress: [
+      { customerId: customerGid(1), addressId: "a" },
+      { customerId: customerGid(12), addressId: "b" },
+    ],
+  });
+  const unrelated = orderRun([{ customer: 12, order: 104 }], { note: "kept" });
+
+  // 103 has no recorded customer, but the request names it.
+  expect(await redact(1, [103])).toBe(200);
+  expect(await redact(1, [103])).toBe(200);
+
+  expect(positions(getCustomerRun(shop, run))).toEqual([2]);
+  expect(getGenerationJob(shop, single)).toBeUndefined();
+  expect(getTestCustomerIds(shop)).toEqual([customerGid(12)]);
+  expect(positions(getOrderRun(shop, mixed))).toEqual([2]);
+  expect(getGenerationJob(shop, mixed)).toMatchObject({
+    status: "completed",
+    note: null,
+    customAttributesErased: true,
+    restoreAddress: [{ customerId: customerGid(12), addressId: "b" }],
+  });
+  expect(getGenerationJob(shop, unrelated)).toMatchObject({
+    note: "kept",
+    customAttributesErased: false,
+  });
+  expect(getCustomerRun(otherShop, other)).toHaveLength(1);
+  expect(getTestCustomerIds(otherShop)).toEqual([customerGid(1)]);
+  for (const table of tables)
+    expect(
+      JSON.stringify(db.select().from(table).where(eq(table.shop, shop)).all()),
+    ).not.toContain(`"${customerGid(1)}"`);
+});
+
+test("finds inputs copied from an order of the customer", async () => {
+  const input = { note: "source memo", lineItems: [] };
+  const byCustomer = orderRun([{ customer: 2, order: 201 }], {
+    ...input,
+    sourceCustomerId: customerGid(1),
+    sourceOrderId: orderGid(900),
+  });
+  const byOrder = orderRun([{ customer: 2, order: 202 }], {
+    ...input,
+    sourceOrderId: orderGid(901),
+  });
+  await requestData(1, [901]);
+  expect(
+    getDataRequestAnswer(shop, "9999")?.data.runs.map(({ note }) => note),
+  ).toEqual(["source memo", "source memo"]);
+
+  await redact(1, [901]);
+  for (const runId of [byCustomer, byOrder]) {
+    expect(getGenerationJob(shop, runId)).toMatchObject({
+      note: null,
+      sourceOrderId: null,
+      sourceCustomerId: null,
+    });
+    // The orders themselves belong to another customer.
+    expect(getOrderRun(shop, runId)).toHaveLength(1);
+  }
+});
+
+test("finds generated customers by email when no ID is given", async () => {
+  const baseEmail = "foo@gmail.com";
+  const example = customerRun([1, 2]);
+  const alias = customerRun([3, 4], { baseEmail });
+  const cleared = customerRun([5, 6], { baseEmail });
+  setJob(cleared, { baseEmail: null });
+  const redactEmail = (email: string) =>
+    deliver("customers/redact", { customer: { email }, orders_to_redact: [] });
+
+  expect(await redactEmail("nobody@example.com")).toBe(200);
+  expect(getCustomerRun(shop, example)).toHaveLength(2);
+  await redactEmail(customerRunEmail(example, 1).toUpperCase());
+  await redactEmail(customerRunEmail(alias, 2, baseEmail));
+  await redactEmail(customerRunEmail(cleared, 1, baseEmail));
+  expect(positions(getCustomerRun(shop, example))).toEqual([2]);
+  expect(positions(getCustomerRun(shop, alias))).toEqual([1]);
+  expect(positions(getCustomerRun(shop, cleared))).toEqual([2]);
+  expect(getGenerationJob(shop, alias)).toMatchObject({
+    baseEmail: null,
+    baseEmailErased: true,
+  });
+
+  // The owner of the address aliases are made from.
+  const own = customerRun([null], { baseEmail });
+  await redactEmail(baseEmail);
+  expect(getGenerationJob(shop, own)?.baseEmail).toBeNull();
+});
+
+test("stops a running order job and saves nothing about the customer again", async () => {
+  customerRun([1]);
+  const runId = orderRun([{}, {}], {
+    customerId: customerGid(1),
+    lineItems: [{ variantId: "gid://shopify/ProductVariant/1", quantity: 1 }],
+  });
+  setJob(runId, { status: "running" });
+  const job = getGenerationJob(shop, runId)!;
+  const graphql = vi.fn<AdminApiContext["graphql"]>(async (query) => {
+    if (String(query).includes("orderCreate(")) {
+      // The erasure arrives while Shopify creates the first order.
+      await redact(1);
+      return Response.json({
+        data: { orderCreate: { order: { id: orderGid(1) }, userErrors: [] } },
+      });
+    }
+    if (String(query).includes("nodes(ids"))
+      return Response.json({
+        data: {
+          nodes: [{ id: customerGid(1), displayName: "a", email: null }],
+        },
+      });
+    return Response.json({
+      data: {
+        currentAppInstallation: {
+          accessScopes: [
+            "write_orders",
+            "write_customers",
+            "write_products",
+          ].map((handle) => ({ handle })),
+        },
+        productVariants: { nodes: [] },
+        orders: { nodes: [], pageInfo: { hasNextPage: false } },
+        customers: { nodes: [], pageInfo: { hasNextPage: false } },
+      },
+    });
+  });
+  await processOrderJob({ graphql } as AdminApiContext, job);
+  expect(
+    graphql.mock.calls.filter(([query]) =>
+      String(query).includes("orderCreate("),
+    ),
+  ).toHaveLength(1);
+  saveRestoreAddress(job, [{ customerId: customerGid(1), addressId: "a" }]);
+
+  const stored = JSON.stringify(
+    [jobs, orders, customers].map((table) => db.select().from(table).all()),
+  );
+  expect(stored).not.toContain(customerGid(1));
+  expect(stored).not.toContain(orderGid(1));
+  // Every order of the run was the customer's, so nothing is left of it.
+  expect(getGenerationJob(shop, runId)).toBeUndefined();
+});
+
+test("does not resume a run without its chosen customer", async () => {
+  const runId = orderRun([{ customer: 1 }, {}], { customerId: customerGid(1) });
+  setJob(runId, { status: "running" });
+  await redact(1);
+  enqueueOrderJob(shop, runId, { mode: "resume" });
+  expect(getGenerationJob(shop, runId)).toMatchObject({
+    status: "failed",
+    error: "customer_redacted",
+    customerId: null,
+    customAttributesErased: true,
+  });
+});
+
+test("records a data request once and keeps only a trace after the answer", async () => {
+  customerRun([1, 2]);
+  orderRun([
+    { customer: 1, order: 101 },
+    { customer: 2, order: 102 },
+  ]);
+  await requestData(1, [101]);
+  await requestData(1, [101]);
+  expect(getDataRequests()).toMatchObject([
+    { requestId: "9999", customerId: customerGid(1), email: null },
+  ]);
+  const answer = getDataRequestAnswer(shop, "9999");
+  expect(answer?.data).toMatchObject({
+    generatedCustomers: [{ position: 1 }],
+    generatedOrders: [{ orderId: orderGid(101) }],
+  });
+  expect(JSON.stringify(answer)).not.toContain(customerGid(2));
+  expect(getDataRequestAnswer(otherShop, "9999")).toBeUndefined();
+
+  expect(completeDataRequest(shop, "9999")).toBe(true);
+  expect(completeDataRequest(shop, "9999")).toBe(false);
+  await requestData(1, [101]);
+  expect(getDataRequests()).toMatchObject([
+    {
+      customerId: null,
+      orderIds: null,
+      emailMatches: null,
+      heldData: null,
+      completedAt: expect.any(Date),
+    },
+  ]);
+});
+
+test("sets data of an open request aside until the answer or the deadline", async () => {
+  registerTestCustomer(shop, customerGid(1));
+  registerTestCustomer(shop, customerGid(2));
+  await requestData(1, [], 1);
+  await requestData(2, [], 2);
+  await redact(1);
+  await redact(1);
+
+  // Gone from the app at once, kept for the answer only.
+  expect(getTestCustomerIds(shop)).toEqual([customerGid(2)]);
+  expect(getDataRequestAnswer(shop, "1")).toMatchObject({
+    data: { registrations: [] },
+    heldData: [{ registrations: [{ customerId: customerGid(1) }] }],
+  });
+  const [first, second] = getDataRequests();
+  expect(second).toMatchObject({ heldData: null, eraseBy: null });
+  const eraseBy = first.eraseBy!;
+  expect(eraseBy.getTime()).toBeLessThan(Date.now() + 30 * 24 * hour);
+
+  expect(eraseExpiredDataRequests()).toBe(0);
+  expect(eraseExpiredDataRequests(eraseBy)).toBe(1);
+  expect(getDataRequests()[0]).toMatchObject({
+    customerId: null,
+    heldData: null,
+    completedAt: null,
+    erasedAt: eraseBy,
+  });
+  expect(completeDataRequest(shop, "1")).toBe(false);
+});
+
+test("erases a whole store and only sets aside what an open request needs", async () => {
+  customerRun([1, 2]);
+  orderRun([{ customer: 1, order: 101 }], { note: "memo" });
+  enqueueProductJob(shop, randomUUID(), {
+    mode: "generate",
+    title: "t",
+    price: "1",
+    currencyCode: "JPY",
+  });
+  registerTestCustomer(shop, customerGid(2));
+  registerTestCustomer(otherShop, customerGid(1));
+  await requestData(9, [], 1);
+  completeDataRequest(shop, "1");
+  await requestData(1, [101], 2);
+  await deliver("app/uninstalled");
+  expect(await deliver("shop/redact")).toBe(200);
+  expect(await deliver("shop/redact")).toBe(200);
+
+  for (const table of tables)
+    if (table !== requests)
+      expect(db.select().from(table).where(eq(table.shop, shop)).all()).toEqual(
+        [],
+      );
+  expect(getTestCustomerIds(otherShop)).toEqual([customerGid(1)]);
+  expect(getDataRequests().map(({ requestId }) => requestId)).toEqual(["2"]);
+  expect(getDataRequestAnswer(shop, "2")?.heldData).toMatchObject([
+    { generatedOrders: [{ orderId: orderGid(101) }] },
+  ]);
+  completeDataRequest(shop, "2");
+  expect(getDataRequests()).toEqual([]);
+});
+
+test.each([true, false])(
+  "spares what was recorded after a reinstall (uninstall received: %s)",
+  async (received) => {
+    const uninstalledAt = ago(48 * hour);
+    const old = customerRun([1]);
+    db.update(customers)
+      .set({ createdAt: ago(72 * hour) })
+      .run();
+    // Retried after the reinstall: still an earlier run.
+    setJob(old, { queuedAt: ago(hour) });
+    const oldOrders = orderRun([{ customer: 1, order: 101 }]);
+    setJob(oldOrders, { queuedAt: ago(72 * hour) });
+    addSession(shop, ago(72 * hour));
+    if (received) {
+      await deliver("app/uninstalled", {}, { at: uninstalledAt });
+      expect(sessionCount(shop)).toBe(0);
+    } else db.delete(sessions).run();
+
+    addSession(shop, ago(47 * hour));
+    const recent = customerRun([2]);
+    registerTestCustomer(shop, customerGid(3));
+    if (received) {
+      // A late redelivery leaves the new session alone.
+      await deliver("app/uninstalled", {}, { at: uninstalledAt });
+      expect(sessionCount(shop)).toBe(1);
+    }
+    await deliver("shop/redact");
+    await deliver("shop/redact");
+
+    expect(getGenerationJob(shop, old)).toBeUndefined();
+    expect(getCustomerRun(shop, old)).toEqual([]);
+    expect(getGenerationJob(shop, oldOrders)).toBeUndefined();
+    expect(getCustomerRun(shop, recent)).toHaveLength(1);
+    expect(getTestCustomerIds(shop)).toEqual([customerGid(3)]);
+    expect(sessionCount(shop)).toBe(1);
+  },
+);
+
+test("the operator's command runs from source", () => {
+  const directory = mkdtempSync(join(tmpdir(), "tdjp-"));
+  const run = (...args: string[]) =>
+    // From the PATH: execPath is not always Node.js itself.
+    execFileSync("node", args, {
+      encoding: "utf8",
+      env: { ...process.env, SQLITE_DB_PATH: join(directory, "app.sqlite") },
+    });
+  try {
+    run("scripts/migrate.mjs");
+    expect(run("scripts/data-requests.ts", "list")).toContain("index");
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
+});

@@ -144,6 +144,8 @@ export function enqueueOrderJob(
         mode: "generate";
         count: number;
         customerId?: string;
+        sourceOrderId?: string;
+        sourceCustomerId?: string | null;
         lineItems?: OrderLineItem[];
         lineItemSource?: (typeof orderLineItemSources)[number];
         // Store currency of the chosen line items' prices.
@@ -175,6 +177,8 @@ export function enqueueOrderJob(
             kind: "orders",
             mode: "generate",
             customerId: request.customerId,
+            sourceOrderId: request.sourceOrderId,
+            sourceCustomerId: request.sourceCustomerId,
             lineItems: request.lineItems,
             lineItemSource: request.lineItemSource,
             currencyCode: request.currencyCode,
@@ -310,13 +314,15 @@ export function enqueueProductJob(
   );
 }
 
+// Only while the job runs, so that a customer's ID erased meanwhile is not
+// saved again.
 export function saveRestoreAddress(
   job: GenerationJob,
   restoreAddress: NonNullable<GenerationJob["restoreAddress"]>,
 ) {
   db.update(jobs)
     .set({ restoreAddress })
-    .where(jobKey(job.shop, job.runId))
+    .where(and(jobKey(job.shop, job.runId), eq(jobs.status, "running")))
     .run();
 }
 
@@ -366,6 +372,11 @@ export function stopUninstalledShopJobs(shop: string, uninstalledAt: Date) {
             lte(jobs.queuedAt, uninstalledAt),
           ),
         )
+        .run();
+      // They only served to find the inputs erased above.
+      tx.update(jobs)
+        .set({ sourceOrderId: null, sourceCustomerId: null })
+        .where(and(eq(jobs.shop, shop), lte(jobs.queuedAt, uninstalledAt)))
         .run();
       // A worker still holding a stopped job cannot finish it as it was.
       tx.update(jobs)

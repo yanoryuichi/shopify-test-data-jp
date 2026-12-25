@@ -195,8 +195,10 @@ const jobMessages: Partial<
   throttled:
     "Shopify APIの利用制限に達しました。しばらく待ってから処理を再開してください。",
   uninstalled: "アプリのアンインストールにより処理を停止しました。",
+  customer_redacted:
+    "顧客データの消去要求により処理を停止し、対象の顧客に関する記録を消去しました。",
   email_erased:
-    "アンインストール時に受信先メールアドレスを消去したため、未作成・結果不明の顧客は処理を再開・照合できません。",
+    "アンインストールまたは顧客データの消去要求により受信先メールアドレスを消去したため、未作成・結果不明の顧客は処理を再開・照合できません。",
 };
 
 type LoaderData = ReturnType<typeof useLoaderData<typeof loader>>;

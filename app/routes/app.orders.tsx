@@ -335,6 +335,8 @@ export const action = developmentStoreAction(
         shippingLine = { title, amount, currencyCode };
       }
       let lineItems: OrderLineItem[] | undefined;
+      let sourceOrderId: string | undefined;
+      let sourceCustomerId: string | null | undefined;
       let currencyCode: string | undefined;
       let tags: string[] | undefined;
       let metafields: OrderMetafield[] | undefined;
@@ -396,7 +398,7 @@ export const action = developmentStoreAction(
       if (source) {
         // The line items are read again here, never taken from the client.
         const sourceId = v.safeParse(sourceOrderIdSchema, source);
-        let order: SourceOrder | null = null;
+        let order: Awaited<ReturnType<typeof getSourceOrder>> = null;
         try {
           if (sourceId.success)
             order = await getSourceOrder(admin, sourceId.output);
@@ -419,6 +421,8 @@ export const action = developmentStoreAction(
             { status: 400 },
           );
         }
+        sourceOrderId = order.id;
+        sourceCustomerId = order.customerId;
         lineItems = order.items.map(
           ({ variantId, quantity, requiresShipping }) => ({
             variantId,
@@ -484,6 +488,8 @@ export const action = developmentStoreAction(
         mode: intent,
         count: count.output,
         customerId,
+        sourceOrderId,
+        sourceCustomerId,
         lineItems,
         lineItemSource: source ? "duplicate" : "selected",
         currencyCode,
@@ -539,6 +545,8 @@ const jobMessages: Partial<
   throttled:
     "Shopify APIの利用制限に達しました。しばらく待ってから再開してください。",
   uninstalled: "アプリのアンインストールにより処理を停止しました。",
+  customer_redacted:
+    "顧客データの消去要求により処理を停止し、対象の顧客に関する記録を消去しました。",
 };
 
 const hours = Array.from({ length: 24 }, (_, value) =>
@@ -1448,7 +1456,7 @@ function OrderRun({
             )}
             {conditions?.customAttributesErased && (
               <s-banner tone="warning">
-                アプリのアンインストールにより、この実行の追加の詳細・注文メモ・引き継いだタグ・メタフィールドを消去しました。未作成の注文は再開できません。
+                アプリのアンインストールまたは顧客データの消去要求により、この実行の追加の詳細・注文メモ・引き継いだタグ・メタフィールドを消去しました。未作成の注文は再開できません。
               </s-banner>
             )}
             {active ? (
