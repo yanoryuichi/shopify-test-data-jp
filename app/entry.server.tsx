@@ -2,12 +2,18 @@ import { PassThrough } from "stream";
 import { renderToPipeableStream } from "react-dom/server";
 import { ServerRouter } from "react-router";
 import { createReadableStreamFromReadable } from "@react-router/node";
-import { type EntryContext } from "react-router";
+import { type EntryContext, type HandleErrorFunction } from "react-router";
 import { isbot } from "isbot";
 import { addDocumentResponseHeaders } from "./shopify.server";
+import { logPathsOnly, logServerError } from "./server-log.server";
 import { startGenerationWorker } from "./services/generation-worker.server";
 
+logPathsOnly();
 startGenerationWorker();
+
+export const handleError: HandleErrorFunction = (error, { request }) => {
+  if (!request.signal.aborted) logServerError(error);
+};
 
 export const streamTimeout = 5000;
 
@@ -48,7 +54,7 @@ export default async function handleRequest(
         },
         onError(error) {
           responseStatusCode = 500;
-          console.error(error);
+          logServerError(error);
         },
       }
     );

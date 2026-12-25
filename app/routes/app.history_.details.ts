@@ -2,6 +2,7 @@ import { data } from "react-router";
 import * as v from "valibot";
 
 import { customerRunIdSchema } from "../customer-generation";
+import { recordUserAudit } from "../db/audit-log.server";
 import { getGenerationJob } from "../db/generation-jobs.server";
 import { getCleanupPlan } from "../services/generated-data-cleanup.server";
 import { getGenerationRun } from "../services/generation-history.server";
@@ -26,7 +27,7 @@ const failure = (message: string, status: number) =>
  */
 export const loader = developmentStoreRead(
   failure,
-  async ({ request }, { admin, session }) => {
+  async ({ request }, { admin, session, sessionToken }) => {
     const query = v.safeParse(
       querySchema,
       Object.fromEntries(new URL(request.url).searchParams),
@@ -43,12 +44,14 @@ export const loader = developmentStoreRead(
     const { shop } = session;
     const { runId, kind } = run;
     const active = run.status === "pending" || run.status === "running";
-    const items = await getRunItems(
-      query.output.labels === "1" && !active ? admin : null,
-      shop,
-      runId,
-      kind,
-    );
+    const named = query.output.labels === "1" && !active;
+    const items = await getRunItems(named ? admin : null, shop, runId, kind);
+    if (named && kind !== "products")
+      recordUserAudit(
+        { session, sessionToken },
+        "view",
+        kind === "orders" ? "order" : "customer",
+      );
     const plan = getCleanupPlan(shop, runId, kind);
     const conditions = describeRunJob(getGenerationJob(shop, runId));
     return data(

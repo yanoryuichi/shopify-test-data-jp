@@ -1,6 +1,7 @@
 import { data } from "react-router";
 import * as v from "valibot";
 
+import { recordUserAudit } from "../db/audit-log.server";
 import {
   getGeneratedCustomerIds,
   getRecordedCustomerIds,
@@ -57,7 +58,7 @@ function failure(message: string, status: number) {
 // the app's own records for that store.
 export const action = developmentStoreRead(
   failure,
-  async ({ request }, { admin, session }) => {
+  async ({ request }, { admin, session, sessionToken }) => {
     const form = await request.formData().catch((): null => null);
     const filter = form?.get("filter");
     const input = v.safeParse(inputSchema, {
@@ -81,6 +82,7 @@ export const action = developmentStoreRead(
           new Set(registered),
           input.output.after,
         );
+        recordUserAudit({ session, sessionToken }, "search", "customer");
         return data<Answer>({ message: null, ...result }, { headers });
       }
 
@@ -123,6 +125,7 @@ export const action = developmentStoreRead(
           break;
         after = nextCursor;
       }
+      recordUserAudit({ session, sessionToken }, "search", "customer");
       return data<Answer>(
         { message: null, customers, nextCursor },
         { headers },
@@ -130,6 +133,12 @@ export const action = developmentStoreRead(
     } catch (error) {
       // Reauthentication responses must reach the Shopify SDK.
       if (error instanceof Response && error.status !== 403) throw error;
+      recordUserAudit(
+        { session, sessionToken },
+        "search",
+        "customer",
+        "failed",
+      );
       return failure(
         "顧客を検索できませんでした。顧客データへのアクセス権限を確認し、時間をおいて再度お試しください。",
         503,

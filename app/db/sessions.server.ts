@@ -1,6 +1,6 @@
 import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
-import db from "../db.server";
-import { sessionTable } from "./schema";
+import db from "../db.server.ts";
+import { sessionTable, shopUninstallTable as uninstalls } from "./schema.ts";
 
 /** Deletes the sessions stored up to the given time; later ones stay. */
 export function deleteShopSessions(shop: string, until: Date) {
@@ -21,6 +21,15 @@ export function hasShopSession(shop: string) {
     .where(eq(sessionTable.shop, shop))
     .get();
 }
+
+export function getShopUninstall(shop: string) {
+  return db.select().from(uninstalls).where(eq(uninstalls.shop, shop)).get()
+    ?.uninstalledAt;
+}
+
+/** False once everything of the store was erased, or if it never used the app. */
+export const hasShopRecord = (shop: string) =>
+  hasShopSession(shop) || !!getShopUninstall(shop);
 
 export function updateSessionScope(shop: string, id: string, scope: string) {
   db.update(sessionTable)

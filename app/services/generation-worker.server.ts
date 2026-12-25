@@ -1,10 +1,13 @@
-import { eraseExpiredDataRequests } from "../db/data-requests.server";
+import { recordAudit } from "../db/audit-log.server";
 import {
   claimGenerationJob,
   finishGenerationJob,
+  type GenerationJob,
+  getGenerationJob,
   isGenerationJobRunning,
   recoverRunningJobs,
 } from "../db/generation-jobs.server";
+import { eraseExpiredData } from "../db/retention.server";
 import { unauthenticated } from "../shopify.server";
 import {
   CustomerGenerationThrottled,
@@ -23,6 +26,28 @@ export async function processNextGenerationJob() {
   const job = claimGenerationJob(getShopsInCleanup());
   if (!job) return false;
 
+  await processJob(job);
+  // Products are no customer data.
+  if (job.kind !== "products") {
+    // Missing when the records were erased meanwhile.
+    const status = getGenerationJob(job.shop, job.runId)?.status;
+    recordAudit({
+      shop: job.shop,
+      actor: "system",
+      action: "generate",
+      dataType: job.kind === "orders" ? "order" : "customer",
+      result:
+        status === "completed"
+          ? "succeeded"
+          : status === "partial_failed"
+            ? "partial"
+            : "failed",
+    });
+  }
+  return true;
+}
+
+async function processJob(job: GenerationJob) {
   const { shop, runId } = job;
   const context = await unauthenticated.admin(shop).catch(() => null);
   if (
@@ -32,26 +57,26 @@ export async function processNextGenerationJob() {
     (context.session.expires && context.session.expires.getTime() <= Date.now())
   ) {
     finishGenerationJob(job, "failed", "session");
-    return true;
+    return;
   }
 
   try {
     const { admin } = context;
     if ((await checkDevelopmentStore(admin)) !== "allowed") {
       finishGenerationJob(job, "failed", "store_access");
-      return true;
+      return;
     }
     if (job.kind === "orders") {
       await processOrderJob(admin, job);
-      return true;
+      return;
     }
     if (job.kind === "products") {
       await processProductJob(admin, job);
-      return true;
+      return;
     }
     if ((await checkCustomerGenerationAccess(admin)) !== "allowed") {
       finishGenerationJob(job, "failed", "customer_access");
-      return true;
+      return;
     }
 
     const isActive = () => isGenerationJobRunning(shop, runId);
@@ -91,7 +116,6 @@ export async function processNextGenerationJob() {
       );
     }
   }
-  return true;
 }
 
 declare global {
@@ -113,7 +137,7 @@ export function startGenerationWorker() {
         recovered = true;
       }
       if (Date.now() >= nextErasure) {
-        eraseExpiredDataRequests();
+        eraseExpiredData();
         nextErasure = Date.now() + 60 * 60_000;
       }
       if (await processNextGenerationJob()) delay = 0;

@@ -31,7 +31,7 @@ import {
   runState,
 } from "../run-status";
 import {
-  cleanSelectedGeneratedData,
+  cleanGeneratedDataAs,
   getCleanupPlan,
 } from "../services/generated-data-cleanup.server";
 import {
@@ -109,7 +109,7 @@ type CleanupSnapshot = {
 }[];
 
 export const action = developmentStoreAction(
-  async ({ request }, { admin, session }) => {
+  async ({ request }, { admin, session, sessionToken }) => {
     const form = await request.formData().catch(() => null);
     const targets = v.safeParse(targetsSchema, form?.getAll("target") ?? []);
     if (!targets.success) {
@@ -118,9 +118,9 @@ export const action = developmentStoreAction(
         { status: 400 },
       );
     }
-    const result = await cleanSelectedGeneratedData(
+    const result = await cleanGeneratedDataAs(
+      { session, sessionToken },
       admin,
-      session.shop,
       targets.output,
     );
     if (result !== "recorded") {

@@ -1,6 +1,7 @@
 import { data } from "react-router";
 import * as v from "valibot";
 
+import { recordUserAudit } from "../db/audit-log.server";
 import {
   findSourceOrders,
   orderNumberSchema,
@@ -16,7 +17,7 @@ function failure(message: string, status: number) {
 // Read only. Orders are looked up in the authenticated store, never another.
 export const action = developmentStoreRead(
   failure,
-  async ({ request }, { admin }) => {
+  async ({ request }, { admin, session, sessionToken }) => {
     const form = await request.formData().catch((): null => null);
     const orderNumber = v.safeParse(
       orderNumberSchema,
@@ -34,6 +35,7 @@ export const action = developmentStoreRead(
         admin,
         orderNumber.output,
       );
+      recordUserAudit({ session, sessionToken }, "search", "order");
       if (!order) {
         return failure(
           "注文が見つかりませんでした。検索できるのは、このストアで作成から60日以内の注文です。",
@@ -50,6 +52,7 @@ export const action = developmentStoreRead(
     } catch (error) {
       // Reauthentication responses must reach the Shopify SDK.
       if (error instanceof Response && error.status !== 403) throw error;
+      recordUserAudit({ session, sessionToken }, "search", "order", "failed");
       return failure(
         "注文を検索できませんでした。注文へのアクセス権限を確認し、時間をおいて再度お試しください。",
         503,

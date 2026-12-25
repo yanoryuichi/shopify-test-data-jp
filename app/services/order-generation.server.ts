@@ -358,7 +358,7 @@ export async function processOrderJob(
     const pending = run.filter((row) => row.status === "pending");
     if (job.mode === "reconcile" || !pending.length) return await finish();
     // The inputs are gone: the rest cannot be made like the others.
-    if (job.customAttributesErased) return await finish("uninstalled");
+    if (job.customAttributesErased) return await finish("inputs_erased");
 
     // Also confirms the scopes, so it runs for given line items as well.
     // Only runs recorded before line items were chosen use the variant.

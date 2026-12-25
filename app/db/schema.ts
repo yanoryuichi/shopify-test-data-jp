@@ -152,16 +152,20 @@ export const generationJobTable = sqliteTable(
         "product_access",
         "product_currency",
         "customer_redacted",
+        "inputs_erased",
       ],
     }),
     queuedAt: integer({ mode: "timestamp_ms" }).notNull(),
+    // When a worker last started or finished the run. Its inputs are kept for
+    // a limited time from here. Empty in runs not processed since it was added.
+    lastRunAt: integer({ mode: "timestamp_ms" }),
     // User-specified address for aliases. Cleared once no retry can need it.
     baseEmail: text(),
     // How customer emails are made. Kept for display after the address above
     // is cleared. Empty for runs recorded before it whose method is unknown.
     emailSource: text({ enum: ["example", "alias"] }),
-    // Set when the uninstall webhook or a customer's redaction erased the
-    // address before it was done.
+    // Set when the uninstall webhook, a customer's redaction or the end of the
+    // retention period erased the address before it was done.
     baseEmailErased: integer({ mode: "boolean" }).notNull().default(false),
     // Customer chosen for an order run. Empty when the worker picks one.
     customerId: text(),
@@ -187,9 +191,9 @@ export const generationJobTable = sqliteTable(
     tags: text({ mode: "json" }).$type<string[]>(),
     // Metafields copied from a source order, as confirmed by the user.
     metafields: text({ mode: "json" }).$type<OrderMetafield[]>(),
-    // Set when the uninstall webhook or a customer's redaction erased the
-    // additional details, note, copied tags or metafields, or the chosen
-    // customer. The name predates all but the first.
+    // Set when the uninstall webhook, a customer's redaction or the end of the
+    // retention period erased the additional details, note, copied tags or
+    // metafields, or the chosen customer. The name predates all but the first.
     customAttributesErased: integer({ mode: "boolean" })
       .notNull()
       .default(false),
@@ -311,6 +315,9 @@ export const customerDataRequestTable = sqliteTable(
     emailMatches: text({ mode: "json" }).$type<EmailMatch[]>(),
     // Data erased from the other tables before the request was answered.
     heldData: text({ mode: "json" }).$type<unknown[]>(),
+    // The store uninstalled the app after the request: what was recorded
+    // later, after a reinstall, is not part of the answer.
+    dataUntil: integer({ mode: "timestamp_ms" }),
     // Latest time to erase the held data and the fields above, set by a
     // redaction that arrived before the answer.
     eraseBy: integer({ mode: "timestamp_ms" }),
@@ -321,4 +328,57 @@ export const customerDataRequestTable = sqliteTable(
     erasedAt: integer({ mode: "timestamp_ms" }),
   },
   (table) => [primaryKey({ columns: [table.shop, table.requestId] })],
+);
+
+// Webhook deliveries processed in the last day, to skip redeliveries. Only
+// Shopify's ID of the delivery is kept, never the store or the payload.
+export const webhookDeliveryTable = sqliteTable("webhook_delivery", {
+  webhookId: text().notNull().primaryKey(),
+  processedAt: integer({ mode: "timestamp_ms" }).notNull(),
+});
+
+export const auditActors = ["user", "operator", "system", "shopify"] as const;
+export const auditActions = [
+  "view",
+  "search",
+  "generate",
+  "delete",
+  "register",
+  "unregister",
+  "receive",
+  "disclose",
+  "complete",
+  "erase",
+] as const;
+export const auditDataTypes = [
+  "customer",
+  "order",
+  "run_input",
+  "data_request",
+  "shop",
+] as const;
+export const auditResults = [
+  "accepted",
+  "succeeded",
+  "partial",
+  "failed",
+] as const;
+
+// Who handled protected customer data, when and how it ended. The columns
+// leave no place for the data itself, search terms or tokens.
+export const auditLogTable = sqliteTable(
+  "audit_log",
+  {
+    id: integer().primaryKey({ autoIncrement: true }),
+    at: integer({ mode: "timestamp_ms" }).notNull(),
+    // Empty for a store of which nothing else is kept.
+    shop: text(),
+    actor: text({ enum: auditActors }).notNull(),
+    // Shopify's ID of the signed-in user. Empty for the other actors.
+    actorId: text(),
+    action: text({ enum: auditActions }).notNull(),
+    dataType: text({ enum: auditDataTypes }).notNull(),
+    result: text({ enum: auditResults }).notNull(),
+  },
+  (table) => [index("audit_log_at_idx").on(table.at)],
 );

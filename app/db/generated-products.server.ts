@@ -1,7 +1,7 @@
 import { and, desc, eq, isNotNull, isNull, notInArray, or } from "drizzle-orm";
 
-import db from "../db.server";
-import { generatedProductTable as products } from "./schema";
+import db from "../db.server.ts";
+import { generatedProductTable as products } from "./schema.ts";
 
 export type GeneratedProduct = typeof products.$inferSelect;
 

@@ -28,8 +28,8 @@ COPY --from=build /app/build ./build
 COPY --from=build /app/assets ./assets
 COPY --from=build /app/drizzle ./drizzle
 COPY --from=build /app/scripts/migrate.mjs ./scripts/
-# scripts/data-requests.ts runs from source with Node.js type stripping.
-COPY --from=build /app/scripts/data-requests.ts ./scripts/
+# The operator's scripts run from source with Node.js type stripping.
+COPY --from=build /app/scripts/data-requests.ts /app/scripts/audit-log.ts ./scripts/
 COPY --from=build /app/app/db ./app/db
 COPY --from=build /app/app/db.server.ts /app/app/customer-generation.ts ./app/
 

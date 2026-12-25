@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, isNotNull } from "drizzle-orm";
 
-import db from "../db.server";
-import { generatedOrderTable as orders } from "./schema";
+import db from "../db.server.ts";
+import { generatedOrderTable as orders } from "./schema.ts";
 
 type Order = typeof orders.$inferSelect;
 

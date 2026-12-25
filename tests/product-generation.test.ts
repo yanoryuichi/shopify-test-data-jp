@@ -19,7 +19,7 @@ import {
 } from "../app/db/generation-jobs.server";
 import Products, { action, loader } from "../app/routes/app.products";
 import {
-  cleanGeneratedData,
+  cleanSelectedGeneratedData,
   getCleanupPlan,
 } from "../app/services/generated-data-cleanup.server";
 import { getRunTargets } from "../app/services/generated-targets.server";
@@ -502,13 +502,9 @@ test("shows product runs in the history and deletes only the product", async () 
   expect(plan?.ids).toEqual([productId]);
   expect(getCleanupPlan(store.shop, runId, "orders")).toBeUndefined();
   expect(
-    await cleanGeneratedData(
-      store.admin,
-      store.shop,
-      runId,
-      "products",
-      plan!.confirmation,
-    ),
+    await cleanSelectedGeneratedData(store.admin, store.shop, [
+      { runId, kind: "products", confirmation: plan!.confirmation },
+    ]),
   ).toBe("recorded");
   expect(getProductRun(store.shop, runId)?.deletionStatus).toBe("deleted");
   const [[, deletion]] = store.calls("DeleteGeneratedProduct");
@@ -534,13 +530,9 @@ test("records a rejected product deletion", async () => {
   const runId = store.queue();
   await store.runWorker();
   const plan = getCleanupPlan(store.shop, runId, "products");
-  await cleanGeneratedData(
-    store.admin,
-    store.shop,
-    runId,
-    "products",
-    plan!.confirmation,
-  );
+  await cleanSelectedGeneratedData(store.admin, store.shop, [
+    { runId, kind: "products", confirmation: plan!.confirmation },
+  ]);
   expect(getProductRun(store.shop, runId)?.deletionStatus).toBe("rejected");
 });
 

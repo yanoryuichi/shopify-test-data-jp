@@ -1,7 +1,7 @@
 import { and, desc, eq, lte } from "drizzle-orm";
 
-import db from "../db.server";
-import { testCustomerTable as testCustomers } from "./schema";
+import db from "../db.server.ts";
+import { testCustomerTable as testCustomers } from "./schema.ts";
 
 export const customerGidPattern = /^gid:\/\/shopify\/Customer\/[0-9]+$/;
 

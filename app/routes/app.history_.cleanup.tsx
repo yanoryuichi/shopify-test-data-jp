@@ -9,10 +9,11 @@ import {
 import * as v from "valibot";
 
 import { customerRunIdSchema } from "../customer-generation";
+import { recordUserAudit } from "../db/audit-log.server";
 import { getCleanupRows } from "../db/generated-data-cleanup.server";
 import { getGenerationJob } from "../db/generation-jobs.server";
 import {
-  cleanGeneratedData,
+  cleanGeneratedDataAs,
   getCleanupPlan,
 } from "../services/generated-data-cleanup.server";
 import { getRunTargets } from "../services/generated-targets.server";
@@ -35,7 +36,7 @@ const targetSchema = v.object({
 const confirmationSchema = v.pipe(v.string(), v.regex(/^[0-9a-f]{64}$/));
 
 export const loader = developmentStoreLoader(
-  async ({ request }, { admin, session }) => {
+  async ({ request }, { admin, session, sessionToken }) => {
     const url = new URL(request.url);
     const target = v.safeParse(
       targetSchema,
@@ -59,9 +60,16 @@ export const loader = developmentStoreLoader(
     if (!rows.length)
       return data({ back, details: null }, { status: 404, headers });
     const plan = getCleanupPlan(shop, runId, kind);
+    const readLabels = job?.status !== "pending" && job?.status !== "running";
     const [targets] = await getRunTargets(admin, shop, [{ runId, kind }], {
-      readLabels: job?.status !== "pending" && job?.status !== "running",
+      readLabels,
     });
+    if (readLabels && kind !== "products")
+      recordUserAudit(
+        { session, sessionToken },
+        "view",
+        kind === "orders" ? "order" : "customer",
+      );
     return data(
       {
         back,
@@ -80,7 +88,7 @@ export const loader = developmentStoreLoader(
 );
 
 export const action = developmentStoreAction(
-  async ({ request }, { admin, session }) => {
+  async ({ request }, { admin, session, sessionToken }) => {
     const form = await request.formData().catch(() => null);
     const target = v.safeParse(targetSchema, {
       runId: form?.get("runId"),
@@ -97,12 +105,10 @@ export const action = developmentStoreAction(
       );
     }
     const { kind, runId } = target.output;
-    const result = await cleanGeneratedData(
+    const result = await cleanGeneratedDataAs(
+      { session, sessionToken },
       admin,
-      session.shop,
-      runId,
-      kind,
-      confirmation.output,
+      [{ runId, kind, confirmation: confirmation.output }],
     );
     if (result !== "recorded") {
       const message =

@@ -1,8 +1,14 @@
 import { and, eq, inArray, isNotNull, lte, or, sql } from "drizzle-orm";
 
-import db from "../db.server";
-import { eraseWithOpenRequests } from "./data-requests.server";
-import { stopUninstalledShopJobs } from "./generation-jobs.server";
+import db from "../db.server.ts";
+import { eraseShopAuditLog, recordAudit } from "./audit-log.server.ts";
+import { getRunIdsUntil } from "./customer-data.server.ts";
+import {
+  eraseWithOpenRequests,
+  holdLimitMs,
+  limitOpenRequests,
+} from "./data-requests.server.ts";
+import { stopUninstalledShopJobs } from "./generation-jobs.server.ts";
 import {
   customerDataRequestTable as requests,
   generatedCustomerTable as customers,
@@ -10,9 +16,13 @@ import {
   generatedProductTable as products,
   generationJobTable as jobs,
   shopUninstallTable as uninstalls,
-} from "./schema";
-import { deleteShopSessions, hasShopSession } from "./sessions.server";
-import { removeUninstalledTestCustomers } from "./test-customers.server";
+} from "./schema.ts";
+import {
+  deleteShopSessions,
+  getShopUninstall,
+  hasShopSession,
+} from "./sessions.server.ts";
+import { removeUninstalledTestCustomers } from "./test-customers.server.ts";
 
 const hourMs = 60 * 60_000;
 // Shopify sends shop/redact this long after the uninstall.
@@ -48,6 +58,7 @@ export function uninstallShop(shop: string, uninstalledAt: Date) {
       // Registrations are confirmed again after a reinstall.
       removeUninstalledTestCustomers(shop, uninstalledAt);
       deleteShopSessions(shop, uninstalledAt);
+      limitOpenRequests(shop, uninstalledAt);
     },
     // Only requests that lose data; the others are left as they are.
     () => false,
@@ -61,11 +72,7 @@ export function uninstallShop(shop: string, uninstalledAt: Date) {
  */
 function redactionTimes(shop: string, triggeredAt: Date) {
   const expected = new Date(triggeredAt.getTime() - redactDelayMs);
-  const recorded = db
-    .select()
-    .from(uninstalls)
-    .where(eq(uninstalls.shop, shop))
-    .get()?.uninstalledAt;
+  const recorded = getShopUninstall(shop);
   // A record that is older than the tolerance is of an earlier uninstall: the
   // notice of this one was missed, so its time is estimated.
   const matches =
@@ -88,37 +95,48 @@ function redactionTimes(shop: string, triggeredAt: Date) {
  */
 export function redactShop(shop: string, triggeredAt: Date) {
   const { cutoff, dueFrom } = redactionTimes(shop, triggeredAt);
+  eraseShopData(shop, cutoff, dueFrom);
+}
+
+/**
+ * Erases the stores whose shop/redact did not arrive, or that are in use
+ * again, in time for Shopify's limit counted from the uninstall.
+ */
+export function eraseUninstalledShops(now = new Date()) {
+  const expired = db
+    .select()
+    .from(uninstalls)
+    .where(lte(uninstalls.uninstalledAt, new Date(now.getTime() - holdLimitMs)))
+    .all();
+  for (const { shop, uninstalledAt } of expired)
+    db.transaction(
+      () => {
+        eraseShopData(
+          shop,
+          hasShopSession(shop) ? uninstalledAt : now,
+          uninstalledAt,
+        );
+        db.delete(uninstalls).where(eq(uninstalls.shop, shop)).run();
+        recordAudit({
+          shop,
+          actor: "system",
+          action: "erase",
+          dataType: "shop",
+          at: now,
+        });
+      },
+      { behavior: "immediate" },
+    );
+}
+
+function eraseShopData(shop: string, cutoff: Date, dueFrom: Date) {
   const isEarlier = ({ receivedAt }: { receivedAt: Date }) =>
     receivedAt <= cutoff;
   eraseWithOpenRequests(
     shop,
     dueFrom,
     () => {
-      // A retry after a reinstall renews queuedAt, so the rows count too.
-      const runIds = [
-        ...db
-          .select({ runId: jobs.runId })
-          .from(jobs)
-          .where(and(eq(jobs.shop, shop), lte(jobs.queuedAt, cutoff)))
-          .all(),
-        ...db
-          .select({ runId: customers.runId })
-          .from(customers)
-          .where(
-            and(eq(customers.shop, shop), lte(customers.createdAt, cutoff)),
-          )
-          .all(),
-        ...db
-          .select({ runId: orders.runId })
-          .from(orders)
-          .where(and(eq(orders.shop, shop), lte(orders.attemptedAt, cutoff)))
-          .all(),
-        ...db
-          .select({ runId: products.runId })
-          .from(products)
-          .where(and(eq(products.shop, shop), lte(products.createdAt, cutoff)))
-          .all(),
-      ].map(({ runId }) => runId);
+      const runIds = getRunIdsUntil(shop, cutoff);
       const listed = sql`(select value from json_each(${JSON.stringify(runIds)}))`;
       for (const table of [customers, orders, products, jobs])
         db.delete(table)
@@ -126,6 +144,9 @@ export function redactShop(shop: string, triggeredAt: Date) {
           .run();
       removeUninstalledTestCustomers(shop, cutoff);
       deleteShopSessions(shop, cutoff);
+      limitOpenRequests(shop, cutoff);
+      // Without a session every entry is of the time before.
+      eraseShopAuditLog(shop, hasShopSession(shop) ? cutoff : new Date());
       // Open requests stay for their answer.
       db.delete(requests)
         .where(
