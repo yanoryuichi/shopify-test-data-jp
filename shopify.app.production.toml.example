@@ -1,0 +1,40 @@
+# 公開用のアプリ設定のひな形。公開用環境は未構築で、CLIはこのファイルを読み込まない。
+# 使うときは shopify.app.production.toml にコピーし、REPLACE_ で始まる値を
+# 公開用のアプリ登録の値に置き換える（docs/production.md）。
+# スコープとWebhookは shopify.app.development.toml と同じ内容に保つ。
+client_id = "REPLACE_WITH_PRODUCTION_CLIENT_ID"
+application_url = "https://REPLACE_WITH_PRODUCTION_HOST"
+embedded = true
+name = "TestData JP"
+
+[access_scopes]
+scopes = "write_customers,write_products,write_orders,read_shipping"
+
+[webhooks]
+api_version = "2027-01"
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/app/uninstalled"
+  topics = ["app/uninstalled"]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/app/scopes_update"
+  topics = ["app/scopes_update"]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/customers/data_request"
+  compliance_topics = ["customers/data_request"]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/customers/redact"
+  compliance_topics = ["customers/redact"]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/shop/redact"
+  compliance_topics = ["shop/redact"]
+
+[auth]
+redirect_urls = ["https://REPLACE_WITH_PRODUCTION_HOST/auth/callback"]
+
+[build]
+automatically_update_urls_on_dev = false

@@ -1,12 +1,11 @@
-# Learn more about configuring your app at https://shopify.dev/docs/apps/tools/cli/configuration
-
+# 作者のFly.io検証環境（開発用）専用。npm run deploy:shopify が使用する。
+# 利用する場合は client_id とURLを自分の値に変更する（docs/setup.md）。
 client_id = "b41807c1e61add7c2082bf9cb0818d82"
-application_url = "https://example.com"
+application_url = "https://testdata-jp-mvp.fly.dev"
 embedded = true
 name = "TestData JP"
 
 [access_scopes]
-# Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
 scopes = "write_customers,write_products,write_orders,read_shipping"
 
 [webhooks]
@@ -14,26 +13,26 @@ api_version = "2027-01"
 
   [[webhooks.subscriptions]]
   uri = "/webhooks/app/uninstalled"
-  topics = [ "app/uninstalled" ]
+  topics = ["app/uninstalled"]
 
   [[webhooks.subscriptions]]
   uri = "/webhooks/app/scopes_update"
-  topics = [ "app/scopes_update" ]
+  topics = ["app/scopes_update"]
 
   [[webhooks.subscriptions]]
   uri = "/webhooks/customers/data_request"
-  compliance_topics = [ "customers/data_request" ]
+  compliance_topics = ["customers/data_request"]
 
   [[webhooks.subscriptions]]
   uri = "/webhooks/customers/redact"
-  compliance_topics = [ "customers/redact" ]
+  compliance_topics = ["customers/redact"]
 
   [[webhooks.subscriptions]]
   uri = "/webhooks/shop/redact"
-  compliance_topics = [ "shop/redact" ]
+  compliance_topics = ["shop/redact"]
 
 [auth]
-redirect_urls = [ "https://example.com/api/auth" ]
+redirect_urls = ["https://testdata-jp-mvp.fly.dev/auth/callback"]
 
 [build]
-automatically_update_urls_on_dev = true
+automatically_update_urls_on_dev = false

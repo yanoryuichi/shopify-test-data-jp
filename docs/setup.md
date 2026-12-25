@@ -49,7 +49,7 @@ npm run dev:wsl -- --client-id <自分のClient ID>
 
 初回はブラウザでShopifyへのログインを求められます。続いて、作成した開発ストアを選択します。`Ready, watching for changes in your app` と表示されたら、開発ストアの管理画面のアプリ一覧からアプリを開きます。終了は `q` または `Ctrl+C` です。
 
-`shopify.app.toml` の `client_id` は作者のアプリのものです。`--client-id` は起動時の対象アプリだけを切り替え、スコープとWebhookの設定は `shopify.app.toml` の内容を使います。ファイルを編集する必要はありません。毎回の指定を省くには、シェルで `export SHOPIFY_FLAG_CLIENT_ID=<自分のClient ID>` を設定します。
+`shopify.app.local.toml` の `client_id` は作者のアプリのものです。`--client-id` は起動時の対象アプリだけを切り替え、スコープとWebhookの設定は `shopify.app.local.toml` の内容を使います。ファイルを編集する必要はありません。毎回の指定を省くには、シェルで `export SHOPIFY_FLAG_CLIENT_ID=<自分のClient ID>` を設定します。
 
 開発プレビューを解除するには、`npm run dev:clean -- --client-id <自分のClient ID>` を実行します。
 
@@ -104,11 +104,12 @@ WSL1などで `npm test` のワーカーが起動しない場合は、`npm test 
 
 | ファイル | 用途 | 第三者の利用 |
 |---|---|---|
-| `shopify.app.toml` | ローカル開発用のアプリ設定 | `--client-id` を指定してそのまま使用 |
-| `shopify.app.flyio.toml` | 作者のFly.io環境用のアプリ設定 | そのままでは使用できない |
-| `fly.toml` | 作者のFly.ioアプリの構成 | そのままでは使用できない |
+| `shopify.app.local.toml` | ローカル開発用のアプリ設定 | `--client-id` を指定してそのまま使用 |
+| `shopify.app.development.toml` | 作者のFly.io検証環境用のアプリ設定 | そのままでは使用できない |
+| `fly.development.toml` | 作者のFly.io検証環境の構成 | そのままでは使用できない |
+| `*.production.toml.example` | 公開用環境のひな形（未使用） | [公開用環境の構築と運用](production.md)を参照 |
 
-`npm run deploy:shopify` と `npm run deploy:flyio` は作者の環境が対象です。自分のFly.io環境に公開する場合は、`fly.toml` の `app` と `[build.args]` の `SHOPIFY_APP_URL`、`shopify.app.flyio.toml` の `client_id`、`application_url`、`redirect_urls` を自分の値に変更してください。手順は[開発ガイド](development.md#flyio-mvp検証環境)が参考になりますが、第三者の環境でのデプロイは未検証です。
+`npm run deploy:shopify` と `npm run deploy:flyio` は作者の環境が対象です。自分のFly.io環境に公開する場合は、`fly.development.toml` の `app` と `[build.args]` の `SHOPIFY_APP_URL`、`shopify.app.development.toml` の `client_id`、`application_url`、`redirect_urls` を自分の値に変更してください。手順は[開発ガイド](development.md#flyio-mvp検証環境)が参考になりますが、第三者の環境でのデプロイは未検証です。
 
 ## うまくいかないとき
 
