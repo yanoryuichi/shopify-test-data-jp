@@ -1,9 +1,9 @@
 # 開発ロードマップ
 
-2026年12月21日時点。MVPと、その後に計画した機能の開発は完了し、GitHub一般公開とShopify App Store審査の準備を進めている。
+2026年12月25日時点。MVPと、その後に計画した機能の開発は完了し、同日にGitHubリポジトリを一般公開した。Shopify App Storeには未申請・未掲載で、審査の準備を進めている。
 
 - `[x]` は、Issueの完了とPRのマージ、または記載した確認が済んだことを示す。全項目の実機検証が済んだことは意味しない。
-- 各項目の検証結果と「未検証」の記載は、特記がない限り、その作業を行った時点の記録である。公開までに確認する事項は[未検証・保留事項](#未検証保留事項)にまとめる。
+- 各項目の検証結果と「未検証」の記載は、特記がない限り、その作業を行った時点の記録である。Shopify App Storeでの公開までに確認する事項は[未検証・保留事項](#未検証保留事項)にまとめる。
 
 ## Phase 1: 初期環境構築（完了）
 
@@ -277,7 +277,7 @@ MVP開発中は同じShopifyアプリ登録と開発ストアを使い、Fly.io�
   - その後、PR #84 のレビュー時に、ユーザーが開発ストアで、ダイアログから登録済みの顧客を選択してテスト注文を1件生成し、指定した顧客と生成された注文の顧客が一致することを確認した（[PR #104](https://github.com/yanoryuichi/shopify-test-data-jp/pull/104) のレビューコメントに記録）。
   - ダイアログで指定した顧客での複製と、自動選択の回帰は、開発ストアでは未検証（自動テストで確認）。公開版での総合的な確認は [#99](https://github.com/yanoryuichi/shopify-test-data-jp/issues/99) で行う。
 
-## Phase 5: GitHub一般公開準備
+## Phase 5: GitHub一般公開（完了）
 
 - [x] MIT Licenseの適用と第三者ライセンスの確認（[#85](https://github.com/yanoryuichi/shopify-test-data-jp/issues/85)、[PR #101](https://github.com/yanoryuichi/shopify-test-data-jp/pull/101)）
   - `LICENSE`（`Copyright (c) 2026 Ryuichi`）と `THIRD_PARTY_NOTICES.md` を追加し、`package.json` と `package-lock.json` に `"license": "MIT"` を設定した。`package.json` の `private: true` はnpmへの誤公開を防ぐため維持した。
@@ -317,7 +317,14 @@ MVP開発中は同じShopifyアプリ登録と開発ストアを使い、Fly.io�
   - 2026年12月25日に、実例で参照するIssue・PR・コメント・コミット・CIの実行結果をGitHubの記録と照合し、記述との相違がないことを確認した。相対リンクと見出しへのリンクに切れはない。メールアドレス、ストアのドメイン、トークンの形式の文字列は、パターン検索で見つからなかった。
   - Mermaidの図は、公式パーサー（11.17.2）で構文エラーがないことを確認した。SVGは、XMLとして正しいことと、スタイルを展開した一時コピーの描画で文字が枠内に収まることを確認した。
   - 未検証: GitHub上での表示（Mermaidの描画、SVGの矢印とフォントを含む）。開発環境のWSL1でChromiumが起動しないため、ブラウザでの表示も確認していない。
-- [ ] GitHubリポジトリの一般公開（[#90](https://github.com/yanoryuichi/shopify-test-data-jp/issues/90)）
+- [x] GitHubリポジトリの一般公開（[#90](https://github.com/yanoryuichi/shopify-test-data-jp/issues/90)、[PR #109](https://github.com/yanoryuichi/shopify-test-data-jp/pull/109)）
+  - 2026年12月25日に、ユーザーがリポジトリをPublicに変更した。公開したのはソースコードとIssue・PRなどの開発記録で、Shopify App Storeでのアプリの公開ではない。
+  - 公開前に、READMEの個人情報の注意事項と公開状況の記述を修正した。`main` を `develop` と同じ `feefe2a` までfast-forwardで更新し、マージ済みのリモート作業ブランチ2本を削除した。履歴の書き換えは行っていない。
+  - 公開後に、未ログインのブラウザでREADME、ソースコード、Issue・PR、MIT License、AI駆動開発の紹介を閲覧できることをChatGPTが確認した。
+  - セキュリティ設定は、Dependency graph、Dependabot alerts、Secret scanning、Push protectionを有効にした。Dependabot security updatesによる自動PR作成は無効とした。Actionsの既定のトークン権限は読み取りで、ActionsによるPRの作成・承認は許可していない。フォークからのPRのワークフローは、初回のコントリビューターに承認を必須とする。
+  - Secret scanningのアラートは、有効化直後の確認時点で0件だった。
+  - Dependabotの未解決アラートは、確認時点で17件だった。ユーザーの合意により一般公開の阻害条件とせず、調査と対策は[#108](https://github.com/yanoryuichi/shopify-test-data-jp/issues/108)で扱う。
+  - 未検証: Secret scanningによる全履歴のスキャンの完了、専用の秘密情報スキャナーによる全履歴の検査、Push protectionが実際にpushを阻止する動作、共同編集者の一覧。公開に伴う実機の再テストとデプロイは行っていない。
 
 ## Phase 6: Shopify App Store審査準備
 
@@ -336,7 +343,7 @@ MVP開発中は同じShopifyアプリ登録と開発ストアを使い、Fly.io�
 
 ### 未検証・保留事項
 
-各機能の記録にある未検証事項のうち、公開までに扱うものを次にまとめる。個別の条件は各項目の記録を参照する。
+各機能の記録にある未検証事項のうち、Shopify App Storeでの公開までに扱うものを次にまとめる。個別の条件は各項目の記録を参照する。
 
 | 事項 | 扱い |
 |---|---|
