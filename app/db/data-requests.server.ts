@@ -15,8 +15,9 @@ import { customerDataRequestTable as requests } from "./schema.ts";
 const dayMs = 24 * 60 * 60_000;
 /** Shopify's limit to answer a request or to erase, from its receipt. */
 export const requestLimitMs = 30 * dayMs;
-// A day earlier: expired data is looked for at intervals.
-const holdLimitMs = 29 * dayMs;
+// Two days earlier: expired data is looked for at intervals, and the time of
+// an uninstall may have to be estimated.
+const holdLimitMs = 28 * dayMs;
 
 type DataRequest = typeof requests.$inferSelect;
 export type CustomerIdentity = {
@@ -66,19 +67,41 @@ export function recordDataRequest(
     .run();
 }
 
+type CustomerData = ReturnType<typeof readCustomerData>;
+
+/** The entries that an erasure removed or changed, as they were before it. */
+function erasedEntries(before: CustomerData, after: CustomerData) {
+  const erased = <Entry>(earlier: Entry[], later: Entry[]) => {
+    const kept = new Set(later.map((entry) => JSON.stringify(entry)));
+    return earlier.filter((entry) => !kept.has(JSON.stringify(entry)));
+  };
+  const data = {
+    registrations: erased(before.registrations, after.registrations),
+    generatedCustomers: erased(
+      before.generatedCustomers,
+      after.generatedCustomers,
+    ),
+    generatedOrders: erased(before.generatedOrders, after.generatedOrders),
+    runs: erased(before.runs, after.runs),
+  };
+  return Object.values(data).some((entries) => entries.length) ? data : null;
+}
+
 /**
  * Runs an erasure while keeping, apart from the app's records, what an open
- * request still needs for its answer. Everything kept gets a deadline.
+ * request still needs for its answer. Everything kept gets a deadline,
+ * counted from the time the erasure became due. An earlier one stays.
  */
 export function eraseWithOpenRequests(
   shop: string,
-  now: Date,
+  dueFrom: Date,
   erase: () => void,
   concerns: (request: DataRequest) => boolean,
   shopRedacted = false,
 ) {
   db.transaction(
     () => {
+      const deadline = new Date(dueFrom.getTime() + holdLimitMs);
       const open = db
         .select()
         .from(requests)
@@ -97,15 +120,19 @@ export function eraseWithOpenRequests(
       erase();
       for (const { request, before } of open) {
         const after = readCustomerData(shop, subjectOf(request));
-        const changed = JSON.stringify(after) !== JSON.stringify(before);
-        if (!changed && !concerns(request)) continue;
+        const erased = erasedEntries(before, after);
+        const concerned = concerns(request);
+        if (!erased && !concerned) continue;
         db.update(requests)
           .set({
-            heldData: changed
-              ? [...(request.heldData ?? []), before]
+            heldData: erased
+              ? [...(request.heldData ?? []), erased]
               : request.heldData,
-            eraseBy: request.eraseBy ?? new Date(now.getTime() + holdLimitMs),
-            shopRedacted: request.shopRedacted || shopRedacted,
+            eraseBy:
+              request.eraseBy && request.eraseBy < deadline
+                ? request.eraseBy
+                : deadline,
+            shopRedacted: request.shopRedacted || (shopRedacted && concerned),
           })
           .where(requestKey(shop, request.requestId))
           .run();

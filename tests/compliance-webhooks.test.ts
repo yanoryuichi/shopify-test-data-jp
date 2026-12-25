@@ -141,12 +141,21 @@ const redact = (id: number, orderIds: number[] = [], options = {}) =>
     { customer: person(id), orders_to_redact: orderIds },
     options,
   );
-const requestData = (id: number, orderIds: number[] = [], requestId = 9999) =>
-  deliver("customers/data_request", {
-    customer: person(id),
-    orders_requested: orderIds,
-    data_request: { id: requestId },
-  });
+const requestData = (
+  id: number,
+  orderIds: number[] = [],
+  requestId = 9999,
+  options = {},
+) =>
+  deliver(
+    "customers/data_request",
+    {
+      customer: person(id),
+      orders_requested: orderIds,
+      data_request: { id: requestId },
+    },
+    options,
+  );
 
 function customerRun(
   ids: (number | null)[],
@@ -526,6 +535,8 @@ test("erases a whole store and only sets aside what an open request needs", asyn
   expect(getTestCustomerIds(otherShop)).toEqual([customerGid(1)]);
   expect(getDataRequests().map(({ requestId }) => requestId)).toEqual(["2"]);
   expect(getDataRequestAnswer(shop, "2")?.heldData).toMatchObject([
+    // Erased by the uninstall, then by shop/redact.
+    { generatedOrders: [], runs: [{ note: "memo" }] },
     { generatedOrders: [{ orderId: orderGid(101) }] },
   ]);
   completeDataRequest(shop, "2");
@@ -569,6 +580,159 @@ test.each([true, false])(
     expect(sessionCount(shop)).toBe(1);
   },
 );
+
+const day = 24 * hour;
+const limit = 28 * day;
+const requestOf = (requestId: string, inShop = shop) =>
+  getDataRequests().find(
+    (request) => request.shop === inShop && request.requestId === requestId,
+  );
+
+test("sets aside what an uninstall erases until the answer", async () => {
+  const source = { sourceCustomerId: customerGid(1), note: "memo" };
+  for (const inShop of [shop, otherShop]) {
+    registerTestCustomer(inShop, customerGid(1));
+    orderRun([{ customer: 2, order: 201 }], source, inShop);
+    await requestData(1, [], 1, { from: inShop });
+  }
+  await requestData(3, [], 3);
+  customerRun([1]);
+
+  const at = new Date();
+  await deliver("app/uninstalled", {}, { at });
+  await deliver("app/uninstalled", {}, { at });
+
+  expect(getTestCustomerIds(shop)).toEqual([]);
+  expect(
+    JSON.stringify(db.select().from(jobs).where(eq(jobs.shop, shop)).all()),
+  ).not.toContain("memo");
+  // Once, and only what was erased: the generated customer is still recorded.
+  expect(requestOf("1")?.heldData).toMatchObject([
+    {
+      registrations: [{ customerId: customerGid(1) }],
+      generatedCustomers: [],
+      runs: [{ note: "memo", sourceCustomerId: customerGid(1) }],
+    },
+  ]);
+  expect(requestOf("1")?.eraseBy).toEqual(new Date(at.getTime() + limit));
+  expect(getDataRequestAnswer(shop, "1")?.data.generatedCustomers).toHaveLength(
+    1,
+  );
+  expect(requestOf("3")).toMatchObject({ heldData: null, eraseBy: null });
+  expect(requestOf("1", otherShop)).toMatchObject({ heldData: null });
+  expect(getTestCustomerIds(otherShop)).toEqual([customerGid(1)]);
+
+  const redactAt = { at: new Date() };
+  await deliver("shop/redact", {}, redactAt);
+  await deliver("shop/redact", {}, redactAt);
+  expect(requestOf("1")?.heldData).toMatchObject([
+    { runs: [{ note: "memo" }] },
+    { registrations: [], generatedCustomers: [{ position: 1 }] },
+  ]);
+  expect(completeDataRequest(shop, "1")).toBe(true);
+  expect(requestOf("1")).toBeUndefined();
+  // The unanswered request is erased at its deadline.
+  expect(eraseExpiredDataRequests(requestOf("3")!.eraseBy!)).toBe(1);
+  expect(requestOf("3")).toBeUndefined();
+  expect(requestOf("1", otherShop)).toBeDefined();
+});
+
+test("erases data an uninstall set aside at the deadline without shop/redact", async () => {
+  registerTestCustomer(shop, customerGid(1));
+  await requestData(1);
+  const at = new Date();
+  await deliver("app/uninstalled", {}, { at });
+  expect(eraseExpiredDataRequests(new Date(at.getTime() + limit - 1))).toBe(0);
+  expect(eraseExpiredDataRequests(new Date(at.getTime() + limit))).toBe(1);
+  expect(requestOf("9999")).toMatchObject({ customerId: null, heldData: null });
+});
+
+test.each([
+  ["recorded", 50 * hour, 50 * hour],
+  ["not received", null, 48 * hour],
+  ["of an earlier uninstall only", 5 * day, 48 * hour],
+])(
+  "counts the store's deadline from the uninstall (notice %s)",
+  async (_, recordedAgo, expectedAgo) => {
+    if (recordedAgo)
+      await deliver("app/uninstalled", {}, { at: ago(recordedAgo) });
+    customerRun([1]);
+    await requestData(1, [], 9999, { at: ago(3 * day) });
+    const at = new Date();
+    await deliver("shop/redact", {}, { at });
+    const { eraseBy, heldData } = requestOf("9999")!;
+    expect(heldData).toHaveLength(1);
+    expect(
+      Math.abs(eraseBy!.getTime() - (at.getTime() - expectedAgo + limit)),
+    ).toBeLessThan(5_000);
+  },
+);
+
+test("keeps the earliest deadline when erasures overlap", async () => {
+  registerTestCustomer(shop, customerGid(1));
+  await requestData(1);
+  const start = Date.now();
+  await redact(1);
+  const byCustomer = requestOf("9999")!.eraseBy!.getTime();
+  expect(byCustomer).toBeGreaterThanOrEqual(start + limit);
+
+  // Data held already also gets the earlier deadline of the store.
+  const at = new Date();
+  await deliver("shop/redact", {}, { at });
+  const byShop = new Date(at.getTime() - 2 * day + limit);
+  expect(requestOf("9999")).toMatchObject({ eraseBy: byShop });
+  expect(requestOf("9999")?.heldData).toHaveLength(1);
+
+  // A later one never extends it.
+  await redact(1);
+  await deliver("app/uninstalled");
+  expect(requestOf("9999")).toMatchObject({ eraseBy: byShop });
+});
+
+test("erases data up to a repeated uninstall whose notice was missed", async () => {
+  // Uninstalled on day 0 (recorded) and day 3 (missed), used again on day 4;
+  // shop/redact for the second uninstall arrives on day 5.
+  await deliver("app/uninstalled", {}, { at: ago(5 * day) });
+  const between = customerRun([1]);
+  db.update(customers)
+    .set({ createdAt: ago(3 * day) })
+    .run();
+  setJob(between, { queuedAt: ago(3 * day) });
+  const recent = customerRun([2]);
+  db.update(customers)
+    .set({ createdAt: ago(day) })
+    .where(eq(customers.runId, recent))
+    .run();
+  setJob(recent, { queuedAt: ago(day) });
+  addSession(shop, ago(day));
+
+  await deliver("shop/redact");
+  expect(getGenerationJob(shop, between)).toBeUndefined();
+  expect(getCustomerRun(shop, between)).toEqual([]);
+  expect(getCustomerRun(shop, recent)).toHaveLength(1);
+  expect(sessionCount(shop)).toBe(1);
+});
+
+test("spares a reinstall when shop/redact is triggered late or for an earlier uninstall", async () => {
+  // Triggered 5 hours late: the recorded time still counts.
+  await deliver("app/uninstalled", {}, { at: ago(53 * hour) });
+  addSession(shop, ago(52 * hour));
+  registerTestCustomer(shop, customerGid(1));
+  db.update(testCustomers)
+    .set({ registeredAt: ago(51 * hour) })
+    .run();
+  await deliver("shop/redact");
+  expect(getTestCustomerIds(shop)).toEqual([customerGid(1)]);
+  expect(sessionCount(shop)).toBe(1);
+
+  // Uninstalled and reinstalled again before the first shop/redact.
+  await deliver("app/uninstalled", {}, { at: ago(24 * hour) });
+  addSession(shop, ago(23 * hour));
+  registerTestCustomer(shop, customerGid(2));
+  await deliver("shop/redact");
+  expect(getTestCustomerIds(shop)).toEqual([customerGid(2)]);
+  expect(sessionCount(shop)).toBe(1);
+});
 
 test("the operator's command runs from source", () => {
   const directory = mkdtempSync(join(tmpdir(), "tdjp-"));

@@ -348,7 +348,8 @@ MVP開発中は同じShopifyアプリ登録と開発ストアを使い、Fly.io�
   - 3つのWebhookを両方のアプリ設定で購読し、開示要求の記録、顧客・ストア単位の消去、運営者用のCLIを追加した。設計は[アーキテクチャ](architecture.md#コンプライアンスwebhook)、対応手順は[開発ガイド](development.md#顧客データの開示要求への対応)に記載した。
   - アンインストール時は、トークンの状態にかかわらずセッションを削除し、再インストール後のセッションは残すようにした。
   - ユーザーが次の4点を決定した。複製元の注文ID・顧客IDをジョブに保存する。開示要求はID中心に記録し、完了後は要求IDと日時だけを残す。開示前に消去の通知が届いた場合は、必要なデータだけを期限付きで隔離する。Webhookの検証はローカルで行う。
-  - 2026年12月25日に、`lint`・`typecheck`・`test`（180件、`--pool=threads` で実行）・`build`・両方の設定の `shopify app config validate`・`git diff --check` の通過を確認した。ビルドしたアプリを一時DBとダミーの秘密鍵で起動し、HTTPで不正な署名の拒否（401）、期限切れセッションでの処理、再送、CLIでの抽出と完了を確認した。
+  - 2026年12月25日に、`lint`・`typecheck`・`test`（188件、`--pool=threads` で実行）・`build`・両方の設定の `shopify app config validate`・`git diff --check` の通過を確認した。ビルドしたアプリを一時DBとダミーの秘密鍵で起動し、HTTPで不正な署名の拒否（401）、期限切れセッションでの処理、再送、CLIでの抽出と完了を確認した。
+  - PRレビューを受けて、アンインストール時にも未対応の開示要求のデータを隔離し、`shop/redact` の消去期限をアンインストールから起算し、アンインストールの記録と通知の対応付けを見直した。Machine停止中の期限内の消去の保証と、ストア消去後に再送された開示要求の扱いは #94・#95 で扱う。
   - 未検証: Shopifyからの実際の配信、Dockerイメージ内でのCLIの実行、Fly.ioでの動作。#99で確認する。
 - [ ] 保護対象顧客データの審査対策（[#94](https://github.com/yanoryuichi/shopify-test-data-jp/issues/94)）
 - [ ] 本番運用環境の整備（[#95](https://github.com/yanoryuichi/shopify-test-data-jp/issues/95)）
