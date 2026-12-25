@@ -5,6 +5,7 @@ import * as v from "valibot";
 import { pageIcon } from "../app-pages";
 import { AppPage } from "../components/app-page";
 import { Card, ConditionRow, FormRow, FormRows } from "../components/run-view";
+import { recordUserAudit } from "../db/audit-log.server";
 import { getRecordedCustomerIds } from "../db/generated-customers.server";
 import {
   customerGidPattern,
@@ -36,7 +37,7 @@ const customerIdSchema = v.pipe(v.string(), v.regex(customerGidPattern));
 const noStore = { "Cache-Control": "private, no-store" };
 
 export const loader = developmentStoreLoader(
-  async (_args, { admin, session }) => {
+  async (_args, { admin, session, sessionToken }) => {
     const registrations = getTestCustomers(session.shop);
     // Names are read from Shopify for display and never stored.
     const labels = await readResourceLabels(
@@ -44,6 +45,8 @@ export const loader = developmentStoreLoader(
       "customers",
       registrations.map(({ id }) => id),
     );
+    if (registrations.length)
+      recordUserAudit({ session, sessionToken }, "view", "customer");
     return data(
       {
         shop: session.shop,
@@ -65,7 +68,7 @@ const result = (message: string, tone: ActionResult["tone"], status = 200) =>
   data<ActionResult>({ message, tone }, { status, headers: noStore });
 
 export const action = developmentStoreAction(
-  async ({ request }, { admin, session }) => {
+  async ({ request }, { admin, session, sessionToken }) => {
     const form = await request.formData().catch(() => null);
     const intent = form?.get("intent");
     const customerId = v.safeParse(customerIdSchema, form?.get("customerId"));
@@ -80,7 +83,14 @@ export const action = developmentStoreAction(
 
     if (intent === "unregister") {
       // Only the registration is removed; the customer stays in Shopify.
-      return unregisterTestCustomer(shop, id)
+      const removed = unregisterTestCustomer(shop, id);
+      recordUserAudit(
+        { session, sessionToken },
+        "unregister",
+        "customer",
+        removed ? "succeeded" : "failed",
+      );
+      return removed
         ? result("登録を解除しました。顧客本体は変更していません。", "success")
         : result("この顧客は登録されていません。", "critical", 404);
     }
@@ -105,6 +115,12 @@ export const action = developmentStoreAction(
       exists = await storeCustomerExists(admin, id);
     } catch (error) {
       if (error instanceof Response && error.status !== 403) throw error;
+      recordUserAudit(
+        { session, sessionToken },
+        "register",
+        "customer",
+        "failed",
+      );
       return result(
         "顧客を確認できませんでした。時間をおいて再度お試しください。",
         "critical",
@@ -112,6 +128,12 @@ export const action = developmentStoreAction(
       );
     }
     if (!exists) {
+      recordUserAudit(
+        { session, sessionToken },
+        "register",
+        "customer",
+        "failed",
+      );
       return result(
         "このストアで顧客が見つかりませんでした。検索し直してください。",
         "critical",
@@ -119,6 +141,7 @@ export const action = developmentStoreAction(
       );
     }
     registerTestCustomer(shop, id);
+    recordUserAudit({ session, sessionToken }, "register", "customer");
     return result("テスト用の顧客として登録しました。", "success");
   },
 );

@@ -63,6 +63,11 @@ export function RunConditionRows({
   total: number;
   shop?: string;
 }) {
+  // Whether there was a value is no longer known once the inputs are erased.
+  const none =
+    conditions?.kind === "orders" && conditions.customAttributesErased
+      ? "なし、または消去済み"
+      : "なし";
   return (
     <FormRows>
       {conditions?.kind === "orders" && (
@@ -112,12 +117,12 @@ export function RunConditionRows({
                 {`複製元の明細 ${conditions.lineItemCount}件（現在の商品価格）`}
               </ConditionRow>
               <ConditionRow label="引き継いだタグ">
-                {conditions.tags.length ? conditions.tags.join(", ") : "なし"}
+                {conditions.tags.length ? conditions.tags.join(", ") : none}
               </ConditionRow>
               <ConditionRow label="メタフィールド">
                 {conditions.metafields.length
                   ? conditions.metafields.join(", ")
-                  : "なし"}
+                  : none}
               </ConditionRow>
             </>
           ) : (
@@ -155,11 +160,11 @@ export function RunConditionRows({
             {conditions.customAttributes.length ? (
               <AttributeList attributes={conditions.customAttributes} />
             ) : (
-              "なし"
+              none
             )}
           </ConditionRow>
           <ConditionRow label="注文メモ">
-            {conditions.note ? <NoteText note={conditions.note} /> : "なし"}
+            {conditions.note ? <NoteText note={conditions.note} /> : none}
           </ConditionRow>
         </>
       )}

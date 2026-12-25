@@ -56,6 +56,7 @@ import {
   OrderCustomerField,
 } from "../components/order-customer";
 import { customerRunIdSchema } from "../customer-generation";
+import { recordUserAudit } from "../db/audit-log.server";
 import { getGeneratedProductIds } from "../db/generated-products.server";
 import {
   checkConfirmedLines,
@@ -99,7 +100,11 @@ import {
   type OrderMetafield,
   type OrderShippingLine,
 } from "../db/schema";
-import { describeRunJob, getRunItems } from "../services/run-details.server";
+import {
+  describeRunJob,
+  holdsCustomerData,
+  getRunItems,
+} from "../services/run-details.server";
 import { runProgress, runState } from "../run-status";
 import {
   getRecentOrderErrors,
@@ -158,7 +163,7 @@ const metafieldsInputSchema = v.pipe(
 );
 
 export const loader = developmentStoreLoader(
-  async ({ request }, { admin, session }) => {
+  async ({ request }, { admin, session, sessionToken }) => {
     const id = v.safeParse(
       customerRunIdSchema,
       new URL(request.url).searchParams.get("runId"),
@@ -177,6 +182,9 @@ export const loader = developmentStoreLoader(
         )
       : [];
     const conditions = describeRunJob(orderJob);
+    // Also when polled: the IDs and inputs come from the app's own records.
+    if (holdsCustomerData(items, conditions))
+      recordUserAudit({ session, sessionToken }, "view", "order");
     return data(
       {
         items,
@@ -203,7 +211,7 @@ export const loader = developmentStoreLoader(
 );
 
 export const action = developmentStoreAction(
-  async ({ request }, { admin, session }) => {
+  async ({ request }, { admin, session, sessionToken }) => {
     const form = await request.formData().catch(() => null);
     const id = v.safeParse(customerRunIdSchema, form?.get("runId"));
     const intent = form?.get("intent");
@@ -418,6 +426,7 @@ export const action = developmentStoreAction(
             { status: 503 },
           );
         }
+        if (order) recordUserAudit({ session, sessionToken }, "view", "order");
         if (!order?.items.length) {
           return Response.json(
             {
@@ -518,6 +527,7 @@ export const action = developmentStoreAction(
         { status: 404 },
       );
     }
+    recordUserAudit({ session, sessionToken }, "generate", "order", "accepted");
     const url = new URL(request.url);
     url.searchParams.set("runId", id.output);
     return redirect(url.pathname + url.search, 303);
@@ -553,6 +563,8 @@ const jobMessages: Partial<
   uninstalled: "アプリのアンインストールにより処理を停止しました。",
   customer_redacted:
     "顧客データの消去要求により処理を停止し、対象の顧客に関する記録を消去しました。",
+  inputs_erased:
+    "この実行の入力内容を消去したため、未作成の注文は生成できません。同じ内容で生成する場合は、新しく注文を生成してください。",
 };
 
 const hours = Array.from({ length: 24 }, (_, value) =>
@@ -1421,7 +1433,11 @@ function OrderRun({
       .join(" / ");
   const recovery =
     !busy &&
-    ((job.error && !conditions?.customAttributesErased) ||
+    ((job.error &&
+      // Without the inputs only the address and unknown results are left.
+      (!conditions?.customAttributesErased ||
+        conditions.addressRestorePending ||
+        result.unknown > 0)) ||
       (!job.error && result.unknown > 0))
       ? job.error
         ? "resume"
@@ -1462,7 +1478,7 @@ function OrderRun({
             )}
             {conditions?.customAttributesErased && (
               <s-banner tone="warning">
-                アプリのアンインストールまたは顧客データの消去要求により、この実行の追加の詳細・注文メモ・引き継いだタグ・メタフィールドを消去しました。未作成の注文は再開できません。
+                保持期間（最終実行から30日）の経過、アプリのアンインストール、または顧客データの消去要求により、この実行の追加の詳細・注文メモ・引き継いだタグ・メタフィールドを消去しました。未作成の注文は、同じ条件で生成を再開できません。
               </s-banner>
             )}
             {active ? (

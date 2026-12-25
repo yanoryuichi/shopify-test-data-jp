@@ -1,6 +1,15 @@
 // Finds and erases what the app holds about one customer. Also loaded by
 // scripts/data-requests.ts, so imports of this app name the file extension.
-import { and, eq, inArray, isNotNull, or, sql, type SQL } from "drizzle-orm";
+import {
+  and,
+  eq,
+  inArray,
+  isNotNull,
+  lte,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 
 import { customerRunEmail } from "../customer-generation.ts";
 import db from "../db.server.ts";
@@ -8,6 +17,7 @@ import {
   type EmailMatch,
   generatedCustomerTable as customers,
   generatedOrderTable as orders,
+  generatedProductTable as products,
   generationJobTable as jobs,
   restoreAddressList,
   testCustomerTable as testCustomers,
@@ -84,7 +94,44 @@ export function findEmailMatches(
   ];
 }
 
-function findCustomerData(shop: string, subject: CustomerSubject) {
+/**
+ * Runs with anything recorded up to the given time. A retry renews queuedAt,
+ * so the rows of a run count too.
+ */
+export function getRunIdsUntil(shop: string, until: Date) {
+  return [
+    ...db
+      .select({ runId: jobs.runId })
+      .from(jobs)
+      .where(and(eq(jobs.shop, shop), lte(jobs.queuedAt, until)))
+      .all(),
+    ...db
+      .select({ runId: customers.runId })
+      .from(customers)
+      .where(and(eq(customers.shop, shop), lte(customers.createdAt, until)))
+      .all(),
+    ...db
+      .select({ runId: orders.runId })
+      .from(orders)
+      .where(and(eq(orders.shop, shop), lte(orders.attemptedAt, until)))
+      .all(),
+    ...db
+      .select({ runId: products.runId })
+      .from(products)
+      .where(and(eq(products.shop, shop), lte(products.createdAt, until)))
+      .all(),
+  ].map(({ runId }) => runId);
+}
+
+/** With a time, only what was recorded up to it, not after a reinstall. */
+function findCustomerData(
+  shop: string,
+  subject: CustomerSubject,
+  until: Date | null,
+) {
+  const earlier = until && new Set(getRunIdsUntil(shop, until));
+  const inTime = ({ runId }: { runId: string }) =>
+    !earlier || earlier.has(runId);
   const customerRows = db
     .select()
     .from(customers)
@@ -107,7 +154,8 @@ function findCustomerData(shop: string, subject: CustomerSubject) {
         ),
       ),
     )
-    .all();
+    .all()
+    .filter(inTime);
   const ids = [
     ...new Set(
       [subject.customerId, ...customerRows.map((row) => row.customerId)].filter(
@@ -127,7 +175,8 @@ function findCustomerData(shop: string, subject: CustomerSubject) {
         ),
       ),
     )
-    .all();
+    .all()
+    .filter(inTime);
   const runIds = [
     ...customerRows,
     ...orderRows,
@@ -154,7 +203,8 @@ function findCustomerData(shop: string, subject: CustomerSubject) {
         ),
       ),
     )
-    .all();
+    .all()
+    .filter(inTime);
   const registrations = db
     .select()
     .from(testCustomers)
@@ -162,6 +212,7 @@ function findCustomerData(shop: string, subject: CustomerSubject) {
       and(
         eq(testCustomers.shop, shop),
         inArray(testCustomers.customerId, listed(ids)),
+        until ? lte(testCustomers.registeredAt, until) : undefined,
       ),
     )
     .all();
@@ -172,9 +223,13 @@ function findCustomerData(shop: string, subject: CustomerSubject) {
  * What the app holds about the customer, for the answer to a request. IDs of
  * other customers in the same runs are left out.
  */
-export function readCustomerData(shop: string, subject: CustomerSubject) {
+export function readCustomerData(
+  shop: string,
+  subject: CustomerSubject,
+  until: Date | null,
+) {
   const { ids, customerRows, orderRows, jobRows, registrations } =
-    findCustomerData(shop, subject);
+    findCustomerData(shop, subject, until);
   const own = (id: string | null) => (id && ids.includes(id) ? id : null);
   return {
     registrations: registrations.map(({ customerId, registeredAt }) => ({
@@ -232,9 +287,13 @@ export function readCustomerData(shop: string, subject: CustomerSubject) {
  * that a worker in the middle of a request finds nothing to save its result
  * to. Related jobs lose the inputs that may describe the customer and stop.
  */
-export function eraseCustomerData(shop: string, subject: CustomerSubject) {
+export function eraseCustomerData(
+  shop: string,
+  subject: CustomerSubject,
+  until: Date | null,
+) {
   const { ids, customerRows, orderRows, jobRows, registrations } =
-    findCustomerData(shop, subject);
+    findCustomerData(shop, subject, until);
   for (const { customerId } of registrations)
     db.delete(testCustomers)
       .where(

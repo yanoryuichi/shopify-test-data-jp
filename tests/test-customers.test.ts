@@ -239,6 +239,7 @@ test("removes the registrations made up to an uninstall", async () => {
       shop: store.shop,
       session: undefined,
       topic: "APP_UNINSTALLED",
+      webhookId: randomUUID(),
       triggeredAt,
     } as unknown as Awaited<ReturnType<typeof authenticateWebhookOnly>>);
     const request = new Request(

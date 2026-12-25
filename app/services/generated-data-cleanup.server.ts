@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import type { AdminApiContext } from "@shopify/shopify-app-react-router/server";
 
+import { recordUserAudit } from "../db/audit-log.server";
 import {
   getCleanupRows,
   isRemoved,
@@ -57,18 +58,6 @@ export type CleanupTarget = { runId: string; kind: CleanupKind };
 // Orders go first so that customers whose orders were deleted can be deleted.
 const cleanupOrder: CleanupKind[] = ["orders", "customers", "products"];
 
-export async function cleanGeneratedData(
-  admin: AdminApiContext,
-  shop: string,
-  runId: string,
-  kind: CleanupKind,
-  confirmation: string,
-) {
-  return cleanSelectedGeneratedData(admin, shop, [
-    { runId, kind, confirmation },
-  ]);
-}
-
 /**
  * Deletes the selected runs' recorded data in the order orders → customers →
  * products. Every run must still match the plan the user confirmed.
@@ -100,6 +89,51 @@ export async function cleanSelectedGeneratedData(
     return "recorded" as const;
   } finally {
     shopsInCleanup.delete(shop);
+  }
+}
+
+type Outcome = Awaited<ReturnType<typeof cleanSelectedGeneratedData>>;
+
+/**
+ * Deletes for the signed-in user and records it in the audit log, also when a
+ * lost authorization interrupts it halfway.
+ */
+export async function cleanGeneratedDataAs(
+  user: Parameters<typeof recordUserAudit>[0],
+  admin: AdminApiContext,
+  targets: (CleanupTarget & { confirmation: string })[],
+) {
+  const { shop } = user.session;
+  let outcome: Outcome | "interrupted" = "interrupted";
+  try {
+    outcome = await cleanSelectedGeneratedData(admin, shop, targets);
+    return outcome;
+  } finally {
+    // Products are no customer data.
+    for (const [kind, dataType] of [
+      ["orders", "order"],
+      ["customers", "customer"],
+    ] as const) {
+      const runs = targets.filter((target) => target.kind === kind);
+      if (!runs.length) continue;
+      const rows = runs.flatMap(({ runId }) =>
+        getCleanupRows(shop, runId, kind),
+      );
+      const removed = rows.filter((row) =>
+        isRemoved(row.deletionStatus),
+      ).length;
+      const refused = outcome === "busy" || outcome === "stale";
+      recordUserAudit(
+        user,
+        "delete",
+        dataType,
+        refused || !removed
+          ? "failed"
+          : removed === rows.length
+            ? "succeeded"
+            : "partial",
+      );
+    }
   }
 }
 

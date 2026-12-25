@@ -57,14 +57,19 @@ export function toCustomerIdentity(
 export async function readComplianceWebhook<
   Schema extends v.GenericSchema<unknown, { shop_domain: string }>,
 >(request: Request, schema: Schema) {
-  const { shop, topic, triggeredAt, payload } =
+  const { shop, topic, triggeredAt, payload, webhookId } =
     await authenticateWebhookOnly(request);
-  console.log(`Received ${topic} webhook for ${shop}`);
+  console.log(`Received ${topic} webhook`);
   const parsed = v.safeParse(schema, payload);
   // The signature covers the body only, not the header naming the store.
   if (!parsed.success || parsed.output.shop_domain !== shop) {
-    console.error(`Unexpected ${topic} payload for ${shop}`);
+    console.error(`Unexpected ${topic} payload`);
     throw new Response(null, { status: 400 });
   }
-  return { shop, payload: parsed.output, at: webhookTime(triggeredAt) };
+  return {
+    shop,
+    webhookId,
+    payload: parsed.output,
+    at: webhookTime(triggeredAt),
+  };
 }

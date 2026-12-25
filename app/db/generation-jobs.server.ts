@@ -7,16 +7,18 @@ import {
   lte,
   notInArray,
   or,
+  sql,
 } from "drizzle-orm";
 
-import db from "../db.server";
+import db from "../db.server.ts";
+import { recordAudit } from "./audit-log.server.ts";
 import {
   clearUnneededBaseEmail,
   getCustomerRun,
   isAvailableCustomer,
   needsBaseEmail,
   reserveCustomerRun,
-} from "./generated-customers.server";
+} from "./generated-customers.server.ts";
 import {
   generatedCustomerTable as customers,
   generatedOrderTable as orders,
@@ -28,7 +30,8 @@ import {
   type orderLineItemSources,
   type OrderShippingLine,
   type orderShippingAddresses,
-} from "./schema";
+  restoreAddressList,
+} from "./schema.ts";
 
 export type GenerationJob = typeof jobs.$inferSelect;
 type Request =
@@ -57,6 +60,105 @@ export function isGenerationJobRunning(shop: string, runId: string) {
   return getGenerationJob(shop, runId)?.status === "running";
 }
 
+/** How long the inputs of a run are kept after it last ran. */
+export const inputRetentionMs = 30 * 24 * 60 * 60_000;
+
+/**
+ * Erases the inputs of runs that last ran too long ago, whatever their
+ * status. The rest of a run stays: the history, the deletion of what it made
+ * and, for a run still waiting, putting back the customers' addresses.
+ */
+export function eraseExpiredInputs(now = new Date()) {
+  db.transaction(
+    (tx) => {
+      const expired = tx
+        .select()
+        .from(jobs)
+        .where(
+          and(
+            lte(
+              sql`max(${jobs.queuedAt}, coalesce(${jobs.lastRunAt}, 0))`,
+              now.getTime() - inputRetentionMs,
+            ),
+            or(
+              isNotNull(jobs.baseEmail),
+              isNotNull(jobs.customAttributes),
+              isNotNull(jobs.note),
+              isNotNull(jobs.tags),
+              isNotNull(jobs.metafields),
+              isNotNull(jobs.sourceOrderId),
+              isNotNull(jobs.sourceCustomerId),
+              isNotNull(jobs.restoreAddress),
+            ),
+          ),
+        )
+        .all();
+      const shops = new Set<string>();
+      for (const job of expired) {
+        const inputs = !!(
+          job.customAttributes ||
+          job.note ||
+          job.tags ||
+          job.metafields
+        );
+        // Addresses already set back need no record. The others are still to
+        // be set back, or explain why that is impossible.
+        const restores = restoreAddressList(job.restoreAddress).filter(
+          ({ restored }) => !restored,
+        );
+        tx.update(jobs)
+          .set({
+            baseEmail: null,
+            baseEmailErased: job.baseEmailErased || !!job.baseEmail,
+            customAttributes: null,
+            note: null,
+            tags: null,
+            metafields: null,
+            customAttributesErased: job.customAttributesErased || inputs,
+            sourceOrderId: null,
+            sourceCustomerId: null,
+            restoreAddress: restores.length ? restores : null,
+          })
+          .where(jobKey(job.shop, job.runId))
+          .run();
+        if (inputs || job.baseEmail) shops.add(job.shop);
+      }
+      for (const shop of shops)
+        recordAudit({
+          shop,
+          actor: "system",
+          action: "erase",
+          dataType: "run_input",
+          at: now,
+        });
+    },
+    { behavior: "immediate" },
+  );
+}
+
+/**
+ * What a run without its inputs can still do: put back addresses and look up
+ * orders whose result is unknown. Neither uses the erased inputs.
+ */
+function hasOrderFollowUp(job: GenerationJob) {
+  return (
+    restoreAddressList(job.restoreAddress).some(
+      ({ addressId, restored }) => !!addressId && restored === false,
+    ) ||
+    !!db
+      .select({ position: orders.position })
+      .from(orders)
+      .where(
+        and(
+          eq(orders.shop, job.shop),
+          eq(orders.runId, job.runId),
+          eq(orders.status, "creating"),
+        ),
+      )
+      .get()
+  );
+}
+
 export function enqueueCustomerJob(
   shop: string,
   runId: string,
@@ -64,6 +166,8 @@ export function enqueueCustomerJob(
 ) {
   db.transaction(
     (tx) => {
+      // Running again would otherwise extend the time of expired inputs.
+      if (request.mode !== "generate") eraseExpiredInputs();
       const existing = tx.select().from(jobs).where(jobKey(shop, runId)).get();
       if (existing && existing.kind !== "customers") return;
       if (existing?.status === "pending" || existing?.status === "running")
@@ -162,6 +266,7 @@ export function enqueueOrderJob(
 ) {
   db.transaction(
     (tx) => {
+      if (request.mode !== "generate") eraseExpiredInputs();
       const existing = tx.select().from(jobs).where(jobKey(shop, runId)).get();
       const queued = {
         status: "pending" as const,
@@ -213,7 +318,12 @@ export function enqueueOrderJob(
         return;
       if (request.mode === "resume" && !existing.error) return;
       // Orders created without the erased inputs would differ from the rest.
-      if (request.mode === "resume" && existing.customAttributesErased) return;
+      if (
+        request.mode === "resume" &&
+        existing.customAttributesErased &&
+        !hasOrderFollowUp(existing)
+      )
+        return;
       if (
         request.mode === "reconcile" &&
         (existing.error ||
@@ -415,7 +525,7 @@ export function claimGenerationJob(excludedShops: string[] = []) {
       if (!job) return;
       return tx
         .update(jobs)
-        .set({ status: "running" })
+        .set({ status: "running", lastRunAt: new Date() })
         .where(jobKey(job.shop, job.runId))
         .returning()
         .get();
@@ -430,7 +540,7 @@ export function finishGenerationJob(
   error: GenerationJob["error"] = null,
 ) {
   db.update(jobs)
-    .set({ status, error })
+    .set({ status, error, lastRunAt: new Date() })
     .where(and(jobKey(job.shop, job.runId), eq(jobs.status, "running")))
     .run();
   if (job.kind === "customers") clearUnneededBaseEmail(job.shop, job.runId);

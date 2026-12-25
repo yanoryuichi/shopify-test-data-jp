@@ -32,13 +32,18 @@ import {
   customerRunIdSchema,
   maxCustomerCount,
 } from "../customer-generation";
+import { recordUserAudit } from "../db/audit-log.server";
 import {
   enqueueCustomerJob,
   getGenerationJob,
   type GenerationJob,
 } from "../db/generation-jobs.server";
 import { summarizeCustomerRun } from "../services/customer-generation.server";
-import { describeRunJob, getRunItems } from "../services/run-details.server";
+import {
+  describeRunJob,
+  holdsCustomerData,
+  getRunItems,
+} from "../services/run-details.server";
 import {
   RunConditionRows,
   emailSourceLabels,
@@ -57,7 +62,7 @@ export { headers } from "../app-page.server";
 export { AppPageErrorBoundary as ErrorBoundary } from "../components/app-page-error";
 
 export const loader = developmentStoreLoader(
-  async ({ request }, { admin, session }) => {
+  async ({ request }, { admin, session, sessionToken }) => {
     const requestedRunId = v.safeParse(
       customerRunIdSchema,
       new URL(request.url).searchParams.get("runId"),
@@ -69,14 +74,20 @@ export const loader = developmentStoreLoader(
       ? getGenerationJob(session.shop, result.runId)
       : null;
     // Names are read only once the run stopped, not on every poll.
+    const named = job?.status !== "pending" && job?.status !== "running";
     const items = result?.total
       ? await getRunItems(
-          job?.status !== "pending" && job?.status !== "running" ? admin : null,
+          named ? admin : null,
           session.shop,
           result.runId,
           "customers",
         )
       : [];
+    // The method of making emails only; never the address.
+    const conditions = describeRunJob(job);
+    // Also when polled: the IDs come from the app's own records.
+    if (holdsCustomerData(items, conditions))
+      recordUserAudit({ session, sessionToken }, "view", "customer");
     return data(
       {
         shop: session.shop,
@@ -90,8 +101,7 @@ export const loader = developmentStoreLoader(
               at: job.queuedAt.toISOString(),
             }
           : null,
-        // The method only; never the address.
-        conditions: describeRunJob(job),
+        conditions,
         items,
       },
       { headers: { "Cache-Control": "private, no-store" } },
@@ -100,7 +110,7 @@ export const loader = developmentStoreLoader(
 );
 
 export const action = developmentStoreAction(
-  async ({ request }, { admin, session }) => {
+  async ({ request }, { admin, session, sessionToken }) => {
     const form = await request.formData().catch((): null => null);
     const runId = v.safeParse(customerRunIdSchema, form?.get("runId"));
     const intent = form?.get("intent");
@@ -180,6 +190,12 @@ export const action = developmentStoreAction(
         { status: 404 },
       );
     }
+    recordUserAudit(
+      { session, sessionToken },
+      "generate",
+      "customer",
+      "accepted",
+    );
     const url = new URL(request.url);
     url.searchParams.set("runId", result.runId);
     return redirect(url.pathname + url.search, 303);
@@ -200,7 +216,7 @@ const jobMessages: Partial<
   customer_redacted:
     "顧客データの消去要求により処理を停止し、対象の顧客に関する記録を消去しました。",
   email_erased:
-    "アンインストールまたは顧客データの消去要求により受信先メールアドレスを消去したため、未作成・結果不明の顧客は処理を再開・照合できません。",
+    "保持期間（最終実行から30日）の経過、アンインストール、または顧客データの消去要求により受信先メールアドレスを消去したため、未作成・結果不明の顧客は処理を再開・照合できません。",
 };
 
 type LoaderData = ReturnType<typeof useLoaderData<typeof loader>>;

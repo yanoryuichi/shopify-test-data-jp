@@ -1,17 +1,17 @@
 import { and, eq } from "drizzle-orm";
 
-import db from "../db.server";
+import db from "../db.server.ts";
 import {
   clearUnneededBaseEmail,
   getCustomerRun,
-} from "./generated-customers.server";
-import { getOrderRun } from "./generated-orders.server";
-import { getProductRun } from "./generated-products.server";
+} from "./generated-customers.server.ts";
+import { getOrderRun } from "./generated-orders.server.ts";
+import { getProductRun } from "./generated-products.server.ts";
 import {
   generatedCustomerTable as customers,
   generatedOrderTable as orders,
   generatedProductTable as products,
-} from "./schema";
+} from "./schema.ts";
 
 export type CleanupKind = "customers" | "orders" | "products";
 

@@ -2,6 +2,7 @@ import "@shopify/shopify-app-react-router/adapters/node";
 import {
   ApiVersion,
   AppDistribution,
+  LogSeverity,
   shopifyApp,
 } from "@shopify/shopify-app-react-router/server";
 import { DrizzleSessionStorageSQLite } from "@shopify/shopify-app-session-storage-drizzle";
@@ -17,6 +18,8 @@ const config = {
   authPathPrefix: "/auth",
   sessionStorage: new DrizzleSessionStorageSQLite(db, sessionTable),
   distribution: AppDistribution.AppStore as const,
+  // The default also logs the store of every request.
+  logger: { level: LogSeverity.Warning },
   future: {
     expiringOfflineAccessTokens: true,
   },

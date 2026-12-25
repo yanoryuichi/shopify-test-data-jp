@@ -1,10 +1,12 @@
 import type { ActionFunctionArgs } from "react-router";
 import { updateSessionScope } from "../db/sessions.server";
+import { processDeliveryOnce } from "../db/webhook-deliveries.server";
 import { authenticate } from "../shopify.server";
 
 export const action = async ({ request }: ActionFunctionArgs) => {
-  const { payload, session, topic, shop } = await authenticate.webhook(request);
-  console.log(`Received ${topic} webhook for ${shop}`);
+  const { payload, session, topic, shop, webhookId } =
+    await authenticate.webhook(request);
+  console.log(`Received ${topic} webhook`);
 
   const current: unknown = payload.current;
   if (session) {
@@ -15,7 +17,9 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       return new Response(null, { status: 400 });
     }
 
-    updateSessionScope(shop, session.id, current.join(","));
+    processDeliveryOnce(webhookId, () =>
+      updateSessionScope(shop, session.id, current.join(",")),
+    );
   }
 
   return new Response();

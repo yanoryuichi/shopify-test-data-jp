@@ -1,5 +1,7 @@
 import type { ActionFunctionArgs } from "react-router";
+import { recordAudit } from "../db/audit-log.server";
 import { redactCustomer } from "../db/data-requests.server";
+import { processDeliveryOnce } from "../db/webhook-deliveries.server";
 import {
   customerRedactSchema,
   readComplianceWebhook,
@@ -7,13 +9,23 @@ import {
 } from "../services/compliance-webhooks.server";
 
 export const action = async ({ request }: ActionFunctionArgs) => {
-  const { shop, payload } = await readComplianceWebhook(
+  const { shop, webhookId, payload, at } = await readComplianceWebhook(
     request,
     customerRedactSchema,
   );
-  redactCustomer(
-    shop,
-    toCustomerIdentity(payload.customer, payload.orders_to_redact),
-  );
+  processDeliveryOnce(webhookId, () => {
+    redactCustomer(
+      shop,
+      toCustomerIdentity(payload.customer, payload.orders_to_redact),
+      at,
+    );
+    recordAudit({
+      shop,
+      actor: "shopify",
+      action: "erase",
+      dataType: "customer",
+      at,
+    });
+  });
   return new Response();
 };

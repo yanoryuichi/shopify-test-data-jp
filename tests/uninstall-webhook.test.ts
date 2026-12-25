@@ -65,6 +65,7 @@ async function uninstall(shop: string, triggeredAt?: string) {
     shop,
     session: undefined,
     topic: "APP_UNINSTALLED",
+    webhookId: randomUUID(),
     triggeredAt,
   } as unknown as Awaited<ReturnType<typeof authenticateWebhookOnly>>);
   const url = new URL("/webhooks/app/uninstalled", "https://app.example");

@@ -9,12 +9,12 @@ import {
   or,
 } from "drizzle-orm";
 
-import db from "../db.server";
+import db from "../db.server.ts";
 import {
   generatedCustomerTable as customers,
   generationJobTable as jobs,
   unavailableDeletionStatuses,
-} from "./schema";
+} from "./schema.ts";
 
 type Customer = typeof customers.$inferSelect;
 type Status = Customer["status"];
