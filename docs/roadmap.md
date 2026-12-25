@@ -332,6 +332,10 @@ MVP開発中は同じShopifyアプリ登録と開発ストアを使い、Fly.io�
 
 - [ ] Shopify App Storeの公開要件・配布方針の確認（[#91](https://github.com/yanoryuichi/shopify-test-data-jp/issues/91)）
 - [ ] Shopify App Store審査要件への適合性調査（[#92](https://github.com/yanoryuichi/shopify-test-data-jp/issues/92)）
+- [x] ストアドメイン手入力フォームの削除（[#111](https://github.com/yanoryuichi/shopify-test-data-jp/issues/111)）
+  - `/` の入力フォームとaction、不要になったエラー文言とSDKの `login` のexportを削除し、Shopify管理画面から開く案内に変更した。`/auth/login` は500の代わりに `/` へ転送する。
+  - 2026年12月25日に、`lint`・`typecheck`・`test`（166件、`--pool=threads` で実行）・`build`・`git diff --check` の通過を確認した。変更前後のビルドをダミーの認証情報で起動して応答を比較し、`/?shop=` から `/app` への転送、`/app` と `/auth/*`（`/auth/login` を除く）の認証前の応答、保存済みセッションでの `/app` の表示に、ステータスと転送先の違いがないことを確認した。
+  - 未検証: 実ストアでのインストール・再インストールと管理画面からの起動、ブラウザでの案内ページの見た目。実ストアでの動作は #99 で確認する。
 - [ ] 必須コンプライアンスWebhookの実装（[#93](https://github.com/yanoryuichi/shopify-test-data-jp/issues/93)）
 - [ ] 保護対象顧客データの審査対策（[#94](https://github.com/yanoryuichi/shopify-test-data-jp/issues/94)）
 - [ ] 本番運用環境の整備（[#95](https://github.com/yanoryuichi/shopify-test-data-jp/issues/95)）
