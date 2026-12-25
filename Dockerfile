@@ -8,6 +8,9 @@ COPY package.json package-lock.json ./
 RUN npm ci
 
 COPY . .
+# react-router.config.ts embeds the public host in the build to allow actions.
+ARG SHOPIFY_APP_URL
+RUN test -n "$SHOPIFY_APP_URL" || { echo "Set the SHOPIFY_APP_URL build argument to the public app URL." >&2; exit 1; }
 RUN npm run build
 RUN npm prune --omit=dev
 

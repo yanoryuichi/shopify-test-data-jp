@@ -3,6 +3,10 @@ app = "testdata-jp-mvp"
 primary_region = "nrt"
 kill_signal = "SIGTERM"
 
+# 公開URL。ビルドに埋め込まれるため、実行時のSecretと同じ値にする。
+[build.args]
+  SHOPIFY_APP_URL = "https://testdata-jp-mvp.fly.dev"
+
 [deploy]
   strategy = "rolling"
 

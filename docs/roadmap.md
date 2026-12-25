@@ -336,6 +336,14 @@ MVP開発中は同じShopifyアプリ登録と開発ストアを使い、Fly.io�
   - `/` の入力フォームとaction、不要になったエラー文言とSDKの `login` のexportを削除し、Shopify管理画面から開く案内に変更した。`/auth/login` は500の代わりに `/` へ転送する。
   - 2026年12月25日に、`lint`・`typecheck`・`test`（166件、`--pool=threads` で実行）・`build`・`git diff --check` の通過を確認した。変更前後のビルドをダミーの認証情報で起動して応答を比較し、`/?shop=` から `/app` への転送、`/app` と `/auth/*`（`/auth/login` を除く）の認証前の応答、保存済みセッションでの `/app` の表示に、ステータスと転送先の違いがないことを確認した。
   - 未検証: 実ストアでのインストール・再インストールと管理画面からの起動、ブラウザでの案内ページの見た目。実ストアでの動作は #99 で確認する。
+- [x] 依存パッケージの脆弱性調査と対策（[#108](https://github.com/yanoryuichi/shopify-test-data-jp/issues/108)）
+  - React Router一式を7.18.8、`@shopify/shopify-app-react-router` を4.0.8（`@shopify/shopify-api` は15.2.0）、セッション保存用パッケージを6.0.8、`cross-spawn` を7.1.2、`typescript-eslint` を8系に更新した。未使用のGraphQL Codegenの依存関係・スクリプト・設定を削除した。
+  - React Router 7.18.3以降はTLSを終端するプロキシの背後でactionが400になるため、`react-router.config.ts` で公開ホストを `allowedActionOrigins` に設定した。Dockerのビルドでは `SHOPIFY_APP_URL` を必須とした。
+  - Dependabotのバージョン更新を設定した。運用は[開発ガイド](development.md#依存パッケージの更新)を参照する。
+  - `npm audit` は44件（Critical 1、High 33、Moderate 10）から6件（すべてModerate）、`npm audit --omit=dev` は7件から2件になった。残りは `minimatch`（`@react-router/fs-routes` 経由。ビルド時に固定のパターンだけを処理）と、`drizzle-kit` が使う古い `esbuild`（影響する開発サーバー機能は未使用）に由来する。実際の影響がないため強制的な上書きはせず、上流の更新を待つ。
+  - 2026年12月25日に、`lint`・`typecheck`・`test`（166件、`--pool=threads` で実行）・`build`・`git diff --check` の通過を確認した。ダミーの認証情報で本番サーバーと開発サーバーを起動し、プロキシ相当のリクエストで、公開ホストからのactionが認証処理まで届き（401）、外部のOriginからのactionが400で拒否されることを確認した。
+  - ユーザーが `npm run dev:wsl` で起動し、Shopify管理画面から商品を生成・削除できることを確認した。
+  - 未検証: Dockerイメージのビルド、Fly.ioでの動作、Dependabotによる実際のPR作成。
 - [ ] 必須コンプライアンスWebhookの実装（[#93](https://github.com/yanoryuichi/shopify-test-data-jp/issues/93)）
 - [ ] 保護対象顧客データの審査対策（[#94](https://github.com/yanoryuichi/shopify-test-data-jp/issues/94)）
 - [ ] 本番運用環境の整備（[#95](https://github.com/yanoryuichi/shopify-test-data-jp/issues/95)）

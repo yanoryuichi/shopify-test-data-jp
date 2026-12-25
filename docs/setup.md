@@ -77,11 +77,13 @@ DBにはアクセストークンが保存されます。`data/` はGitの管理�
 |---|---|---|---|
 | `SHOPIFY_API_KEY` | アプリのClient ID | CLIが設定 | 必須 |
 | `SHOPIFY_API_SECRET` | アプリのClient secret（秘密情報） | CLIが設定 | 必須 |
-| `SHOPIFY_APP_URL` | アプリの公開URL | CLIが設定 | 必須 |
+| `SHOPIFY_APP_URL` | アプリの公開URL | CLIが設定 | 必須。ビルド時と起動時の両方 |
 | `SCOPES` | アクセススコープ（カンマ区切り） | CLIが設定 | 任意。スコープはアプリ設定で管理 |
 | `SQLITE_DB_PATH` | SQLiteファイルの保存先 | 任意。既定は `data/app.sqlite` | 任意。Dockerイメージでは `/data/app.sqlite` |
 | `SHOP_CUSTOM_DOMAIN` | 独自のストアドメインの許可 | 通常は不要 | 通常は不要 |
 | `PORT` | 待ち受けポート | CLIが設定 | 任意。既定は3000 |
+
+`SHOPIFY_APP_URL` のホストは、`react-router.config.ts` の `allowedActionOrigins` としてビルドに埋め込まれます。公開用のビルドでは `SHOPIFY_APP_URL=https://<公開ホスト> npm run build` のように指定してください。Dockerでは `--build-arg SHOPIFY_APP_URL=https://<公開ホスト>` で渡し、未指定の場合はビルドが失敗します。品質チェックだけが目的のビルドでは不要です。
 
 Client secretをファイルに書いてコミットしたり、IssueやPRに貼り付けたりしないでください。
 
@@ -106,7 +108,7 @@ WSL1などで `npm test` のワーカーが起動しない場合は、`npm test 
 | `shopify.app.flyio.toml` | 作者のFly.io環境用のアプリ設定 | そのままでは使用できない |
 | `fly.toml` | 作者のFly.ioアプリの構成 | そのままでは使用できない |
 
-`npm run deploy:shopify` と `npm run deploy:flyio` は作者の環境が対象です。自分のFly.io環境に公開する場合は、`fly.toml` の `app`、`shopify.app.flyio.toml` の `client_id`、`application_url`、`redirect_urls` を自分の値に変更してください。手順は[開発ガイド](development.md#flyio-mvp検証環境)が参考になりますが、第三者の環境でのデプロイは未検証です。
+`npm run deploy:shopify` と `npm run deploy:flyio` は作者の環境が対象です。自分のFly.io環境に公開する場合は、`fly.toml` の `app` と `[build.args]` の `SHOPIFY_APP_URL`、`shopify.app.flyio.toml` の `client_id`、`application_url`、`redirect_urls` を自分の値に変更してください。手順は[開発ガイド](development.md#flyio-mvp検証環境)が参考になりますが、第三者の環境でのデプロイは未検証です。
 
 ## うまくいかないとき
 
@@ -117,4 +119,5 @@ WSL1などで `npm test` のワーカーが起動しない場合は、`npm test 
 | 顧客データへのアクセスが拒否される | [手順2](#2-保護対象顧客データへのアクセスを設定する)の設定を保存したか確認する |
 | 生成・削除が拒否される | 対象が開発ストアか確認する |
 | WSL1でトンネルの起動に失敗する | `npm run dev:wsl` を使う。[詳細](development.md#wsl1のトンネル問題) |
+| 画面は表示されるが、生成・削除などの操作がHTTP 400で失敗する | ビルド時の `SHOPIFY_APP_URL` が公開URLと一致しているか確認する |
 | 再起動後に画面がHTTP 530になる | CLIの `Ready` 表示を待ち、管理画面のアプリ一覧から開き直す |
