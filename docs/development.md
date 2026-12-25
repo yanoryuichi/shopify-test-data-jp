@@ -65,7 +65,7 @@ Shopify側の設定リリースとFly.ioへのアプリのデプロイは別の�
 | `npm run deploy:shopify` | `shopify app deploy --config development` | Shopifyのアプリ設定（URL、スコープ、Webhook）を `shopify.app.development.toml` からリリース |
 | `npm run deploy:flyio` | `fly deploy --config fly.development.toml --remote-only --ha=false` | Fly.io上のアプリのコード |
 
-- Shopify側へのリリースは必ず `npm run deploy:shopify` を使う。`--config` を指定しない `shopify app deploy` は、`shopify.app.toml` がないため通常は失敗するが、`npm run config:use` で切り替えた設定があると、その設定がリリースされ得る。
+- Shopify側へのリリースは必ず `npm run deploy:shopify` を使う。`--config` を指定しない `shopify app deploy` は、`shopify.app.toml` がないため通常は失敗するが、`npm run config:use` で切り替えた設定があると、その設定がリリースされ得る。[設定の明示は必須](production.md#環境の構成)とする。
 - `deploy:shopify` の前に `shopify app config validate --config development` を実行し、対象のアプリと設定を確認する。デプロイ時に表示される変更の要約も確認してから承認する。
 - スコープやWebhookを変更するときは、`shopify.app.local.toml`・`shopify.app.development.toml`・`shopify.app.production.toml.example` のすべてに反映し（一致をテストで確認している）、`shopify app config validate --config local` と `shopify app config validate --config development` で検証する。URL関連の値と `automatically_update_urls_on_dev` は環境ごとに異なるため揃えない。
 - 同じアプリと開発ストアを共用するため、ローカルの開発プレビューが有効な間は、開発ストアではFly.io版ではなくプレビューが表示される。
@@ -124,7 +124,7 @@ Fly.ioでは `fly ssh console -a <アプリ名>` で接続し、`/app` で実行
 4. 提供先がストア所有者本人であることを、認証済みのShopify管理画面での確認や、確認済みの連絡先への問い合わせで確かめる。要求への返信やメールの署名だけで判断しない。
    - 確認できた場合は、JSONを暗号化したファイルで直接提供し、パスワードは別の経路で伝える。Webhookの応答、GitHub、AIサービス、通常のログには載せない。保持データがない場合もその旨を回答する。
    - 確認できない場合はデータを提供しない。別の連絡先で確認を続け、`answerBy` の7日前になっても確認できなければ、Shopify Supportに確認方法を相談する。経緯は、個人データを含めずに非公開の記録に残す。
-5. `complete` を実行し、手元に保存した抽出データと、端末の履歴・一時ファイルに残った出力を削除する。
+5. `complete` を実行し、手元に保存した抽出データと、端末の履歴・一時ファイルに残った出力を削除する。完了した日時・ストア・要求IDを、[運営者の記録](production.md#運営者の記録)に残す。DBをバックアップから復元したときに、完了をやり直すために使う。
 
 `erased without answer` は、期限までに回答がなく消去した要求を示す。[データの特定範囲と制約](architecture.md#コンプライアンスwebhook)も確認する。メールアドレスだけの要求では登録した既存顧客を特定できないため、必要ならストア所有者に顧客IDを確認する。対応の記録は、完了から90日で消去される。漏えいやその疑いがある場合は[インシデント対応](protected-customer-data.md#インシデント対応)に従う。
 

@@ -371,9 +371,10 @@ MVP開発中は同じShopifyアプリ登録と開発ストアを使い、Fly.io�
   - 未検証: Machine停止中の期限管理、バックアップと復元（#95）、Shopifyからの実際の配信と実ストアでの監査ログ、DockerイメージとFly.ioでの動作、ブラウザでの消去後の画面（#99）、Dev Dashboardの実際の設問（#100）。
 - [x] 本番運用環境の整備（[#95](https://github.com/yanoryuichi/shopify-test-data-jp/issues/95)）
   - 範囲を、設定ファイルのひな形と運用手順の整備に変更した。**公開用環境の構築・デプロイ・検証は公開申請前に延期し、行っていない。** 手順と申請前チェックリストは[公開用環境の構築と運用](production.md)に記載した。
-  - 設定ファイルを環境ごとの名前（`shopify.app.local.toml`・`shopify.app.development.toml`・`fly.development.toml`）に変更し、公開用のアプリ設定・Fly.ioの構成・デプロイワークフローのひな形を追加した。環境の指定を忘れたコマンドが既定の設定で動くことを防ぐため、`shopify.app.toml` と `fly.toml` は置かない。
+  - 設定ファイルを環境ごとの名前（`shopify.app.local.toml`・`shopify.app.development.toml`・`fly.development.toml`）に変更し、公開用のアプリ設定・Fly.ioの構成・デプロイワークフローのひな形を追加した。環境の指定を忘れたコマンドが既定の設定で動くことを減らすため、`shopify.app.toml` と `fly.toml` は置かない。
   - 期限切れデータの消去の成功・失敗をログに出力するようにした。失敗時は1分後に再試行し、成功するまでジョブを処理しない。
   - 受信できなかった `app/uninstalled`・`shop/redact` の消去を再実行するCLI（`npm run replay-erasure`）を追加した。
+  - PRレビューを受けて、消去の再実行時に期限切れのデータも消去し、復元時に運営者による開示の完了と消去もやり直す手順を加え、設定の明示を必須の運用ルールとした。
   - ブラウザに配信するJavaScriptに含まれるパッケージ（7件、すべてMIT License）の著作権表示とライセンスを、`/third-party-licenses.txt` で配信するようにした。
   - 2026年12月25日に、`lint`・`typecheck`・`test`（273件、`--pool=threads` で実行）・`build`・`git diff --check`、3環境のアプリ設定とFly.ioの構成の検証（公開用は仮の値を入れた複製で実施）を確認した。一時DBで、新規構築、バックアップ、復元、期限切れの消去、消去の再実行を確認した。Dockerイメージをローカルでビルドし、起動、ヘルスチェック、運営者用CLIを確認した。
   - 現行のFly.io環境は読み取りだけで確認した。Volumeは暗号化され、定期スナップショットは無効で、スナップショットはない。Machineは1台で、自動停止していた。環境への変更は行っていない。

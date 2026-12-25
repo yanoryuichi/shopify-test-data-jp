@@ -827,6 +827,30 @@ test(
         action: "erase",
         dataType: "shop",
       });
+
+      // Uninstalled so long ago that everything is to be erased at once: no
+      // worker may be running.
+      const expired = "expired.myshopify.com";
+      const generated = file.prepare(
+        "insert into generated_product (shop, runId, createdAt, status) values (?, 'run', ?, 'completed')",
+      );
+      for (const name of [expired, otherShop])
+        generated.run(name, ago(40 * day).getTime());
+      await replay("app/uninstalled", expired, ago(29 * day).toISOString());
+      expect(
+        file.prepare("select shop from generated_product").pluck().all(),
+      ).toEqual([otherShop]);
+      expect(
+        file.prepare("select shop from shop_uninstall").pluck().all(),
+      ).not.toContain(expired);
+      // The record of the command stays, without the name of the store.
+      expect(
+        file
+          .prepare(
+            "select shop, dataType from audit_log where actor = 'operator'",
+          )
+          .all(),
+      ).toContainEqual({ shop: null, dataType: "run_input" });
       file.close();
     } finally {
       rmSync(directory, { recursive: true });
