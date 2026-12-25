@@ -1179,3 +1179,49 @@ test("the first uninstall after a request limits it, whatever the order", async 
   await redact(1, [], { at: ago(10 * hour) });
   expect(getCustomerRun(shop, between)).toHaveLength(1);
 });
+
+test("a late request ends at its own time, not at a later uninstall", async () => {
+  // Uninstalled 100 hours ago and erased; no record of it is left.
+  await deliver("app/uninstalled", {}, { at: ago(100 * hour) });
+  await deliver("shop/redact", {}, { at: ago(52 * hour) });
+  expect(uninstallCount()).toBe(0);
+  // Used again, uninstalled 10 hours ago and in use once more.
+  const between = orderRun([{ customer: 1, order: 101 }]);
+  setJob(between, { queuedAt: ago(20 * hour) });
+  db.update(orders)
+    .set({ attemptedAt: ago(20 * hour) })
+    .run();
+  const generated = recordedAt(customerRun([1]), ago(20 * hour));
+  await deliver("app/uninstalled", {}, { at: ago(10 * hour) });
+  addSession(shop, ago(9 * hour));
+  registerTestCustomer(shop, customerGid(1));
+  const recent = customerRun([1]);
+  expect(uninstallCount()).toBe(1);
+
+  const late = { at: ago(101 * hour) };
+  await requestData(1, [101], 1, late);
+  expect(requestOf("1")).toMatchObject({ customerId: null, orderIds: null });
+  expect(JSON.stringify(getDataRequestAnswer(shop, "1"))).not.toContain("gid:");
+  await redact(1, [101], late);
+  expect(getOrderRun(shop, between)).toHaveLength(1);
+  expect(getCustomerRun(shop, generated)).toHaveLength(1);
+  expect(getCustomerRun(shop, recent)).toHaveLength(1);
+  expect(getTestCustomerIds(shop)).toEqual([customerGid(1)]);
+
+  // Within a day the uninstall still limits a request made before it.
+  const before = { at: ago(11 * hour) };
+  await requestData(1, [101], 2, before);
+  expect(getDataRequestAnswer(shop, "2")?.data).toMatchObject({
+    registrations: [],
+    generatedCustomers: [{ runId: generated }],
+    generatedOrders: [{ runId: between }],
+  });
+  await redact(1, [101], before);
+  expect(getOrderRun(shop, between)).toEqual([]);
+  expect(getCustomerRun(shop, generated)).toEqual([]);
+  expect(getCustomerRun(shop, recent)).toHaveLength(1);
+  // A new request concerns everything.
+  await redact(1);
+  expect(getCustomerRun(shop, recent)).toEqual([]);
+  expect(getTestCustomerIds(shop)).toEqual([]);
+});

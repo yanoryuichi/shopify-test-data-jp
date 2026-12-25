@@ -66,16 +66,15 @@ const readRequestData = (request: DataRequest) =>
 
 /**
  * Up to when recorded data has to do with a request; null for all of it. What
- * was recorded after a reinstall does not. The uninstall in between may not
- * be recorded any more, or its notice was missed. That is only so for a
- * request much older than Shopify's retries, which ends at its own time.
+ * was recorded after a reinstall does not. A request much older than
+ * Shopify's retries ends at its own time: the uninstall that followed it may
+ * not be recorded any more, and a recorded one may be of a later use.
  */
 function getDataLimit(shop: string, requestedAt: Date, now: Date) {
+  if (now.getTime() - requestedAt.getTime() > lateRequestMs) return requestedAt;
   const uninstalledAt = getShopUninstalls(shop).find((at) => at >= requestedAt);
-  if (uninstalledAt && wasReinstalled(shop, uninstalledAt))
-    return uninstalledAt;
-  return now.getTime() - requestedAt.getTime() > lateRequestMs
-    ? requestedAt
+  return uninstalledAt && wasReinstalled(shop, uninstalledAt)
+    ? uninstalledAt
     : null;
 }
 
