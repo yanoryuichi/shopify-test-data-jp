@@ -1,0 +1,41 @@
+# 公開用のFly.ioの構成のひな形。公開用環境は未構築で、flyctlはこのファイルを読み込まない。
+# 使うときは fly.production.toml にコピーし、REPLACE_ で始まる値を置き換える
+# （docs/production.md）。常時稼働のため、開発用より費用がかかる。
+app = "REPLACE_WITH_PRODUCTION_APP"
+primary_region = "nrt"
+kill_signal = "SIGTERM"
+
+# 公開URL。ビルドに埋め込まれるため、実行時のSecretと同じ値にする。
+[build.args]
+  SHOPIFY_APP_URL = "https://REPLACE_WITH_PRODUCTION_HOST"
+
+[deploy]
+  strategy = "rolling"
+
+[[mounts]]
+  source = "app_data"
+  destination = "/data"
+  initial_size = "1gb"
+  # 1日1回、保持は1日。新しく作るVolumeにだけ適用される。既存のVolumeは
+  # fly volumes update で変更し、取得済みのスナップショットの保持期間は変わらない。
+  scheduled_snapshots = true
+  snapshot_retention = 1
+
+[http_service]
+  internal_port = 3000
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  # 期限切れデータの消去を1時間ごとに実行するため、1台を常時稼働させる。
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "10s"
+    interval = "30s"
+    method = "GET"
+    timeout = "5s"
+    path = "/healthz"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

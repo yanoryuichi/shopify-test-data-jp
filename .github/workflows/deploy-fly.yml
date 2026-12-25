@@ -1,4 +1,4 @@
-name: Deploy to Fly.io
+name: Deploy to Fly.io (development)
 
 on:
   workflow_dispatch:
@@ -27,6 +27,6 @@ jobs:
           version: '0.5.27'
 
       - name: Deploy to Fly.io
-        run: flyctl deploy --remote-only --ha=false
+        run: flyctl deploy --config fly.development.toml --remote-only --ha=false
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}

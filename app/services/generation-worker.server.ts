@@ -8,6 +8,7 @@ import {
   recoverRunningJobs,
 } from "../db/generation-jobs.server";
 import { eraseExpiredData } from "../db/retention.server";
+import { logServerError } from "../server-log.server";
 import { unauthenticated } from "../shopify.server";
 import {
   CustomerGenerationThrottled,
@@ -118,6 +119,19 @@ async function processJob(job: GenerationJob) {
   }
 }
 
+/** The operator checks these lines (docs/production.md). They hold no data. */
+function eraseExpiredDataLogged() {
+  try {
+    eraseExpiredData();
+  } catch (error) {
+    console.error("Expired data erasure failed.");
+    logServerError(error);
+    return false;
+  }
+  console.log("Expired data erasure succeeded.");
+  return true;
+}
+
 declare global {
   // eslint-disable-next-line no-var
   var generationWorkerStarted: boolean | undefined;
@@ -137,7 +151,11 @@ export function startGenerationWorker() {
         recovered = true;
       }
       if (Date.now() >= nextErasure) {
-        eraseExpiredData();
+        if (!eraseExpiredDataLogged()) {
+          // No job may use inputs that should have been erased.
+          delay = 60_000;
+          return;
+        }
         nextErasure = Date.now() + 60 * 60_000;
       }
       if (await processNextGenerationJob()) delay = 0;

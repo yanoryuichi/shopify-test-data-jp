@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AdminApiContext } from "@shopify/shopify-app-react-router/server";
+import Database from "better-sqlite3";
 import { and, eq, sql } from "drizzle-orm";
 import type { ActionFunctionArgs } from "react-router";
 import { afterAll, beforeEach, expect, test, vi } from "vitest";
@@ -250,9 +251,21 @@ const sessionCount = (inShop: string) =>
 const positions = (rows: { position: number }[]) =>
   rows.map(({ position }) => position);
 
-test("both app configurations subscribe to the compliance topics", () => {
-  for (const file of ["shopify.app.toml", "shopify.app.flyio.toml"]) {
+test("all app configurations subscribe to the compliance topics", () => {
+  // What must not differ between the environments.
+  const shared = (config: string) =>
+    /\[access_scopes\][^]*?(?=\n\[auth\])/
+      .exec(config)?.[0]
+      .replace(/#.*|\s/g, "");
+  const development = readFileSync("shopify.app.development.toml", "utf8");
+  for (const file of [
+    "shopify.app.local.toml",
+    "shopify.app.development.toml",
+    "shopify.app.production.toml.example",
+  ]) {
     const config = readFileSync(file, "utf8");
+    expect(shared(config)).toBeTruthy();
+    expect(shared(config)).toBe(shared(development));
     for (const topic of [
       "customers/data_request",
       "customers/redact",
@@ -768,6 +781,36 @@ test("the operator's commands run from source", () => {
     expect(run("scripts/data-requests.ts", "list")).toContain("index");
     expect(run("scripts/audit-log.ts", "30")).toContain("index");
     expect(() => run("scripts/audit-log.ts", "91")).toThrow();
+
+    const replay = (...args: string[]) =>
+      run("scripts/replay-erasure.ts", ...args);
+    const at = ago(hour).toISOString();
+    const file = new Database(join(directory, "app.sqlite"));
+    const insert = file.prepare(
+      "insert into test_customer (shop, customerId, registeredAt) values (?, ?, ?)",
+    );
+    for (const name of [shop, otherShop])
+      insert.run(name, customerGid(1), ago(day).getTime());
+    const registered = () =>
+      file.prepare("select shop from test_customer").pluck().all();
+    // Without a time zone, in the future, or for something else.
+    for (const args of [
+      ["app/uninstalled", shop, at.slice(0, -1)],
+      ["shop/redact", shop, new Date(Date.now() + hour).toISOString()],
+      ["customers/redact", shop, at],
+      ["app/uninstalled", "example.com", at],
+      [],
+    ])
+      expect(() => replay(...args)).toThrow();
+    expect(registered()).toHaveLength(2);
+    replay("app/uninstalled", shop, at);
+    expect(registered()).toEqual([otherShop]);
+    replay("shop/redact", shop, at);
+    expect(registered()).toEqual([otherShop]);
+    expect(
+      file.prepare("select actor, action, dataType from audit_log").all(),
+    ).toContainEqual({ actor: "operator", action: "erase", dataType: "shop" });
+    file.close();
   } finally {
     rmSync(directory, { recursive: true });
   }

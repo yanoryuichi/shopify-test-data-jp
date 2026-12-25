@@ -33,3 +33,5 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 ## npmパッケージ
 
 依存パッケージはこのリポジトリに含まれず、`npm ci` で各配布元から取得します。各パッケージには、それぞれのライセンスが適用されます。一覧は `package-lock.json`、ライセンスの全文は各パッケージを参照してください。
+
+ビルドしたアプリがブラウザに配信するJavaScriptには、一部のパッケージのコードが含まれます。その著作権表示とライセンスは、ビルド時に `third-party-licenses.txt` にまとめて一緒に配信します。
