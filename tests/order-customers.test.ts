@@ -20,6 +20,7 @@ import {
   normalCustomerPagesMax,
 } from "../app/routes/app.orders_.customers";
 import { authenticate } from "../app/shopify.server";
+import { developmentStoreAdmin } from "./development-store";
 
 const sqlite = vi.hoisted(() => ({ close: () => {} }));
 vi.mock("../app/shopify.server", () => ({
@@ -52,7 +53,7 @@ function setup() {
   const shop = `${randomUUID()}.myshopify.com`;
   const graphql = vi.fn<AdminApiContext["graphql"]>();
   const context = {
-    admin: { graphql } as unknown as AdminApiContext,
+    admin: developmentStoreAdmin({ graphql } as unknown as AdminApiContext),
     session: { shop, isOnline: false },
   };
   return {

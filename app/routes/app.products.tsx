@@ -4,12 +4,10 @@ import {
   Form,
   data,
   redirect,
-  useActionData,
   useLoaderData,
   useNavigation,
   useRevalidator,
   useSubmit,
-  type LoaderFunctionArgs,
 } from "react-router";
 import * as v from "valibot";
 
@@ -40,9 +38,13 @@ import { adminUrl, runState } from "../run-status";
 import { summarizeProductRun } from "../services/product-generation.server";
 import { getProductGenerationCurrency } from "../services/shopify/product-write.server";
 import { authenticate } from "../shopify.server";
-import { developmentStoreAction } from "../store-write-action.server";
+import {
+  developmentStoreAction,
+  developmentStoreLoader,
+} from "../development-store-access.server";
 import { AppPage } from "../components/app-page";
 import { pageIcon } from "../app-pages";
+import { useStoreActionData } from "../use-store-response";
 
 export { headers } from "../app-page.server";
 export { AppPageErrorBoundary as ErrorBoundary } from "../components/app-page-error";
@@ -60,50 +62,51 @@ async function readCurrency(admin: AdminContext["admin"]) {
   }
 }
 
-export async function loader({ request }: LoaderFunctionArgs) {
-  const { admin, session } = await authenticate.admin(request);
-  const requestedRunId = v.safeParse(
-    customerRunIdSchema,
-    new URL(request.url).searchParams.get("runId"),
-  );
-  const job = requestedRunId.success
-    ? getGenerationJob(session.shop, requestedRunId.output)
-    : undefined;
-  const result =
-    job?.kind === "products"
-      ? summarizeProductRun(session.shop, job.runId)
-      : null;
-  const active = job?.status === "pending" || job?.status === "running";
-  // Names are read only once the run stopped, not on every poll.
-  const items = result?.total
-    ? await getRunItems(
-        active ? null : admin,
-        session.shop,
-        result.runId,
-        "products",
-      )
-    : [];
-  const conditions = describeRunJob(job);
-  return data(
-    {
-      shop: session.shop,
-      runId: randomUUID(),
-      currencyCode: await readCurrency(admin),
-      result: result?.total ? result : null,
-      job:
-        job && result
-          ? {
-              status: job.status,
-              error: job.error,
-              at: job.queuedAt.toISOString(),
-            }
-          : null,
-      conditions: conditions?.kind === "products" ? conditions : null,
-      items,
-    },
-    { headers: { "Cache-Control": "private, no-store" } },
-  );
-}
+export const loader = developmentStoreLoader(
+  async ({ request }, { admin, session }) => {
+    const requestedRunId = v.safeParse(
+      customerRunIdSchema,
+      new URL(request.url).searchParams.get("runId"),
+    );
+    const job = requestedRunId.success
+      ? getGenerationJob(session.shop, requestedRunId.output)
+      : undefined;
+    const result =
+      job?.kind === "products"
+        ? summarizeProductRun(session.shop, job.runId)
+        : null;
+    const active = job?.status === "pending" || job?.status === "running";
+    // Names are read only once the run stopped, not on every poll.
+    const items = result?.total
+      ? await getRunItems(
+          active ? null : admin,
+          session.shop,
+          result.runId,
+          "products",
+        )
+      : [];
+    const conditions = describeRunJob(job);
+    return data(
+      {
+        shop: session.shop,
+        runId: randomUUID(),
+        currencyCode: await readCurrency(admin),
+        result: result?.total ? result : null,
+        job:
+          job && result
+            ? {
+                status: job.status,
+                error: job.error,
+                at: job.queuedAt.toISOString(),
+              }
+            : null,
+        conditions: conditions?.kind === "products" ? conditions : null,
+        items,
+      },
+      { headers: { "Cache-Control": "private, no-store" } },
+    );
+  },
+);
 
 const accessMessage =
   "商品の作成に必要なアクセス権限を確認できませんでした。アプリを開き直し、権限を承認してください。";
@@ -535,7 +538,7 @@ function ProductRun({
 export default function Products() {
   const { shop, runId, currencyCode, result, job, items, conditions } =
     useLoaderData<typeof loader>();
-  const message = useActionData<{ message: string }>()?.message;
+  const message = useStoreActionData<{ message: string }>()?.message;
   const navigation = useNavigation();
   const { state: revalidationState, revalidate } = useRevalidator();
   const active = job?.status === "pending" || job?.status === "running";

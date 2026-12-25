@@ -1,11 +1,9 @@
-import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
+import type { HeadersFunction } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 
-import { authenticate } from "./shopify.server";
+import { developmentStoreLoader } from "./development-store-access.server";
 
-export async function loader({ request }: LoaderFunctionArgs) {
-  await authenticate.admin(request);
-  return null;
-}
+/** The loader of a page that shows no data of its own. */
+export const loader = developmentStoreLoader(() => null);
 
 export const headers: HeadersFunction = (args) => boundary.headers(args);

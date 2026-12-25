@@ -43,6 +43,7 @@ import {
 } from "../app/services/generated-data-cleanup.server";
 import { getGenerationHistory } from "../app/services/generation-history.server";
 import { authenticate } from "../app/shopify.server";
+import { developmentStoreAdmin } from "./development-store";
 
 const sqlite = vi.hoisted(() => ({ close: () => {} }));
 vi.mock("../app/shopify.server", () => ({ authenticate: { admin: vi.fn() } }));
@@ -73,9 +74,10 @@ const orderId = (number: number) => `gid://shopify/Order/${number}`;
 function setup(name: string, kind: CleanupKind, runId = randomUUID()) {
   const shop = `${name}.myshopify.com`;
   const graphql = vi.fn<AdminApiContext["graphql"]>();
-  const setAuth = () =>
+  const admin = { graphql } as unknown as AdminApiContext;
+  const setAuth = (signedIn = admin) =>
     vi.mocked(authenticate.admin).mockResolvedValueOnce({
-      admin: { graphql },
+      admin: signedIn,
       session: { shop },
     } as unknown as Awaited<ReturnType<typeof authenticate.admin>>);
   const url = new URL(
@@ -87,7 +89,7 @@ function setup(name: string, kind: CleanupKind, runId = randomUUID()) {
     graphql,
     runId,
     async render() {
-      setAuth();
+      setAuth(developmentStoreAdmin(admin));
       const handler = createStaticHandler([
         { path: url.pathname, Component: Cleanup, loader },
       ]);
@@ -103,7 +105,7 @@ function setup(name: string, kind: CleanupKind, runId = randomUUID()) {
       );
     },
     async load() {
-      setAuth();
+      setAuth(developmentStoreAdmin(admin));
       return loader({ request: new Request(url) } as LoaderFunctionArgs);
     },
     async submit(

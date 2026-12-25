@@ -1,13 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  data,
-  useActionData,
-  useFetcher,
-  useLoaderData,
-  useNavigation,
-  useSubmit,
-  type LoaderFunctionArgs,
-} from "react-router";
+import { data, useLoaderData, useNavigation, useSubmit } from "react-router";
 import * as v from "valibot";
 
 import { pageIcon } from "../app-pages";
@@ -25,38 +17,47 @@ import { customerKindLabels, registrationNotice } from "../order-customers";
 import { adminUrl, formatRunTime } from "../run-status";
 import { readResourceLabels } from "../services/shopify/resource-labels.server";
 import { storeCustomerExists } from "../services/shopify/store-customers.server";
-import { authenticate } from "../shopify.server";
-import { developmentStoreAction } from "../store-write-action.server";
+import {
+  developmentStoreAction,
+  developmentStoreLoader,
+} from "../development-store-access.server";
+import { revalidateAfterOwnSubmissions } from "../revalidation";
 import type { action as searchAction } from "./app.test-customers_.search";
+import { useStoreActionData, useStoreFetcher } from "../use-store-response";
 
 export { headers } from "../app-page.server";
 export { AppPageErrorBoundary as ErrorBoundary } from "../components/app-page-error";
 
+export const shouldRevalidate = revalidateAfterOwnSubmissions(
+  "/app/test-customers",
+);
+
 const customerIdSchema = v.pipe(v.string(), v.regex(customerGidPattern));
 const noStore = { "Cache-Control": "private, no-store" };
 
-export async function loader({ request }: LoaderFunctionArgs) {
-  const { admin, session } = await authenticate.admin(request);
-  const registrations = getTestCustomers(session.shop);
-  // Names are read from Shopify for display and never stored.
-  const labels = await readResourceLabels(
-    admin,
-    "customers",
-    registrations.map(({ id }) => id),
-  );
-  return data(
-    {
-      shop: session.shop,
-      customers: registrations.map(({ id, registeredAt }) => ({
-        id,
-        registeredAt: registeredAt.toISOString(),
-        name: labels.get(id)?.name ?? null,
-        email: labels.get(id)?.email ?? null,
-      })),
-    },
-    { headers: noStore },
-  );
-}
+export const loader = developmentStoreLoader(
+  async (_args, { admin, session }) => {
+    const registrations = getTestCustomers(session.shop);
+    // Names are read from Shopify for display and never stored.
+    const labels = await readResourceLabels(
+      admin,
+      "customers",
+      registrations.map(({ id }) => id),
+    );
+    return data(
+      {
+        shop: session.shop,
+        customers: registrations.map(({ id, registeredAt }) => ({
+          id,
+          registeredAt: registeredAt.toISOString(),
+          name: labels.get(id)?.name ?? null,
+          email: labels.get(id)?.email ?? null,
+        })),
+      },
+      { headers: noStore },
+    );
+  },
+);
 
 type ActionResult = { message: string; tone: "success" | "critical" };
 
@@ -140,10 +141,10 @@ function CustomerName({ id, name }: { id: string; name: string | null }) {
 
 export default function TestCustomers() {
   const { shop, customers } = useLoaderData<typeof loader>();
-  const actionData = useActionData<ActionResult>();
+  const actionData = useStoreActionData<ActionResult>();
   const busy = useNavigation().state !== "idle";
   const submit = useSubmit();
-  const search = useFetcher<typeof searchAction>();
+  const search = useStoreFetcher<typeof searchAction>();
   const searching = search.state !== "idle";
   const [term, setTerm] = useState("");
   const [candidate, setCandidate] = useState<{

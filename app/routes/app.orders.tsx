@@ -4,13 +4,10 @@ import {
   Form,
   data,
   redirect,
-  useActionData,
-  useFetcher,
   useLoaderData,
   useNavigation,
   useRevalidator,
   useSubmit,
-  type LoaderFunctionArgs,
 } from "react-router";
 import * as v from "valibot";
 
@@ -118,15 +115,21 @@ import {
   shippingMethodIdSchema,
   type ShippingMethod,
 } from "../services/shopify/shipping-methods.server";
-import { authenticate } from "../shopify.server";
-import { developmentStoreAction } from "../store-write-action.server";
+import {
+  developmentStoreAction,
+  developmentStoreLoader,
+} from "../development-store-access.server";
 import type { loader as shippingLoader } from "./app.orders_.shipping";
 import type { action as sourceSearchAction } from "./app.orders_.source";
 import { AppPage } from "../components/app-page";
 import { pageIcon } from "../app-pages";
+import { revalidateAfterOwnSubmissions } from "../revalidation";
+import { useStoreActionData, useStoreFetcher } from "../use-store-response";
 
 export { headers } from "../app-page.server";
 export { AppPageErrorBoundary as ErrorBoundary } from "../components/app-page-error";
+
+export const shouldRevalidate = revalidateAfterOwnSubmissions("/app/orders");
 
 const orderCounts = ["1", "2", "3", "4", "5"] as const;
 const countSchema = v.pipe(v.picklist(orderCounts), v.transform(Number));
@@ -154,47 +157,50 @@ const metafieldsInputSchema = v.pipe(
   v.maxLength(sourceMetafieldsMax),
 );
 
-export async function loader({ request }: LoaderFunctionArgs) {
-  const { admin, session } = await authenticate.admin(request);
-  const id = v.safeParse(
-    customerRunIdSchema,
-    new URL(request.url).searchParams.get("runId"),
-  );
-  const job = id.success ? getGenerationJob(session.shop, id.output) : null;
-  const orderJob = job?.kind === "orders" ? job : null;
-  const active =
-    orderJob?.status === "pending" || orderJob?.status === "running";
-  // Names are read only once the run stopped, not on every poll.
-  const items = orderJob
-    ? await getRunItems(
-        active ? null : admin,
-        session.shop,
-        orderJob.runId,
-        "orders",
-      )
-    : [];
-  const conditions = describeRunJob(orderJob);
-  return data(
-    {
-      items,
-      shop: session.shop,
-      runId: randomUUID(),
-      job: orderJob
-        ? {
-            status: orderJob.status,
-            at: orderJob.queuedAt.toISOString(),
-            error: orderJob.error,
-            conditions: conditions?.kind === "orders" ? conditions : null,
-          }
-        : null,
-      result: orderJob ? summarizeOrderRun(session.shop, orderJob.runId) : null,
-      recentErrors: orderJob
-        ? getRecentOrderErrors(session.shop, orderJob.runId)
-        : {},
-    },
-    { headers: { "Cache-Control": "private, no-store" } },
-  );
-}
+export const loader = developmentStoreLoader(
+  async ({ request }, { admin, session }) => {
+    const id = v.safeParse(
+      customerRunIdSchema,
+      new URL(request.url).searchParams.get("runId"),
+    );
+    const job = id.success ? getGenerationJob(session.shop, id.output) : null;
+    const orderJob = job?.kind === "orders" ? job : null;
+    const active =
+      orderJob?.status === "pending" || orderJob?.status === "running";
+    // Names are read only once the run stopped, not on every poll.
+    const items = orderJob
+      ? await getRunItems(
+          active ? null : admin,
+          session.shop,
+          orderJob.runId,
+          "orders",
+        )
+      : [];
+    const conditions = describeRunJob(orderJob);
+    return data(
+      {
+        items,
+        shop: session.shop,
+        runId: randomUUID(),
+        job: orderJob
+          ? {
+              status: orderJob.status,
+              at: orderJob.queuedAt.toISOString(),
+              error: orderJob.error,
+              conditions: conditions?.kind === "orders" ? conditions : null,
+            }
+          : null,
+        result: orderJob
+          ? summarizeOrderRun(session.shop, orderJob.runId)
+          : null,
+        recentErrors: orderJob
+          ? getRecentOrderErrors(session.shop, orderJob.runId)
+          : {},
+      },
+      { headers: { "Cache-Control": "private, no-store" } },
+    );
+  },
+);
 
 export const action = developmentStoreAction(
   async ({ request }, { admin, session }) => {
@@ -648,7 +654,7 @@ function OrderForm({
     timing === "now" || (!!processedAt && !futureProcessedAt);
   const [mode, setMode] = useState<"default" | "duplicate">("default");
   const [orderNumber, setOrderNumber] = useState("");
-  const sourceSearch = useFetcher<typeof sourceSearchAction>();
+  const sourceSearch = useStoreFetcher<typeof sourceSearchAction>();
   const sourceSearching = sourceSearch.state !== "idle";
   const [searchedNumber, setSearchedNumber] = useState<string | null>(null);
   // Only a search for the number now in the field counts; a failed one clears it.
@@ -700,7 +706,7 @@ function OrderForm({
     "" | keyof typeof shippingAddressLabels
   >("");
   const [shippingMethodId, setShippingMethodId] = useState("");
-  const shipping = useFetcher<typeof shippingLoader>();
+  const shipping = useStoreFetcher<typeof shippingLoader>();
   const shippingLoading = shipping.state !== "idle";
   const shippingMethods = shipping.data?.methods ?? [];
   const shippingMethod =
@@ -1542,7 +1548,7 @@ function OrderRun({
 export default function Orders() {
   const { shop, runId, job, result, recentErrors, items } =
     useLoaderData<typeof loader>();
-  const message = useActionData<{ message: string }>()?.message;
+  const message = useStoreActionData<{ message: string }>()?.message;
   const navigation = useNavigation();
   const { state: revalidationState, revalidate } = useRevalidator();
   const active = job?.status === "pending" || job?.status === "running";

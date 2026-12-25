@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useFetcher } from "react-router";
 
 import {
   addOrderLines,
@@ -20,6 +19,7 @@ import {
   type ProductResults,
 } from "../order-products";
 import type { action as productSearchAction } from "../routes/app.orders_.products";
+import { useStoreFetcher } from "../use-store-response";
 
 const productKindLabel = (testProduct: boolean) =>
   testProduct ? "テスト商品" : "通常商品";
@@ -279,7 +279,7 @@ function AddProductsModal({
   const [checked, setChecked] = useState<Map<string, OrderVariant>>(
     () => new Map(),
   );
-  const search = useFetcher<typeof productSearchAction>();
+  const search = useStoreFetcher<typeof productSearchAction>();
   const searching = search.state !== "idle";
   const [results, setResults] = useState<ProductResults | null>(null);
   // The latest request, with the search it was for. A fetcher drops the
@@ -302,6 +302,12 @@ function AddProductsModal({
       { method: "post", action: "/app/orders/products" },
     );
   };
+
+  // The guidance page for a refused store must not leave the dialog open.
+  useEffect(() => {
+    const current = modal.current;
+    return () => current?.hideOverlay?.();
+  }, []);
 
   // Each opening starts without checks. The first one lists test products.
   const opened = useRef(0);

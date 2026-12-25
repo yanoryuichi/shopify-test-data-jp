@@ -55,6 +55,7 @@ import {
 } from "../app/services/order-generation.server";
 import { processNextGenerationJob } from "../app/services/generation-worker.server";
 import { authenticate, unauthenticated } from "../app/shopify.server";
+import { developmentStoreAdmin } from "./development-store";
 
 const sqlite = vi.hoisted(() => ({ close: () => {} }));
 vi.mock("../app/shopify.server", () => ({
@@ -175,6 +176,13 @@ function setup(name: string) {
         context as Awaited<ReturnType<typeof authenticate.admin>>,
       );
     },
+    /** Signs in for a read, whose store check passes. */
+    authenticateRead() {
+      vi.mocked(authenticate.admin).mockResolvedValueOnce({
+        ...context,
+        admin: developmentStoreAdmin(admin),
+      } as Awaited<ReturnType<typeof authenticate.admin>>);
+    },
   };
 }
 
@@ -233,17 +241,17 @@ test("validates counts and scopes submissions and results to the authenticated s
       },
     },
   );
-  setup("other").authenticate();
+  setup("other").authenticateRead();
   const args = { request: new Request(url) } as LoaderFunctionArgs;
   expect((await loader(args)).data.result).toBeNull();
-  store.authenticate();
+  store.authenticateRead();
   expect((await loader(args)).data.result?.completed).toBe(1);
 
   const handler = createStaticHandler([
     { path: "/app/orders", Component: Orders, loader },
   ]);
   async function renderOrders(search: string) {
-    store.authenticate();
+    store.authenticateRead();
     const context = await handler.query(
       new Request(`https://test.example/app/orders${search}`),
     );
@@ -286,7 +294,7 @@ test("searches only available generated customers of the signed-in store", async
     defaultEmailAddress: { emailAddress: email },
   });
   const search = async (term: string, target = store) => {
-    target.authenticate();
+    target.authenticateRead();
     const request = new Request("https://test.example/app/orders/customers", {
       method: "POST",
       body: new URLSearchParams({ term, filter: "target" }),
@@ -447,7 +455,7 @@ test("preserves created order IDs on partial failure and spaces attempts across 
     const args = {
       request: new Request(`https://test.example/app/orders?runId=${runId}`),
     } as LoaderFunctionArgs;
-    store.authenticate();
+    store.authenticateRead();
     const display = await loader(args);
     expect(new Headers(display.init?.headers).get("Cache-Control")).toBe(
       "private, no-store",
@@ -455,7 +463,7 @@ test("preserves created order IDs on partial failure and spaces attempts across 
     expect(display.data.recentErrors).toEqual({
       2: ["Raw Shopify error associated with a customer"],
     });
-    setup("another-order-store").authenticate();
+    setup("another-order-store").authenticateRead();
     expect((await loader(args)).data.recentErrors).toEqual({});
 
     store.queue();
@@ -536,7 +544,7 @@ test("history shows consistent customer and order counts only for the signed-in 
     `https://test.example/app/history?shop=${other.shop}`,
   );
   const args = { request } as LoaderFunctionArgs;
-  store.authenticate();
+  store.authenticateRead();
   expect((await historyLoader(args)).data.runs).toEqual(
     expect.arrayContaining([
       expect.objectContaining({
@@ -572,7 +580,7 @@ test("history shows consistent customer and order counts only for the signed-in 
   });
   finishGenerationJob(orderJob, "partial_failed");
 
-  store.authenticate();
+  store.authenticateRead();
   const result = await historyLoader(args);
   expect(result.data).toMatchObject({ page: 1, pageCount: 1 });
   expect(result.data.runs).toHaveLength(3);
@@ -606,7 +614,7 @@ test("history shows consistent customer and order counts only for the signed-in 
     { path: "/app/history", Component: History, loader: historyLoader },
   ]);
   async function renderHistory(target: ReturnType<typeof setup>) {
-    target.authenticate();
+    target.authenticateRead();
     const context = await handler.query(request);
     if (context instanceof Response)
       throw new Error("Expected the history route to render");
@@ -626,7 +634,7 @@ test("history shows consistent customer and order counts only for the signed-in 
   expect(populated).not.toContain("表示できませんでした");
 
   const details = async (runId: string, kind: string) => {
-    store.authenticate();
+    store.authenticateRead();
     const url = new URL(`https://test.example/app/history/details`);
     url.search = new URLSearchParams({ runId, kind, labels: "1" }).toString();
     return detailsLoader({ request: new Request(url) } as LoaderFunctionArgs);
@@ -672,7 +680,7 @@ test("history shows one page and looks up names only in a run's details", async 
     Response.json({ data: { nodes: [] } }),
   );
   const load = async (page?: string) => {
-    store.authenticate();
+    store.authenticateRead();
     const url = new URL(`https://test.example/app/history?shop=${other.shop}`);
     if (page !== undefined) url.searchParams.set("page", page);
     const args = { request: new Request(url) } as LoaderFunctionArgs;
@@ -697,7 +705,7 @@ test("history shows one page and looks up names only in a run's details", async 
     expect(store.graphql).not.toHaveBeenCalled();
 
     const details = async (runId: string, kind: string, labels: string) => {
-      store.authenticate();
+      store.authenticateRead();
       const url = new URL("https://test.example/app/history/details");
       url.search = new URLSearchParams({ runId, kind, labels }).toString();
       const args = { request: new Request(url) } as LoaderFunctionArgs;
@@ -846,7 +854,7 @@ const shopCurrency = { currencyCode: "JPY" };
 test("finds a source order by exact number in the signed-in store only", async () => {
   const store = setup("source-search");
   const find = async (orderNumber: string) => {
-    store.authenticate();
+    store.authenticateRead();
     const request = new Request("https://test.example/app/orders/source", {
       method: "POST",
       body: new URLSearchParams({ orderNumber }),
@@ -1429,7 +1437,7 @@ const shippingSettings = () =>
 test("lists fixed shipping rates to Japan from the store's delivery settings", async () => {
   const store = setup("shipping-methods");
   const load = async () => {
-    store.authenticate();
+    store.authenticateRead();
     const request = new Request("https://test.example/app/orders/shipping");
     const result = await shippingLoader({ request } as LoaderFunctionArgs);
     return { status: result.init?.status ?? 200, ...result.data };
@@ -1892,7 +1900,7 @@ test("restores the default address when the run ends with an exception", async (
   });
 
   // The result page tells that the address is not set back yet.
-  store.authenticate();
+  store.authenticateRead();
   const url = `https://test.example/app/orders?runId=${failedRun}`;
   const result = await loader({
     request: new Request(url),
@@ -2262,7 +2270,7 @@ test("lists variants of the signed-in store and tells test products apart by the
   // Another store's product is never a test product here.
   seedTestProduct(setup("other-product-search"), productId);
   const search = async (fields: Record<string, string>, target = store) => {
-    target.authenticate();
+    target.authenticateRead();
     const request = new Request("https://test.example/app/orders/products", {
       method: "POST",
       body: new URLSearchParams(fields),
@@ -2688,7 +2696,7 @@ test("searches registered existing customers with generated ones and marks them"
       })),
     }),
   );
-  store.authenticate();
+  store.authenticateRead();
   const request = new Request("https://test.example/app/orders/customers", {
     method: "POST",
     body: new URLSearchParams({ term: "", filter: "target" }),

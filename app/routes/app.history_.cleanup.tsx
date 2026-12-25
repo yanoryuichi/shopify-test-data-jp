@@ -3,10 +3,8 @@ import {
   Link,
   data,
   redirect,
-  useActionData,
   useLoaderData,
   useNavigation,
-  type LoaderFunctionArgs,
 } from "react-router";
 import * as v from "valibot";
 
@@ -18,11 +16,14 @@ import {
   getCleanupPlan,
 } from "../services/generated-data-cleanup.server";
 import { getRunTargets } from "../services/generated-targets.server";
-import { authenticate } from "../shopify.server";
-import { developmentStoreAction } from "../store-write-action.server";
+import {
+  developmentStoreAction,
+  developmentStoreLoader,
+} from "../development-store-access.server";
 import { AppPage } from "../components/app-page";
 import { Card } from "../components/run-view";
 import { pageIcon } from "../app-pages";
+import { useStoreActionData } from "../use-store-response";
 
 export { headers } from "../app-page.server";
 export { AppPageErrorBoundary as ErrorBoundary } from "../components/app-page-error";
@@ -33,49 +34,50 @@ const targetSchema = v.object({
 });
 const confirmationSchema = v.pipe(v.string(), v.regex(/^[0-9a-f]{64}$/));
 
-export async function loader({ request }: LoaderFunctionArgs) {
-  const { admin, session } = await authenticate.admin(request);
-  const url = new URL(request.url);
-  const target = v.safeParse(
-    targetSchema,
-    Object.fromEntries(url.searchParams),
-  );
-  const backParams = new URLSearchParams(url.searchParams);
-  backParams.delete("kind");
-  backParams.delete("runId");
-  const headers = { "Cache-Control": "private, no-store" };
-  const back = { pathname: "/app/history", search: backParams.toString() };
-  if (!target.success)
-    return data({ back, details: null }, { status: 404, headers });
+export const loader = developmentStoreLoader(
+  async ({ request }, { admin, session }) => {
+    const url = new URL(request.url);
+    const target = v.safeParse(
+      targetSchema,
+      Object.fromEntries(url.searchParams),
+    );
+    const backParams = new URLSearchParams(url.searchParams);
+    backParams.delete("kind");
+    backParams.delete("runId");
+    const headers = { "Cache-Control": "private, no-store" };
+    const back = { pathname: "/app/history", search: backParams.toString() };
+    if (!target.success)
+      return data({ back, details: null }, { status: 404, headers });
 
-  const { kind, runId } = target.output;
-  const { shop } = session;
-  const job = getGenerationJob(shop, runId);
-  if ((job && job.kind !== kind) || (!job && kind !== "customers")) {
-    return data({ back, details: null }, { status: 404, headers });
-  }
-  const rows = getCleanupRows(shop, runId, kind);
-  if (!rows.length)
-    return data({ back, details: null }, { status: 404, headers });
-  const plan = getCleanupPlan(shop, runId, kind);
-  const [targets] = await getRunTargets(admin, shop, [{ runId, kind }], {
-    readLabels: job?.status !== "pending" && job?.status !== "running",
-  });
-  return data(
-    {
-      back,
-      details: {
-        shop,
-        kind,
-        runId,
-        rows: targets,
-        confirmation: plan?.confirmation,
-        count: plan?.rows.length ?? 0,
+    const { kind, runId } = target.output;
+    const { shop } = session;
+    const job = getGenerationJob(shop, runId);
+    if ((job && job.kind !== kind) || (!job && kind !== "customers")) {
+      return data({ back, details: null }, { status: 404, headers });
+    }
+    const rows = getCleanupRows(shop, runId, kind);
+    if (!rows.length)
+      return data({ back, details: null }, { status: 404, headers });
+    const plan = getCleanupPlan(shop, runId, kind);
+    const [targets] = await getRunTargets(admin, shop, [{ runId, kind }], {
+      readLabels: job?.status !== "pending" && job?.status !== "running",
+    });
+    return data(
+      {
+        back,
+        details: {
+          shop,
+          kind,
+          runId,
+          rows: targets,
+          confirmation: plan?.confirmation,
+          count: plan?.rows.length ?? 0,
+        },
       },
-    },
-    { headers },
-  );
-}
+      { headers },
+    );
+  },
+);
 
 export const action = developmentStoreAction(
   async ({ request }, { admin, session }) => {
@@ -132,7 +134,7 @@ const deletionMessages = {
 
 export default function Cleanup() {
   const { back, details } = useLoaderData<typeof loader>();
-  const message = useActionData<{ message: string }>()?.message;
+  const message = useStoreActionData<{ message: string }>()?.message;
   const busy = useNavigation().state !== "idle";
   return (
     <AppPage title="生成データの削除" icon={pageIcon("/app/history")}>

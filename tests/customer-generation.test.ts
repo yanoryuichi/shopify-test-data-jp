@@ -51,6 +51,7 @@ import { processNextGenerationJob } from "../app/services/generation-worker.serv
 import { describeRunJob } from "../app/services/run-details.server";
 import { RunConditionRows } from "../app/components/run-conditions";
 import { authenticate, unauthenticated } from "../app/shopify.server";
+import { developmentStoreAdmin } from "./development-store";
 
 const sqlite = vi.hoisted(() => ({ close: () => {} }));
 vi.mock("../app/shopify.server", () => ({
@@ -196,6 +197,11 @@ test("uses only the authenticated shop and rejects out-of-range counts at the ro
   expect(getCustomerRun(shop, runId)).toHaveLength(1);
   expect(getCustomerRun("other-shop.myshopify.com", runId)).toEqual([]);
 
+  // Reading the page checks the store too.
+  vi.mocked(authenticate.admin).mockResolvedValue({
+    admin: developmentStoreAdmin(admin),
+    session: { shop },
+  } as Awaited<ReturnType<typeof authenticate.admin>>);
   const poll = (url: string) =>
     loader({ request: new Request(url) } as Parameters<typeof loader>[0]);
   const location = new URL(
@@ -213,6 +219,7 @@ test("uses only the authenticated shop and rejects out-of-range counts at the ro
     emailSource: "example",
   });
   vi.mocked(authenticate.admin).mockResolvedValueOnce({
+    admin: developmentStoreAdmin(admin),
     session: { shop: "other-shop.myshopify.com" },
   } as Awaited<ReturnType<typeof authenticate.admin>>);
   expect((await poll(location)).data.result).toBeNull();

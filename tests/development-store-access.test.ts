@@ -6,7 +6,7 @@ import { action as generateCustomers } from "../app/routes/app.customers";
 import { action as deleteGeneratedData } from "../app/routes/app.history_.cleanup";
 import { action as generateOrders } from "../app/routes/app.orders";
 import { authenticate } from "../app/shopify.server";
-import { developmentStoreAction } from "../app/store-write-action.server";
+import { developmentStoreAction } from "../app/development-store-access.server";
 
 vi.mock("../app/shopify.server", () => ({ authenticate: { admin: vi.fn() } }));
 vi.mock("../app/db/generation-jobs.server", () => ({
