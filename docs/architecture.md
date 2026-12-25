@@ -52,6 +52,8 @@ Neon/Supabaseは将来PostgreSQLが必要になった場合の候補。現段階
 
 バックグラウンドジョブは、ブラウザのセッションに依存せず利用可能なShopifyオフライン認証情報を使用する。トークンはSDKが有効期限に応じて更新し、有効なセッションを取得できない場合はジョブを停止する。アンインストール時の処理は[ジョブの設計](#アンインストール時の処理)に記載する。
 
+インストールとアプリの起動はShopify管理画面などShopify側の画面から行い、アプリにはストアドメインの入力画面を設けない（[App Store要件](https://shopify.dev/docs/apps/launch/shopify-app-store/app-store-requirements) 2.3.1）。公開ページの `/` は案内だけを表示し、Shopifyが付与する `shop` パラメーターがある場合は、全パラメーターを維持して `/app` へ転送する。`/auth/login` はSDKの予約パスで、`authenticate.admin()` で処理するとエラーになるため、専用のルートで `/` へ転送する。
+
 ## ディレクトリ構成
 
 ```text
