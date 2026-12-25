@@ -288,12 +288,17 @@ export const testCustomerTable = sqliteTable(
   (table) => [primaryKey({ columns: [table.shop, table.customerId] })],
 );
 
-// When a store last uninstalled the app: shop/redact arrives days later and
-// must spare what was recorded after a reinstall.
-export const shopUninstallTable = sqliteTable("shop_uninstall", {
-  shop: text().notNull().primaryKey(),
-  uninstalledAt: integer({ mode: "timestamp_ms" }).notNull(),
-});
+// When a store uninstalled the app: shop/redact arrives days later and must
+// spare what was recorded after a reinstall. Each uninstall has a deadline of
+// its own, so a later one does not replace it.
+export const shopUninstallTable = sqliteTable(
+  "shop_uninstall",
+  {
+    shop: text().notNull(),
+    uninstalledAt: integer({ mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.shop, table.uninstalledAt] })],
+);
 
 /** Runs found by the email of a request; no position for the whole run. */
 export type EmailMatch = { runId: string; position: number | null };

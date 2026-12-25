@@ -162,4 +162,26 @@ export function describeRunJob(job: GenerationJob | undefined | null) {
   return { kind: job.kind, emailSource: job.emailSource };
 }
 
+/**
+ * Whether the details of a run hold customer data, so that sending them is
+ * recorded in the audit log: IDs of customers or orders, with or without
+ * names, or inputs that may hold personal data. Counts and statuses do not.
+ */
+export function holdsCustomerData(
+  items: RunItem[],
+  conditions: ReturnType<typeof describeRunJob>,
+) {
+  if (conditions?.kind === "products") return false;
+  return (
+    items.some(({ id }) => id) ||
+    (conditions?.kind === "orders" &&
+      !!(
+        conditions.note ||
+        conditions.customAttributes.length ||
+        conditions.tags.length ||
+        conditions.metafields.length
+      ))
+  );
+}
+
 export type RunConditions = NonNullable<ReturnType<typeof describeRunJob>>;

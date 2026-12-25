@@ -39,7 +39,11 @@ import {
   type GenerationJob,
 } from "../db/generation-jobs.server";
 import { summarizeCustomerRun } from "../services/customer-generation.server";
-import { describeRunJob, getRunItems } from "../services/run-details.server";
+import {
+  describeRunJob,
+  holdsCustomerData,
+  getRunItems,
+} from "../services/run-details.server";
 import {
   RunConditionRows,
   emailSourceLabels,
@@ -79,7 +83,10 @@ export const loader = developmentStoreLoader(
           "customers",
         )
       : [];
-    if (named && items.length)
+    // The method of making emails only; never the address.
+    const conditions = describeRunJob(job);
+    // Also when polled: the IDs come from the app's own records.
+    if (holdsCustomerData(items, conditions))
       recordUserAudit({ session, sessionToken }, "view", "customer");
     return data(
       {
@@ -94,8 +101,7 @@ export const loader = developmentStoreLoader(
               at: job.queuedAt.toISOString(),
             }
           : null,
-        // The method only; never the address.
-        conditions: describeRunJob(job),
+        conditions,
         items,
       },
       { headers: { "Cache-Control": "private, no-store" } },

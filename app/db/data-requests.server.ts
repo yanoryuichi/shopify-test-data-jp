@@ -1,7 +1,7 @@
 // Requests of customers to view their data, and the erasures that may arrive
 // before the operator answered them. Also loaded by scripts/data-requests.ts,
 // so imports of this app name the file extension.
-import { and, asc, eq, isNull, lte, or } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, lte, or } from "drizzle-orm";
 
 import db from "../db.server.ts";
 import { recordAudit } from "./audit-log.server.ts";
@@ -12,7 +12,11 @@ import {
   readCustomerData,
 } from "./customer-data.server.ts";
 import { customerDataRequestTable as requests } from "./schema.ts";
-import { getShopUninstall, hasShopSession } from "./sessions.server.ts";
+import {
+  getShopUninstalls,
+  hasShopSession,
+  wasReinstalled,
+} from "./sessions.server.ts";
 
 const dayMs = 24 * 60 * 60_000;
 /** Shopify's limit to answer a request or to erase, from its receipt. */
@@ -22,6 +26,10 @@ export const requestLimitMs = 30 * dayMs;
 export const holdLimitMs = 28 * dayMs;
 /** How long the trace of a closed request is kept. */
 export const closedRequestRetentionMs = 90 * dayMs;
+
+// Shopify stops its retries after four hours, and an uninstall is recorded for
+// 48 hours at least.
+const lateRequestMs = dayMs;
 
 type DataRequest = typeof requests.$inferSelect;
 export type CustomerIdentity = {
@@ -57,13 +65,17 @@ const readRequestData = (request: DataRequest) =>
   readCustomerData(request.shop, subjectOf(request), request.dataUntil);
 
 /**
- * The uninstall that followed a request, if the app is in use again: what was
- * recorded after it has nothing to do with the request.
+ * Up to when recorded data has to do with a request; null for all of it. What
+ * was recorded after a reinstall does not. The uninstall in between may not
+ * be recorded any more, or its notice was missed. That is only so for a
+ * request much older than Shopify's retries, which ends at its own time.
  */
-function getLaterUninstall(shop: string, requestedAt: Date) {
-  const uninstalledAt = getShopUninstall(shop);
-  return uninstalledAt && uninstalledAt >= requestedAt && hasShopSession(shop)
-    ? uninstalledAt
+function getDataLimit(shop: string, requestedAt: Date, now: Date) {
+  const uninstalledAt = getShopUninstalls(shop).find((at) => at >= requestedAt);
+  if (uninstalledAt && wasReinstalled(shop, uninstalledAt))
+    return uninstalledAt;
+  return now.getTime() - requestedAt.getTime() > lateRequestMs
+    ? requestedAt
     : null;
 }
 
@@ -85,9 +97,9 @@ export function recordDataRequest(
   };
   const installed = hasShopSession(shop);
   // Without a session nothing newer is recorded yet.
-  const dataUntil = installed
-    ? getLaterUninstall(shop, receivedAt)
-    : new Date();
+  const now = new Date();
+  const dataUntil =
+    getDataLimit(shop, receivedAt, now) ?? (installed ? null : now);
   const gone =
     !!dataUntil && !hasEntries(readCustomerData(shop, subject, dataUntil));
   db.insert(requests)
@@ -106,16 +118,20 @@ export function recordDataRequest(
 
 /**
  * Keeps what is recorded after a reinstall out of the answers to requests
- * made before the uninstall. The first uninstall after a request counts.
+ * made before the uninstall. The first uninstall after a request counts,
+ * also when its notice arrives after that of a later one.
  */
 export function limitOpenRequests(shop: string, uninstalledAt: Date) {
+  const dataUntil = wasReinstalled(shop, uninstalledAt)
+    ? uninstalledAt
+    : new Date();
   db.update(requests)
-    .set({ dataUntil: hasShopSession(shop) ? uninstalledAt : new Date() })
+    .set({ dataUntil })
     .where(
       and(
         eq(requests.shop, shop),
         isOpen,
-        isNull(requests.dataUntil),
+        or(isNull(requests.dataUntil), gt(requests.dataUntil, dataUntil)),
         lte(requests.receivedAt, uninstalledAt),
       ),
     )
@@ -196,8 +212,7 @@ export function eraseWithOpenRequests(
 
 /**
  * Erases a customer's data in the store. Repeating it changes nothing. A late
- * delivery spares what was recorded after a reinstall, if the uninstall is
- * still known; otherwise the data is erased.
+ * delivery spares what was recorded after a reinstall.
  */
 export function redactCustomer(
   shop: string,
@@ -210,7 +225,7 @@ export function redactCustomer(
     orderIds,
     emailMatches: findEmailMatches(shop, email),
   };
-  const until = getLaterUninstall(shop, triggeredAt);
+  const until = getDataLimit(shop, triggeredAt, now);
   eraseWithOpenRequests(
     shop,
     now,

@@ -64,7 +64,8 @@ export const loader = developmentStoreLoader(
     const [targets] = await getRunTargets(admin, shop, [{ runId, kind }], {
       readLabels,
     });
-    if (readLabels && kind !== "products")
+    // The targets are listed by ID even without names.
+    if (kind !== "products")
       recordUserAudit(
         { session, sessionToken },
         "view",

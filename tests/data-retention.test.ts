@@ -15,6 +15,7 @@ import {
   claimGenerationJob,
   enqueueCustomerJob,
   enqueueOrderJob,
+  enqueueProductJob,
   finishGenerationJob,
   getGenerationJob,
   inputRetentionMs,
@@ -24,10 +25,17 @@ import {
   auditLogTable as auditLog,
   generatedCustomerTable as customers,
   generatedOrderTable as orders,
+  generatedProductTable as products,
   generationJobTable as jobs,
   sessionTable as sessions,
 } from "../app/db/schema";
-import { action as deleteHistory } from "../app/routes/app.history";
+import { loader as customersPage } from "../app/routes/app.customers";
+import {
+  action as deleteHistory,
+  loader as historyPage,
+} from "../app/routes/app.history";
+import { loader as cleanupPage } from "../app/routes/app.history_.cleanup";
+import { loader as ordersPage } from "../app/routes/app.orders";
 import { loader as historyDetails } from "../app/routes/app.history_.details";
 import { action as searchOrderCustomers } from "../app/routes/app.orders_.customers";
 import { action as searchSource } from "../app/routes/app.orders_.source";
@@ -67,7 +75,7 @@ const graphql = vi.fn<AdminApiContext["graphql"]>();
 const admin = developmentStoreAdmin({ graphql } as unknown as AdminApiContext);
 
 beforeEach(() => {
-  for (const table of [jobs, orders, customers, sessions, auditLog])
+  for (const table of [jobs, orders, customers, products, sessions, auditLog])
     db.delete(table).run();
   db.insert(sessions)
     .values({ id: shop, shop, state: "", accessToken: "token" })
@@ -355,7 +363,7 @@ test("records who searched, viewed and changed what, but none of the data", asyn
   await call(searchOrderCustomers, { term: "hanako", filter: "target" });
   await call(searchSource, { orderNumber: "#1001" });
   await call(historyDetails, {}, `&runId=${row.runId}&kind=customers&labels=1`);
-  // Without names, as when polling, nothing is viewed.
+  // The IDs are sent without names too, as when polling.
   await call(historyDetails, {}, `&runId=${row.runId}&kind=customers`);
   const id = "gid://shopify/Customer/4343";
   graphql.mockResolvedValueOnce(Response.json({ data: { customer: { id } } }));
@@ -380,6 +388,7 @@ test("records who searched, viewed and changed what, but none of the data", asyn
     "search customer succeeded",
     "search order failed",
     "view customer succeeded",
+    "view customer succeeded",
     "register customer succeeded",
     "view customer succeeded",
     "unregister customer succeeded",
@@ -391,6 +400,68 @@ test("records who searched, viewed and changed what, but none of the data", asyn
   expect(JSON.stringify(entries)).not.toMatch(
     /hanako|花子|山田|1001|gid:|4242|4343|claimed|token/,
   );
+});
+
+test("records views of the app's own records, but not of counts alone", async () => {
+  const audited = () => {
+    const entries = getAuditLog(new Date(0));
+    db.delete(auditLog).run();
+    expect(JSON.stringify(entries)).not.toMatch(/secret|gid:/);
+    return entries.map(({ action, dataType }) => `${action} ${dataType}`);
+  };
+  const details = (runId: string, kind: string) =>
+    call(historyDetails, {}, `&runId=${runId}&kind=${kind}&labels=0`);
+
+  // A run in progress reads no names: its orders and inputs are recorded here.
+  const order = orderRun({ status: "running" });
+  expect(JSON.stringify(await details(order, "orders"))).toMatch(
+    /secret memo.*/,
+  );
+  expect(audited()).toEqual(["view order"]);
+  await call(ordersPage, {}, `&runId=${order}`);
+  expect(audited()).toEqual(["view order"]);
+  await call(cleanupPage, {}, `&runId=${order}&kind=orders`);
+  expect(audited()).toEqual(["view order"]);
+  // Only inputs, before the first order is made.
+  db.update(orders).set({ orderId: null }).run();
+  await details(order, "orders");
+  expect(audited()).toEqual(["view order"]);
+  // Neither IDs nor inputs are left.
+  setJob(order, {
+    note: null,
+    customAttributes: null,
+    tags: null,
+    metafields: null,
+  });
+  await details(order, "orders");
+  await call(ordersPage, {}, `&runId=${order}`);
+  expect(audited()).toEqual([]);
+
+  const customer = randomUUID();
+  enqueueCustomerJob(shop, customer, { mode: "generate", count: 1 });
+  await details(customer, "customers");
+  await call(customersPage, {}, `&runId=${customer}`);
+  expect(audited()).toEqual([]);
+  db.update(customers).set({ customerId: customerGid }).run();
+  await details(customer, "customers");
+  await call(customersPage, {}, `&runId=${customer}`);
+  await call(cleanupPage, {}, `&runId=${customer}&kind=customers`);
+  expect(audited()).toEqual(Array(3).fill("view customer"));
+
+  // The list of the history shows counts, and products are no customer data.
+  await call(historyPage, {}, "&page=1");
+  const product = randomUUID();
+  setJob(customer, { status: "completed" });
+  enqueueProductJob(shop, product, {
+    mode: "generate",
+    title: "t",
+    price: "1",
+    currencyCode: "JPY",
+  });
+  db.update(products).set({ productId: "gid://shopify/Product/1" }).run();
+  await details(product, "products");
+  await call(cleanupPage, {}, `&runId=${product}&kind=products`);
+  expect(audited()).toEqual([]);
 });
 
 test("logs the place of an error without its message", () => {

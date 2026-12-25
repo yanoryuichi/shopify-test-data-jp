@@ -100,7 +100,11 @@ import {
   type OrderMetafield,
   type OrderShippingLine,
 } from "../db/schema";
-import { describeRunJob, getRunItems } from "../services/run-details.server";
+import {
+  describeRunJob,
+  holdsCustomerData,
+  getRunItems,
+} from "../services/run-details.server";
 import { runProgress, runState } from "../run-status";
 import {
   getRecentOrderErrors,
@@ -177,9 +181,10 @@ export const loader = developmentStoreLoader(
           "orders",
         )
       : [];
-    if (orderJob && !active)
-      recordUserAudit({ session, sessionToken }, "view", "order");
     const conditions = describeRunJob(orderJob);
+    // Also when polled: the IDs and inputs come from the app's own records.
+    if (holdsCustomerData(items, conditions))
+      recordUserAudit({ session, sessionToken }, "view", "order");
     return data(
       {
         items,
