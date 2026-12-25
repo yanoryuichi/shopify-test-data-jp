@@ -69,7 +69,7 @@ Shopify側の設定リリースとFly.ioへのアプリのデプロイは別の�
 対象組織、アプリ名、料金、変更するShopify設定を提示し、承認された操作を実行する。
 
 1. `fly apps create testdata-jp-mvp --org personal` でアプリを作成する。`fly.toml` のマウント設定により、初回デプロイで東京に `app_data` を作成する。
-2. [Fly.ioの `testdata-jp-mvp` のSecrets画面](https://fly.io/apps/testdata-jp-mvp/secrets)を開く。既存のTestData JPのClient IDを `SHOPIFY_API_KEY`、Client secretを `SHOPIFY_API_SECRET`、`https://testdata-jp-mvp.fly.dev` を `SHOPIFY_APP_URL` として登録する。認証情報はShopify Dev Dashboardの **Settings → Credentials** で確認する。稼働中のアプリで更新した場合は、Secrets画面で **Deploy Secrets** を選択して反映する。Shopifyのスコープはアプリ設定から管理する。[Shopifyの認証情報](https://shopify.dev/docs/apps/build/authentication-authorization/manage-credentials)・[Fly.ioのSecrets画面](https://community.fly.io/t/press-this-button-and-deploy-secrets-from-ui/26286)
+2. [Fly.ioの `testdata-jp-mvp` のSecrets画面](https://fly.io/apps/testdata-jp-mvp/secrets)を開く。既存のTestData JPのClient IDを `SHOPIFY_API_KEY`、Client secretを `SHOPIFY_API_SECRET`、`https://testdata-jp-mvp.fly.dev` を `SHOPIFY_APP_URL` として登録する。公開URLを変更するときは、ビルドに埋め込む `fly.toml` の `[build.args]` の値も揃える。認証情報はShopify Dev Dashboardの **Settings → Credentials** で確認する。稼働中のアプリで更新した場合は、Secrets画面で **Deploy Secrets** を選択して反映する。Shopifyのスコープはアプリ設定から管理する。[Shopifyの認証情報](https://shopify.dev/docs/apps/build/authentication-authorization/manage-credentials)・[Fly.ioのSecrets画面](https://community.fly.io/t/press-this-button-and-deploy-secrets-from-ui/26286)
 3. リポジトリのルートで `npm run deploy:flyio` を実行する。`fly status` と `fly volumes list` でMachine 1台と `/data` 用のVolumeを確認し、`curl -fsS https://testdata-jp-mvp.fly.dev/healthz` で起動を確認する。各起動でマイグレーションが完了してからHTTPサーバーが起動する。
 4. Shopify CLIで `shopify app config validate --config flyio` を実行し、対象のアプリ名と設定を確認する。`npm run deploy:shopify` で既存アプリにFly.io向け設定をリリースする。この操作はShopify側のURLとWebhook設定を更新する。スコープ・Webhook設定を変更する場合は、ローカル用の `shopify.app.toml` にも必要な変更を反映する。
 5. 下記の[Fly.ioへの切り替え](#flyioへの切り替え)に従い、ローカルのプレビューを解除して管理画面で表示を確認する。
@@ -345,6 +345,16 @@ git diff --check
 PRの **Checks** タブにある **Quality checks** で結果を確認する。コマンドが失敗するとジョブが失敗し、ログで失敗したステップを確認できる。後続のステップはスキップされる。修正をPRのブランチにpushすると、更新後の内容で再実行される。
 
 ワークフローのトークン権限は `contents: read`。これらのチェックにストアやShopifyの認証情報は不要。
+
+### 依存パッケージの更新
+
+[Dependabotの設定](../.github/dependabot.yml)により、npmとGitHub Actionsの更新PRが毎週月曜日に `develop` 向けに作成される。React Router、Shopify、その他の本番用、開発用にまとめ、メジャー更新は対象外とする。公開から7日未満の版は見送る。Shopifyのパッケージは、セキュリティ更新がDependabot alertsや `npm audit` に出ない場合があるため、待機期間を設けない。自動マージは行わず、PRの内容とCIの結果を確認してからマージする。
+
+- 脆弱性は `npm audit` と `npm audit --omit=dev` で確認し、実際の利用箇所と影響を調べて対応を決める。`npm audit fix --force` は、パッケージを古い版に下げることがあるため使わない。
+- React Routerの一式は同じバージョンに固定する。TLSを終端するプロキシの背後では、7.18.3以降、`allowedActionOrigins` に公開ホストがないとすべてのactionが400になる。CIでは検出できないため、更新時は `npm run dev` で生成などの操作が成功することを確認する。
+- `allowedActionOrigins` はホストだけを照合するため、公開ホストの `http://` からの送信も許可される。管理画面のactionはCookieではなくセッショントークンで認証する。
+
+[Dependabotの設定項目](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference)・[テンプレートのIssue 279](https://github.com/Shopify/shopify-app-template-react-router/issues/279)
 
 ### 単体テストとテストデータ
 
