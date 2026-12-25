@@ -27,11 +27,14 @@ import {
   summarizeCustomerRun,
 } from "../app/services/customer-generation.server";
 import { processNextGenerationJob } from "../app/services/generation-worker.server";
-import { authenticate, unauthenticated } from "../app/shopify.server";
+import {
+  authenticateWebhookOnly,
+  unauthenticated,
+} from "../app/shopify.server";
 
 const sqlite = vi.hoisted(() => ({ close: () => {} }));
 vi.mock("../app/shopify.server", () => ({
-  authenticate: { webhook: vi.fn() },
+  authenticateWebhookOnly: vi.fn(),
   unauthenticated: { admin: vi.fn() },
 }));
 vi.mock("../app/db.server", async () => {
@@ -58,12 +61,12 @@ function newShop() {
 }
 
 async function uninstall(shop: string, triggeredAt?: string) {
-  vi.mocked(authenticate.webhook).mockResolvedValueOnce({
+  vi.mocked(authenticateWebhookOnly).mockResolvedValueOnce({
     shop,
     session: undefined,
     topic: "APP_UNINSTALLED",
     triggeredAt,
-  } as unknown as Awaited<ReturnType<typeof authenticate.webhook>>);
+  } as unknown as Awaited<ReturnType<typeof authenticateWebhookOnly>>);
   const url = new URL("/webhooks/app/uninstalled", "https://app.example");
   const response = await action({
     request: new Request(url, { method: "POST" }),

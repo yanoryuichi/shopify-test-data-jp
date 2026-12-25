@@ -10,5 +10,8 @@ export function openSqliteDatabase({ create = false } = {}) {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   }
 
-  return new Database(path, { fileMustExist: !create });
+  const database = new Database(path, { fileMustExist: !create });
+  // Overwrites deleted content, so erased personal data leaves the file.
+  database.pragma("secure_delete = ON");
+  return database;
 }

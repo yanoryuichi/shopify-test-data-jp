@@ -251,19 +251,32 @@ async function assignCustomers(
     if (read >= assigned.length && fresh.length >= pending.length) break;
   }
 
-  const eligible = found.filter(({ address }) => address || !withAddress);
+  // A customer may have been erased while the store was read.
+  const available = new Set(
+    job.customerId
+      ? isChosenCustomerAvailable(job)
+        ? [job.customerId]
+        : []
+      : getGeneratedCustomerIds(job.shop),
+  );
+  const eligible = found.filter(
+    ({ id, address }) => available.has(id) && (address || !withAddress),
+  );
   const plan = planOrderCustomers(
     pending,
     eligible.map(({ id }) => id),
     used,
   );
   if (!plan) {
-    if (job.customerId && !found.length) return { error: "selected_customer" };
+    if (job.customerId && (!found.length || !available.size))
+      return { error: "selected_customer" };
     return {
       error:
         withAddress && found.length ? "customer_address" : "missing_customer",
     };
   }
+  if (!isGenerationJobRunning(job.shop, job.runId))
+    return { customers: new Map() };
   const byId = new Map(eligible.map((customer) => [customer.id, customer]));
   const customers = new Map<number, OrderCustomer>();
   for (const [index, row] of pending.entries()) {
@@ -364,6 +377,7 @@ export async function processOrderJob(
         ? lastAttempt.getTime() + orderAttemptIntervalMs - Date.now()
         : 0;
       if (wait > 0) await setTimeout(wait);
+      if (!isGenerationJobRunning(job.shop, job.runId)) return;
 
       const customer = assignment.customers.get(row.position)!;
       if (job.shippingAddress === "generated")

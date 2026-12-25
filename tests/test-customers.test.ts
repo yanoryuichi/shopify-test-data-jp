@@ -16,11 +16,12 @@ import { action, loader } from "../app/routes/app.test-customers";
 import { action as search } from "../app/routes/app.test-customers_.search";
 import { action as uninstalled } from "../app/routes/webhooks.app.uninstalled";
 import { toCustomerSearchQuery } from "../app/services/shopify/store-customers.server";
-import { authenticate } from "../app/shopify.server";
+import { authenticate, authenticateWebhookOnly } from "../app/shopify.server";
 
 const sqlite = vi.hoisted(() => ({ close: () => {} }));
 vi.mock("../app/shopify.server", () => ({
-  authenticate: { admin: vi.fn(), webhook: vi.fn() },
+  authenticate: { admin: vi.fn() },
+  authenticateWebhookOnly: vi.fn(),
   unauthenticated: { admin: vi.fn() },
 }));
 vi.mock("../app/db.server", async () => {
@@ -228,12 +229,12 @@ test("removes the registrations made up to an uninstall", async () => {
   registerTestCustomer(store.shop, existing);
   registerTestCustomer("kept.myshopify.com", existing);
   const uninstall = async (triggeredAt: string) => {
-    vi.mocked(authenticate.webhook).mockResolvedValueOnce({
+    vi.mocked(authenticateWebhookOnly).mockResolvedValueOnce({
       shop: store.shop,
       session: undefined,
       topic: "APP_UNINSTALLED",
       triggeredAt,
-    } as unknown as Awaited<ReturnType<typeof authenticate.webhook>>);
+    } as unknown as Awaited<ReturnType<typeof authenticateWebhookOnly>>);
     const request = new Request(
       "https://app.example/webhooks/app/uninstalled",
       {

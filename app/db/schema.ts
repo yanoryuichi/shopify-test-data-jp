@@ -84,6 +84,11 @@ export const sessionTable = sqliteTable(
     emailVerified: integer({ mode: "boolean" }),
     refreshToken: text(),
     refreshTokenExpires: text(),
+    // When the session was last stored, so that a late uninstall webhook
+    // spares the session of a reinstall. Empty in rows stored before it.
+    updatedAt: integer({ mode: "timestamp_ms" })
+      .$defaultFn(() => new Date())
+      .$onUpdateFn(() => new Date()),
   },
   (table) => [index("session_shop_idx").on(table.shop)],
 );
@@ -146,6 +151,7 @@ export const generationJobTable = sqliteTable(
         "email_erased",
         "product_access",
         "product_currency",
+        "customer_redacted",
       ],
     }),
     queuedAt: integer({ mode: "timestamp_ms" }).notNull(),
@@ -154,13 +160,18 @@ export const generationJobTable = sqliteTable(
     // How customer emails are made. Kept for display after the address above
     // is cleared. Empty for runs recorded before it whose method is unknown.
     emailSource: text({ enum: ["example", "alias"] }),
-    // Set when the uninstall webhook erased the address before it was done.
+    // Set when the uninstall webhook or a customer's redaction erased the
+    // address before it was done.
     baseEmailErased: integer({ mode: "boolean" }).notNull().default(false),
     // Customer chosen for an order run. Empty when the worker picks one.
     customerId: text(),
+    // Order the inputs were copied from and its customer, kept only to find
+    // them again for a privacy request. Empty in runs recorded before #93.
+    sourceOrderId: text(),
+    sourceCustomerId: text(),
     // Variants and quantities copied from a source order or chosen by the
     // user. Empty for runs recorded before choosing, which used one variant
-    // picked by the worker. The source order itself is not stored.
+    // picked by the worker.
     lineItems: text({ mode: "json" }).$type<OrderLineItem[]>(),
     // Where the line items came from. Empty for runs recorded before it,
     // whose line items, if any, were copied.
@@ -176,8 +187,9 @@ export const generationJobTable = sqliteTable(
     tags: text({ mode: "json" }).$type<string[]>(),
     // Metafields copied from a source order, as confirmed by the user.
     metafields: text({ mode: "json" }).$type<OrderMetafield[]>(),
-    // Set when the uninstall webhook erased the additional details, note,
-    // copied tags or metafields. The name predates all but the first.
+    // Set when the uninstall webhook or a customer's redaction erased the
+    // additional details, note, copied tags or metafields, or the chosen
+    // customer. The name predates all but the first.
     customAttributesErased: integer({ mode: "boolean" })
       .notNull()
       .default(false),
@@ -270,4 +282,43 @@ export const testCustomerTable = sqliteTable(
     registeredAt: integer({ mode: "timestamp_ms" }).notNull(),
   },
   (table) => [primaryKey({ columns: [table.shop, table.customerId] })],
+);
+
+// When a store last uninstalled the app: shop/redact arrives days later and
+// must spare what was recorded after a reinstall.
+export const shopUninstallTable = sqliteTable("shop_uninstall", {
+  shop: text().notNull().primaryKey(),
+  uninstalledAt: integer({ mode: "timestamp_ms" }).notNull(),
+});
+
+/** Runs found by the email of a request; no position for the whole run. */
+export type EmailMatch = { runId: string; position: number | null };
+
+// Requests of customers to view their data, answered by the operator by hand.
+// Never read by the generation features.
+export const customerDataRequestTable = sqliteTable(
+  "customer_data_request",
+  {
+    shop: text().notNull(),
+    requestId: text().notNull(),
+    receivedAt: integer({ mode: "timestamp_ms" }).notNull(),
+    // The fields below identify the customer. They are cleared once the
+    // request is completed or its data is erased.
+    customerId: text(),
+    // Only for requests without a customer ID.
+    email: text(),
+    orderIds: text({ mode: "json" }).$type<string[]>(),
+    emailMatches: text({ mode: "json" }).$type<EmailMatch[]>(),
+    // Data erased from the other tables before the request was answered.
+    heldData: text({ mode: "json" }).$type<unknown[]>(),
+    // Latest time to erase the held data and the fields above, set by a
+    // redaction that arrived before the answer.
+    eraseBy: integer({ mode: "timestamp_ms" }),
+    // The whole store was redacted: no trace is kept after the answer.
+    shopRedacted: integer({ mode: "boolean" }).notNull().default(false),
+    completedAt: integer({ mode: "timestamp_ms" }),
+    // Set when the data was erased at the deadline without an answer.
+    erasedAt: integer({ mode: "timestamp_ms" }),
+  },
+  (table) => [primaryKey({ columns: [table.shop, table.requestId] })],
 );

@@ -28,7 +28,10 @@ COPY --from=build /app/build ./build
 COPY --from=build /app/assets ./assets
 COPY --from=build /app/drizzle ./drizzle
 COPY --from=build /app/scripts/migrate.mjs ./scripts/
-COPY --from=build /app/app/db/sqlite.server.mjs ./app/db/
+# scripts/data-requests.ts runs from source with Node.js type stripping.
+COPY --from=build /app/scripts/data-requests.ts ./scripts/
+COPY --from=build /app/app/db ./app/db
+COPY --from=build /app/app/db.server.ts /app/app/customer-generation.ts ./app/
 
 EXPOSE 3000
 CMD ["sh", "-c", "npm run setup && exec ./node_modules/.bin/react-router-serve ./build/server/index.js"]

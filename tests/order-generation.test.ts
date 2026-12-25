@@ -820,6 +820,7 @@ const sourceOrder = (name = "#1001", requiresShipping = [false, false]) => ({
     ],
     pageInfo: { hasNextPage: false },
   },
+  customer: { id: "gid://shopify/Customer/77" },
   metafields: {
     nodes: [
       copiedMetafields[0],
@@ -1104,6 +1105,8 @@ test("copies the source line items read again on the server", async () => {
     },
   ];
   expect(getGenerationJob(store.shop, runId)).toMatchObject({
+    sourceOrderId,
+    sourceCustomerId: "gid://shopify/Customer/77",
     lineItems: copied,
     customAttributes: editedAttributes,
     note: "編集したメモ",

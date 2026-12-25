@@ -9,7 +9,8 @@ import {
 } from "../../order-inputs";
 import { read } from "./order-write.server";
 
-// Customer, address, discount, shipping line and payment fields are never
+// Only the customer's ID is read, and only on submission: it finds the copied
+// inputs again for a privacy request. Address, discount, shipping line and payment fields are never
 // selected. Whether each line item needs shipping is copied as it is.
 // Additional details, the note, the tags and metafields may be copied when
 // chosen. Metafields the app cannot read are not returned at all.
@@ -50,7 +51,10 @@ const searchQuery = `#graphql
 const orderQuery = `#graphql
   query DuplicateSourceOrder($id: ID!) {
     shop { currencyCode }
-    order(id: $id) { ...DuplicateSource }
+    order(id: $id) {
+      ...DuplicateSource
+      customer { id }
+    }
   }
   ${sourceFragment}
 `;
@@ -98,7 +102,12 @@ const searchResponse = v.object({
 });
 const orderResponse = v.object({
   errors,
-  data: v.object({ shop, order: v.nullable(order) }),
+  data: v.object({
+    shop,
+    order: v.nullable(
+      v.object({ ...order.entries, customer: v.nullable(v.object({ id })) }),
+    ),
+  }),
 });
 
 /** Order numbers such as `#1001` or `JP1001-A`, safe inside a quoted search. */
@@ -204,5 +213,10 @@ export async function getSourceOrder(admin: AdminApiContext, orderId: string) {
   const { data } = await read(admin, orderQuery, orderResponse, {
     id: orderId,
   });
-  return data.order ? toSourceOrder(data.order, data.shop.currencyCode) : null;
+  return data.order
+    ? {
+        ...toSourceOrder(data.order, data.shop.currencyCode),
+        customerId: data.order.customer?.id ?? null,
+      }
+    : null;
 }
