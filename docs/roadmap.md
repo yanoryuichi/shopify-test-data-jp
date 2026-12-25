@@ -312,7 +312,11 @@ MVP開発中は同じShopifyアプリ登録と開発ストアを使い、Fly.io�
   - `package-lock.json` を再生成しても差分がなく、依存関係は変わらない。Prettierの整形結果は、対象136ファイルで `.editorconfig` の削除前後とも同じだった。
   - 2026年12月21日に、変更後のファイルを別ディレクトリにコピーし、`npm ci`・`lint`・`typecheck`・`test`（162件、`--pool=threads` で実行）・`build` が通過した。
   - 未検証: `.dockerignore` の変更後のDockerビルド。
-- [ ] AI駆動開発とIssue・PRを活用した開発プロセスの紹介（[#89](https://github.com/yanoryuichi/shopify-test-data-jp/issues/89)）
+- [x] AI駆動開発とIssue・PRを活用した開発プロセスの紹介（[#89](https://github.com/yanoryuichi/shopify-test-data-jp/issues/89)）
+  - [TestData JPのAI駆動開発](ai-driven-development.md)と構成図 `ai-driven-development/collaboration.svg` を追加し、READMEの「AI駆動開発と開発プロセス」からリンクした。内容はユーザーとChatGPTが検討し、ユーザーが承認した。人間・ChatGPT・Claude Codeの役割分担、GitHubを介した連携、開発プロセスと検証の分担、実例3件（#77・#43と#59・#20）、メリットと課題を記載している。
+  - 2026年12月25日に、実例で参照するIssue・PR・コメント・コミット・CIの実行結果をGitHubの記録と照合し、記述との相違がないことを確認した。相対リンクと見出しへのリンクに切れはない。メールアドレス、ストアのドメイン、トークンの形式の文字列は、パターン検索で見つからなかった。
+  - Mermaidの図は、公式パーサー（11.17.2）で構文エラーがないことを確認した。SVGは、XMLとして正しいことと、スタイルを展開した一時コピーの描画で文字が枠内に収まることを確認した。
+  - 未検証: GitHub上での表示（Mermaidの描画、SVGの矢印とフォントを含む）。開発環境のWSL1でChromiumが起動しないため、ブラウザでの表示も確認していない。
 - [ ] GitHubリポジトリの一般公開（[#90](https://github.com/yanoryuichi/shopify-test-data-jp/issues/90)）
 
 ## Phase 6: Shopify App Store審査準備

@@ -97,7 +97,7 @@ npm run dev -- --client-id <自分のClient ID>
 
 これは開発の進め方の説明です。アプリのデータ生成には生成AIを使用していません。
 
-運用ルールは[開発ガイド](docs/development.md#git運用)と[AIエージェント向け指示](AGENTS.md)を参照してください。
+役割分担、GitHubを介した連携の方法、実際のIssue・PRを使った開発の実例は[TestData JPのAI駆動開発](docs/ai-driven-development.md)で紹介しています。運用ルールは[開発ガイド](docs/development.md#git運用)と[AIエージェント向け指示](AGENTS.md)を参照してください。
 
 ## ライセンス
 
