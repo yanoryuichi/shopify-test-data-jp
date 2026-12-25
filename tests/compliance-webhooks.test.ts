@@ -1,8 +1,9 @@
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { createHmac, randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import type { AdminApiContext } from "@shopify/shopify-app-react-router/server";
 import Database from "better-sqlite3";
 import { and, eq, sql } from "drizzle-orm";
@@ -768,53 +769,70 @@ test("spares a reinstall when shop/redact is triggered late or for an earlier un
   expect(sessionCount(shop)).toBe(1);
 });
 
-test("the operator's commands run from source", () => {
-  const directory = mkdtempSync(join(tmpdir(), "tdjp-"));
-  const run = (...args: string[]) =>
-    // From the PATH: execPath is not always Node.js itself.
-    execFileSync("node", args, {
-      encoding: "utf8",
-      env: { ...process.env, SQLITE_DB_PATH: join(directory, "app.sqlite") },
-    });
-  try {
-    run("scripts/migrate.mjs");
-    expect(run("scripts/data-requests.ts", "list")).toContain("index");
-    expect(run("scripts/audit-log.ts", "30")).toContain("index");
-    expect(() => run("scripts/audit-log.ts", "91")).toThrow();
+test(
+  "the operator's commands run from source",
+  { timeout: 30_000 },
+  async () => {
+    const directory = mkdtempSync(join(tmpdir(), "tdjp-"));
+    const run = async (...args: string[]) =>
+      // From the PATH: execPath is not always Node.js itself.
+      (
+        await promisify(execFile)("node", args, {
+          env: {
+            ...process.env,
+            SQLITE_DB_PATH: join(directory, "app.sqlite"),
+          },
+        })
+      ).stdout;
+    try {
+      await run("scripts/migrate.mjs");
+      expect(await run("scripts/data-requests.ts", "list")).toContain("index");
+      expect(await run("scripts/audit-log.ts", "30")).toContain("index");
+      await expect(run("scripts/audit-log.ts", "91")).rejects.toThrow();
 
-    const replay = (...args: string[]) =>
-      run("scripts/replay-erasure.ts", ...args);
-    const at = ago(hour).toISOString();
-    const file = new Database(join(directory, "app.sqlite"));
-    const insert = file.prepare(
-      "insert into test_customer (shop, customerId, registeredAt) values (?, ?, ?)",
-    );
-    for (const name of [shop, otherShop])
-      insert.run(name, customerGid(1), ago(day).getTime());
-    const registered = () =>
-      file.prepare("select shop from test_customer").pluck().all();
-    // Without a time zone, in the future, or for something else.
-    for (const args of [
-      ["app/uninstalled", shop, at.slice(0, -1)],
-      ["shop/redact", shop, new Date(Date.now() + hour).toISOString()],
-      ["customers/redact", shop, at],
-      ["app/uninstalled", "example.com", at],
-      [],
-    ])
-      expect(() => replay(...args)).toThrow();
-    expect(registered()).toHaveLength(2);
-    replay("app/uninstalled", shop, at);
-    expect(registered()).toEqual([otherShop]);
-    replay("shop/redact", shop, at);
-    expect(registered()).toEqual([otherShop]);
-    expect(
-      file.prepare("select actor, action, dataType from audit_log").all(),
-    ).toContainEqual({ actor: "operator", action: "erase", dataType: "shop" });
-    file.close();
-  } finally {
-    rmSync(directory, { recursive: true });
-  }
-});
+      const replay = (...args: string[]) =>
+        run("scripts/replay-erasure.ts", ...args);
+      const at = ago(hour).toISOString();
+      const file = new Database(join(directory, "app.sqlite"));
+      const insert = file.prepare(
+        "insert into test_customer (shop, customerId, registeredAt) values (?, ?, ?)",
+      );
+      for (const name of [shop, otherShop])
+        insert.run(name, customerGid(1), ago(day).getTime());
+      const registered = () =>
+        file.prepare("select shop from test_customer").pluck().all();
+      // Without a time zone, in the future, or for something else.
+      const rejected = [
+        ["app/uninstalled", shop, at.slice(0, -1)],
+        ["shop/redact", shop, new Date(Date.now() + hour).toISOString()],
+        ["customers/redact", shop, at],
+        ["app/uninstalled", "example.com", at],
+        [],
+      ];
+      // Together: starting Node.js is slow in CI.
+      await Promise.all(
+        rejected.map((args) =>
+          expect(replay(...args)).rejects.toThrow("Usage:"),
+        ),
+      );
+      expect(registered()).toHaveLength(2);
+      await replay("app/uninstalled", shop, at);
+      expect(registered()).toEqual([otherShop]);
+      await replay("shop/redact", shop, at);
+      expect(registered()).toEqual([otherShop]);
+      expect(
+        file.prepare("select actor, action, dataType from audit_log").all(),
+      ).toContainEqual({
+        actor: "operator",
+        action: "erase",
+        dataType: "shop",
+      });
+      file.close();
+    } finally {
+      rmSync(directory, { recursive: true });
+    }
+  },
+);
 
 const audited = () =>
   db
