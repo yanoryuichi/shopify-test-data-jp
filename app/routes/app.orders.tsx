@@ -4,8 +4,6 @@ import {
   Form,
   data,
   redirect,
-  useActionData,
-  useFetcher,
   useLoaderData,
   useNavigation,
   useRevalidator,
@@ -126,6 +124,7 @@ import type { action as sourceSearchAction } from "./app.orders_.source";
 import { AppPage } from "../components/app-page";
 import { pageIcon } from "../app-pages";
 import { revalidateAfterOwnSubmissions } from "../revalidation";
+import { useStoreActionData, useStoreFetcher } from "../use-store-response";
 
 export { headers } from "../app-page.server";
 export { AppPageErrorBoundary as ErrorBoundary } from "../components/app-page-error";
@@ -655,7 +654,7 @@ function OrderForm({
     timing === "now" || (!!processedAt && !futureProcessedAt);
   const [mode, setMode] = useState<"default" | "duplicate">("default");
   const [orderNumber, setOrderNumber] = useState("");
-  const sourceSearch = useFetcher<typeof sourceSearchAction>();
+  const sourceSearch = useStoreFetcher<typeof sourceSearchAction>();
   const sourceSearching = sourceSearch.state !== "idle";
   const [searchedNumber, setSearchedNumber] = useState<string | null>(null);
   // Only a search for the number now in the field counts; a failed one clears it.
@@ -707,7 +706,7 @@ function OrderForm({
     "" | keyof typeof shippingAddressLabels
   >("");
   const [shippingMethodId, setShippingMethodId] = useState("");
-  const shipping = useFetcher<typeof shippingLoader>();
+  const shipping = useStoreFetcher<typeof shippingLoader>();
   const shippingLoading = shipping.state !== "idle";
   const shippingMethods = shipping.data?.methods ?? [];
   const shippingMethod =
@@ -1549,7 +1548,7 @@ function OrderRun({
 export default function Orders() {
   const { shop, runId, job, result, recentErrors, items } =
     useLoaderData<typeof loader>();
-  const message = useActionData<{ message: string }>()?.message;
+  const message = useStoreActionData<{ message: string }>()?.message;
   const navigation = useNavigation();
   const { state: revalidationState, revalidate } = useRevalidator();
   const active = job?.status === "pending" || job?.status === "running";

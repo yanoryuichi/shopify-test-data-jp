@@ -7,6 +7,7 @@ import {
 
 import { homePath } from "../app-pages";
 import { parseStoreAccessError, unknownStoreMessage } from "../store-access";
+import { StoreDeniedError } from "../use-store-response";
 
 export function AppPageError({
   title,
@@ -67,6 +68,9 @@ function StoreCheckFailed() {
 
 export function AppPageErrorBoundary() {
   const error = useRouteError();
+
+  // An answer received by an open page told that the store is refused.
+  if (error instanceof StoreDeniedError) return <DevelopmentStoreOnly />;
 
   if (isRouteErrorResponse(error)) {
     const access = parseStoreAccessError(error.data);

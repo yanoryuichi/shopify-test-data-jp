@@ -4,7 +4,6 @@ import {
   Form,
   data,
   redirect,
-  useActionData,
   useLoaderData,
   useNavigation,
   useRevalidator,
@@ -52,6 +51,7 @@ import {
 } from "../development-store-access.server";
 import { AppPage } from "../components/app-page";
 import { pageIcon } from "../app-pages";
+import { useStoreActionData } from "../use-store-response";
 
 export { headers } from "../app-page.server";
 export { AppPageErrorBoundary as ErrorBoundary } from "../components/app-page-error";
@@ -540,7 +540,7 @@ function CustomerRun({
 export default function Customers() {
   const { shop, runId, result, job, items, conditions } =
     useLoaderData<typeof loader>();
-  const message = useActionData<{ message: string }>()?.message;
+  const message = useStoreActionData<{ message: string }>()?.message;
   const navigation = useNavigation();
   const { state: revalidationState, revalidate } = useRevalidator();
   const active = job?.status === "pending" || job?.status === "running";

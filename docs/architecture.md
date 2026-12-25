@@ -55,9 +55,10 @@ Neon/Supabaseは将来PostgreSQLが必要になった場合の候補。現段階
 | ガード | 対象 | 許可しない場合 |
 |---|---|---|
 | `developmentStoreLoader` | 画面のLoader（トップ、404を含む） | 案内画面（ErrorBoundary）を表示する |
-| `developmentStoreRead` | 画面から呼び出す検索・配送方法・履歴詳細 | 各ルートの空の応答とメッセージを返す。入力中の画面は維持する |
-| `developmentStoreAction` | 生成・削除、テスト顧客の登録・解除 | メッセージを返す |
+| `developmentStoreRead` | 画面から呼び出す検索・配送方法・履歴詳細 | 各ルートの空の応答に、メッセージと理由（`storeAccess`）を付けて返す |
+| `developmentStoreAction` | 生成・削除、テスト顧客の登録・解除 | メッセージと理由（`storeAccess`）を返す |
 
+- 表示中の画面が、検索・詳細・送信の応答で非開発ストア（`denied`）と分かった場合は、取得済みのデータを残さず、案内画面に切り替える。判定不能（`unknown`）の場合はメッセージだけを表示し、入力中のフォームを維持する。画面では `useFetcher`・`useActionData` を直接使わず、この切り替えを行う `useStoreFetcher`・`useStoreActionData`（`app/use-store-response.ts`）を使う。
 - 共通レイアウト（`app.tsx`）はストアのデータを返さないため、認証だけを行う。Webhookと開示用CLIには適用しない。`tests/read-access.test.ts` は `app/routes/app.*` の全Loader・Actionを列挙し、ガードのないルートの追加を検出する。
 - 判定結果はキャッシュせず、リクエストごとに照会する。開発ストアでなくなった後に、古い判定でデータを表示しないためである。追加の照会は、画面の表示、履歴・結果のポーリング、検索のそれぞれで1リクエストにつき1回となる。フィールドの少ない照会で、約1.5秒間隔のポーリングでも、Standardプランの回復速度（毎秒100ポイント）に対して十分小さいと見込む。[レート制限](https://shopify.dev/docs/apps/build/apis/graphql-admin/rate-limits)
 - 注文生成とテスト顧客の登録の画面は、検索など別のルートへの送信後にLoaderを再実行しない（`app/revalidation.ts`）。不要な照会を減らし、再実行時の判定の失敗で入力中のフォームが失われることを防ぐ。

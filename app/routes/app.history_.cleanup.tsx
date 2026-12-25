@@ -3,7 +3,6 @@ import {
   Link,
   data,
   redirect,
-  useActionData,
   useLoaderData,
   useNavigation,
 } from "react-router";
@@ -24,6 +23,7 @@ import {
 import { AppPage } from "../components/app-page";
 import { Card } from "../components/run-view";
 import { pageIcon } from "../app-pages";
+import { useStoreActionData } from "../use-store-response";
 
 export { headers } from "../app-page.server";
 export { AppPageErrorBoundary as ErrorBoundary } from "../components/app-page-error";
@@ -134,7 +134,7 @@ const deletionMessages = {
 
 export default function Cleanup() {
   const { back, details } = useLoaderData<typeof loader>();
-  const message = useActionData<{ message: string }>()?.message;
+  const message = useStoreActionData<{ message: string }>()?.message;
   const busy = useNavigation().state !== "idle";
   return (
     <AppPage title="生成データの削除" icon={pageIcon("/app/history")}>

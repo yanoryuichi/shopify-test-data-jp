@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { useFetcher } from "react-router";
 
 import {
   customerFilterLabels,
@@ -16,6 +15,7 @@ import {
 } from "../order-customers";
 import type { action as customerSearchAction } from "../routes/app.orders_.customers";
 import { ConditionRow, FormRows } from "./run-view";
+import { useStoreFetcher } from "../use-store-response";
 
 export const chooseCustomerModalId = "choose-customer";
 export const autoCustomerLabel = "自動で選択（注文ごとに別の顧客）";
@@ -132,7 +132,7 @@ function ChooseCustomerModal({
   const [registrationError, setRegistrationError] = useState<string | null>(
     null,
   );
-  const search = useFetcher<typeof customerSearchAction>();
+  const search = useStoreFetcher<typeof customerSearchAction>();
   const searching = search.state !== "idle";
   const [results, setResults] = useState<CustomerResults | null>(null);
   // The latest request, with the search it was for. A fetcher drops the
@@ -155,6 +155,12 @@ function ChooseCustomerModal({
       { method: "post", action: "/app/orders/customers" },
     );
   };
+
+  // The guidance page for a refused store must not leave the dialog open.
+  useEffect(() => {
+    const current = modal.current;
+    return () => current?.hideOverlay?.();
+  }, []);
 
   // Each opening starts from the confirmed customer. The first one lists
   // the customers orders can be made for.
@@ -202,7 +208,7 @@ function ChooseCustomerModal({
     return () => field.removeEventListener("keydown", onKeyDown);
   }, [candidate]);
 
-  const registration = useFetcher<RegistrationAnswer>();
+  const registration = useStoreFetcher<RegistrationAnswer>();
   const registering = registration.state !== "idle";
   // The customer of the registration waiting for its answer.
   const submitted = useRef<OrderCustomer | null>(null);

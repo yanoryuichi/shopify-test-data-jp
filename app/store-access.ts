@@ -1,6 +1,6 @@
 import * as v from "valibot";
 
-/** Why a page of the app is not shown for a store. */
+/** Why the app refused a store, in thrown errors and in refused answers. */
 const storeAccessErrorSchema = v.object({
   storeAccess: v.picklist(["denied", "unknown"]),
 });
@@ -15,7 +15,7 @@ export const storeReadMessages = {
   unknown: unknownStoreMessage,
 } as const;
 
-/** Reads the reason from the data of a thrown route error, if it is one. */
+/** Reads the reason from the data of an error or answer, if it is refused. */
 export function parseStoreAccessError(data: unknown) {
   const result = v.safeParse(storeAccessErrorSchema, data);
   return result.success ? result.output.storeAccess : null;

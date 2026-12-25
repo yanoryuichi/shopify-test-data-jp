@@ -1,12 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  data,
-  useActionData,
-  useFetcher,
-  useLoaderData,
-  useNavigation,
-  useSubmit,
-} from "react-router";
+import { data, useLoaderData, useNavigation, useSubmit } from "react-router";
 import * as v from "valibot";
 
 import { pageIcon } from "../app-pages";
@@ -30,6 +23,7 @@ import {
 } from "../development-store-access.server";
 import { revalidateAfterOwnSubmissions } from "../revalidation";
 import type { action as searchAction } from "./app.test-customers_.search";
+import { useStoreActionData, useStoreFetcher } from "../use-store-response";
 
 export { headers } from "../app-page.server";
 export { AppPageErrorBoundary as ErrorBoundary } from "../components/app-page-error";
@@ -147,10 +141,10 @@ function CustomerName({ id, name }: { id: string; name: string | null }) {
 
 export default function TestCustomers() {
   const { shop, customers } = useLoaderData<typeof loader>();
-  const actionData = useActionData<ActionResult>();
+  const actionData = useStoreActionData<ActionResult>();
   const busy = useNavigation().state !== "idle";
   const submit = useSubmit();
-  const search = useFetcher<typeof searchAction>();
+  const search = useStoreFetcher<typeof searchAction>();
   const searching = search.state !== "idle";
   const [term, setTerm] = useState("");
   const [candidate, setCandidate] = useState<{

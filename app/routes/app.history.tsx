@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
   data,
-  useActionData,
-  useFetcher,
   useLoaderData,
   useNavigation,
   useRevalidator,
@@ -47,6 +45,7 @@ import {
 } from "../development-store-access.server";
 import { AppPage } from "../components/app-page";
 import { pageIcon } from "../app-pages";
+import { useStoreActionData, useStoreFetcher } from "../use-store-response";
 
 export { headers } from "../app-page.server";
 export { AppPageErrorBoundary as ErrorBoundary } from "../components/app-page-error";
@@ -194,8 +193,8 @@ function DetailDialog({
   target: DetailTarget | null;
   onClosed: () => void;
 }) {
-  const detail = useFetcher<typeof detailsLoader>();
-  const cleanup = useFetcher<ActionResult>();
+  const detail = useStoreFetcher<typeof detailsLoader>();
+  const cleanup = useStoreFetcher<ActionResult>();
   const modal = useRef<HTMLElementTagNameMap["s-modal"]>(null);
   const [labels, setLabels] = useState<
     ReadonlyMap<string, { label: string; email: string | null }>
@@ -212,6 +211,12 @@ function DetailDialog({
   const active = isActiveStatus(details?.status);
   const deleting = cleanup.state !== "idle";
   const load = detail.load;
+
+  // The guidance page for a refused store must not leave the dialog open.
+  useEffect(() => {
+    const current = modal.current;
+    return () => current?.hideOverlay?.();
+  }, []);
 
   // Names are read once when the dialog opens.
   useEffect(() => {
@@ -441,7 +446,7 @@ function DetailDialog({
 
 export default function History() {
   const { shop, runs, page, pageCount } = useLoaderData<typeof loader>();
-  const actionData = useActionData<ActionResult>();
+  const actionData = useStoreActionData<ActionResult>();
   const [, setSearchParams] = useSearchParams();
   const { state: navigationState } = useNavigation();
   const { state: revalidationState, revalidate } = useRevalidator();
@@ -472,6 +477,15 @@ export default function History() {
     actionData && "message" in actionData ? actionData.message : undefined;
   const recorded =
     actionData && "recorded" in actionData ? actionData.recorded : undefined;
+
+  // The guidance page for a refused store must not leave the dialog open. The
+  // dialog is there only while there are runs.
+  const hasRuns = runs.length > 0;
+  useEffect(() => {
+    if (!hasRuns) return;
+    const current = modal.current;
+    return () => current?.hideOverlay?.();
+  }, [hasRuns]);
 
   // Selection is limited to the page shown.
   useEffect(() => {

@@ -19,10 +19,24 @@ import {
 import { registerTestCustomer } from "../app/db/test-customers.server";
 import { revalidateAfterOwnSubmissions } from "../app/revalidation";
 import * as history from "../app/routes/app.history";
+import * as testCustomers from "../app/routes/app.test-customers";
+import { action as searchTestCustomers } from "../app/routes/app.test-customers_.search";
 import { authenticate } from "../app/shopify.server";
+import { StoreDeniedError } from "../app/use-store-response";
 import { storePlan } from "./development-store";
 
 const sqlite = vi.hoisted(() => ({ close: () => {} }));
+// The answer a page's fetchers hold, as after a request from the open page.
+const fetcherAnswer = vi.hoisted(() => ({ data: undefined as unknown }));
+vi.mock("react-router", async (original) => ({
+  ...(await original<typeof import("react-router")>()),
+  useFetcher: () => ({
+    state: "idle",
+    data: fetcherAnswer.data,
+    submit: () => {},
+    load: () => {},
+  }),
+}));
 vi.mock("../app/shopify.server", () => ({ authenticate: { admin: vi.fn() } }));
 vi.mock("../app/db.server", async () => {
   const { default: SQLite } = await import("better-sqlite3");
@@ -61,6 +75,7 @@ registerTestCustomer(shop, "gid://shopify/Customer/4343");
 
 const graphql = vi.fn<AdminApiContext["graphql"]>();
 beforeEach(() => {
+  fetcherAnswer.data = undefined;
   vi.resetAllMocks();
   vi.mocked(authenticate.admin).mockResolvedValue({
     admin: { graphql },
@@ -130,6 +145,10 @@ test.each(handlers)(
         /gid:|4242|4343|read-access|PRIVATE_UPSTREAM_ERROR/,
       );
       expect(result.body).not.toContain(runId);
+      // Every refusal tells why, so that an open page can react to it.
+      expect(JSON.parse(result.body)).toMatchObject({
+        storeAccess: status === 403 ? "denied" : "unknown",
+      });
       // Only the store check itself is sent to Shopify.
       expect(graphql).toHaveBeenCalledTimes(1);
       expect(graphql.mock.calls[0][0]).toContain("query DevelopmentStorePlan");
@@ -203,6 +222,111 @@ test("shows the guidance page instead of the data", async () => {
   const allowed = await renderHistory();
   expect(allowed.status).toBe(200);
   expect(allowed.html).toContain(shop);
+});
+
+/** Renders the open page of registered customers, with their names shown. */
+async function openTestCustomers(actionData?: unknown) {
+  const handler = createStaticHandler([
+    {
+      id: "page",
+      path: "/app/test-customers",
+      Component: testCustomers.default,
+      ErrorBoundary: testCustomers.ErrorBoundary,
+      loader: testCustomers.loader,
+    },
+  ]);
+  graphql.mockResolvedValueOnce(storePlan(true)).mockResolvedValueOnce(
+    Response.json({
+      data: {
+        nodes: [
+          {
+            id: "gid://shopify/Customer/4343",
+            firstName: "花子",
+            lastName: "山田",
+            displayName: "花子 山田",
+            defaultEmailAddress: { emailAddress: "hanako@example.com" },
+          },
+        ],
+      },
+    }),
+  );
+  const context = await handler.query(
+    new Request("https://test.example/app/test-customers"),
+  );
+  if (context instanceof Response) throw new Error("Expected a page");
+  if (actionData) context.actionData = { page: actionData };
+  return (error?: Error) => {
+    const shown = error ? { ...context, errors: { page: error } } : context;
+    return renderToStaticMarkup(
+      createElement(StaticRouterProvider, {
+        router: createStaticRouter(handler.dataRoutes, shown),
+        context: shown,
+        hydrate: false,
+      }),
+    );
+  };
+}
+
+test("replaces an open page once a lookup tells that the store is refused", async () => {
+  const render = await openTestCustomers();
+  expect(render()).toContain("hanako@example.com");
+  const search = async () => {
+    const url = new URL("https://test.example/app/test-customers/search");
+    const request = new Request(url, {
+      method: "POST",
+      body: new URLSearchParams({ term: "" }),
+    });
+    return (
+      await searchTestCustomers({ request, url } as Parameters<
+        typeof searchTestCustomers
+      >[0])
+    ).data;
+  };
+
+  // A check that failed only adds a message to the page.
+  graphql.mockRejectedValueOnce(new Error("network"));
+  fetcherAnswer.data = await search();
+  expect(render()).toContain("hanako@example.com");
+  expect(render()).toContain("開発ストアか確認できませんでした");
+
+  // The server renderer has no error boundaries: it reports the error that
+  // the route's boundary receives in the browser.
+  graphql.mockResolvedValueOnce(storePlan(false));
+  fetcherAnswer.data = await search();
+  expect(() => render()).toThrow(StoreDeniedError);
+  const guidance = render(new StoreDeniedError());
+  expect(guidance).toContain("開発ストア専用のアプリです");
+  expect(guidance).not.toContain("hanako@example.com");
+});
+
+test("replaces an open page once its own submission is refused", async () => {
+  const submit = async () => {
+    const url = new URL("https://test.example/app/test-customers");
+    const request = new Request(url, { method: "POST" });
+    const answer = await testCustomers.action({
+      request,
+      url,
+    } as Parameters<typeof testCustomers.action>[0]);
+    return (answer as Response).json();
+  };
+  graphql.mockRejectedValueOnce(new Error("network"));
+  const failed = await openTestCustomers(await submit());
+  expect(failed()).toContain("hanako@example.com");
+
+  graphql.mockResolvedValueOnce(storePlan(false));
+  const denied = await openTestCustomers(await submit());
+  expect(() => denied()).toThrow(StoreDeniedError);
+});
+
+test("reads every answer through the hooks that react to a refusal", () => {
+  const sources = import.meta.glob<string>("../app/**/*.tsx", {
+    eager: true,
+    query: "?raw",
+    import: "default",
+  });
+  expect(Object.keys(sources).length).toBeGreaterThan(10);
+  for (const [file, source] of Object.entries(sources))
+    expect(source, file).not.toMatch(/\buse(Fetcher|ActionData)\b/);
 });
 
 test("reloads a page after its own submissions but not after its searches", () => {
