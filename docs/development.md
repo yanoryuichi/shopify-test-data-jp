@@ -405,6 +405,18 @@ PRの **Checks** タブにある **Quality checks** で結果を確認する。�
 
 [Valibot の `safeParse`](https://valibot.dev/api/safeParse/)・[Faker のロケール](https://fakerjs.dev/guide/localization.html)・[予約済みドメイン（RFC 2606）](https://datatracker.ietf.org/doc/html/rfc2606)・[生成データの要件](requirements.md#生成データ)
 
+### ロゴとアイコン
+
+原本は `assets/brand/logo.svg`（#97で承認されたデザイン）。派生ファイルは直接編集せず、原本を変更した場合は `npm run generate:brand`（`scripts/generate-brand-images.ts`）で作り直す。PNGの描画には、商品画像と同じ `@napi-rs/canvas` を使う。
+
+| ファイル | 用途 | 原本との違い |
+|---|---|---|
+| `assets/brand/app-store-icon.png` | Shopify登録用のアプリアイコン（1200×1200px） | シンボル全体を0.92倍に一様に縮小し、中央に移動 |
+| `public/favicon.svg`・`website/logo.svg` | アプリのファビコン、公開ウェブサイトのロゴとファビコン | なし（同一の内容） |
+| `public/favicon.png`・`website/favicon.png` | SVGのファビコンに対応しないブラウザ用（32×32px） | なし（PNGに変換） |
+
+登録用アイコンの規格は、1200×1200pxのPNGまたはJPEG、角丸なし、シンボルは縦または横の750〜900px、周囲75px以上の余白で、Shopifyの商標や文字を含めない。原本のままでは高さが900pxを超えるため縮小している。`tests/brand-images.test.ts` で寸法、不透明な背景、シンボルの大きさと位置、SVGの一致を確認する。[アイコンの規格](https://shopify.dev/docs/apps/design/visual-design#app-icon)・[掲載のガイドライン](https://shopify.dev/docs/apps/launch/shopify-app-store/best-practices#2-app-icon)
+
 ## Shopify公式資料・AI開発
 
 - https://shopify.dev/docs/api/shopify-app-react-router/latest

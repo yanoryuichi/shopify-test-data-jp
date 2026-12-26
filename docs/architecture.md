@@ -82,10 +82,12 @@ shopify-test-data-jp/
     db.server.ts
     entry.server.tsx    # サーバーの入口。ワーカーを開始
     shopify.server.ts   # Shopify公式SDKの設定
+  assets/brand/         # ロゴの原本とShopify登録用アイコン
   assets/fonts/         # 商品画像用フォント
+  public/               # アプリのファビコン（ロゴの派生ファイル）
   drizzle/              # Drizzleマイグレーション
   website/              # GitHub Pagesで公開する静的ページ（アプリとは独立）
-  scripts/              # マイグレーションの実行、運営者用のCLI（開示要求、監査ログ、消去の再実行）、ライセンス表示の生成
+  scripts/              # マイグレーションの実行、運営者用のCLI（開示要求、監査ログ、消去の再実行）、ライセンス表示の生成、ロゴの派生ファイルの生成
   tests/                # Vitest
   docs/
   extensions/           # Shopify拡張機能用（未使用）

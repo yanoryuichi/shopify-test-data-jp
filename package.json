@@ -19,6 +19,7 @@
     "data-requests": "node scripts/data-requests.ts",
     "audit-log": "node scripts/audit-log.ts",
     "replay-erasure": "node scripts/replay-erasure.ts",
+    "generate:brand": "node scripts/generate-brand-images.ts",
     "test": "vitest run",
     "test:watch": "vitest watch",
     "lint": "eslint --ignore-path .gitignore --cache --cache-location ./node_modules/.cache/eslint .",

@@ -17,6 +17,7 @@
 | `website/terms.html` | <https://yanoryuichi.github.io/shopify-test-data-jp/terms.html> |
 | `website/support.html` | <https://yanoryuichi.github.io/shopify-test-data-jp/support.html> |
 | `website/style.css` | 共通スタイル |
+| `website/logo.svg`・`website/favicon.png` | ヘッダーのロゴとファビコン。[ロゴの原本](development.md#ロゴとアイコン)から生成するため、直接編集しない |
 
 - サイトは `/shopify-test-data-jp/` の下で配信されるため、サイト内のリンクは `privacy.html` のような相対パスにする。`/` で始めない。
 - `website/` に置いたファイルは、`.` で始まるものを除いてすべて公開される。公開しないものを置かない。

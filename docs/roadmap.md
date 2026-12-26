@@ -389,7 +389,12 @@ MVP開発中は同じShopifyアプリ登録と開発ストアを使い、Fly.io�
   - 2026年12月26日に、ユーザーの承認を得て `main` を `5e568db` に進め、GitHub Pagesを設定して[公開した](https://yanoryuichi.github.io/shopify-test-data-jp/)（[実行結果](https://github.com/yanoryuichi/shopify-test-data-jp/actions/runs/51941620898)）。ログインなしで、4ページとCSSが `main` の内容と一致すること、HTTPSへの転送、ページ間と外部のリンク、`website/` の外の資料が配信されていないことを確認した。
   - Pagesを有効にすると `develop` からの公開も自動で許可されたため、公開の前に外し、`main` だけを許可した。
   - 未検証: 公開後のURLのブラウザでの見た目（同じ内容をローカルでは確認済み）。申請前に残る事項は[公開ウェブサイト](website.md#申請前に残る事項)を参照する。
-- [ ] アプリアイコン・ロゴの作成（[#97](https://github.com/yanoryuichi/shopify-test-data-jp/issues/97)）
+- [x] アプリアイコン・ロゴの作成（[#97](https://github.com/yanoryuichi/shopify-test-data-jp/issues/97)）
+  - 承認されたSVGを `assets/brand/logo.svg` に原本として保存し、Shopify登録用アイコン `assets/brand/app-store-icon.png` と、アプリ・公開ウェブサイトのファビコンを生成した。公開ウェブサイトのヘッダーとREADMEにロゴを掲載した。保存先と生成方法は[開発ガイド](development.md#ロゴとアイコン)に記載した。依存パッケージは追加していない。
+  - 2026年12月26日に公式資料で規格と商標の要件を確認した。原本のままではシンボルの高さが上限の900pxを超えるため、登録用だけ全体を0.92倍に縮小して中央に移動した（シンボルは696×861px）。
+  - Microsoft Edgeのヘッドレスモードで16・32・64・128pxの表示を確認した。32px以上では円柱ときらめきを識別できる。16pxでは円柱の線と小さいきらめきが細かくつぶれるが、全体の形は分かる。
+  - `lint`・`typecheck`・`test`（276件、`--pool=threads` で実行）・`build`・`git diff --check` を確認した。ビルドしたアプリを仮の設定と一時DBで起動し、公開ページのファビコンの指定と配信を確認した。公開ウェブサイトは `/shopify-test-data-jp/` の下で配信し、4ページのロゴの表示と、幅375・320pxで横方向のはみ出しがないことを確認した。
+  - 未検証: Shopifyの登録画面と管理画面での表示（管理画面のナビゲーションではShopifyがSVGに変換する）、ブラウザのタブでのファビコンの見た目、GitHub上のREADMEの表示、GitHub Pagesへの公開後の表示。
 - [ ] App Store掲載情報・スクリーンショットの作成（[#98](https://github.com/yanoryuichi/shopify-test-data-jp/issues/98)）
 - [ ] 公開前の総合テスト（[#99](https://github.com/yanoryuichi/shopify-test-data-jp/issues/99)）
 - [ ] 審査担当者向け資料・操作動画の作成と申請前チェック（[#100](https://github.com/yanoryuichi/shopify-test-data-jp/issues/100)）
