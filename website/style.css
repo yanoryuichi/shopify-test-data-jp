@@ -1,0 +1,124 @@
+:root {
+  --text: #1f2933;
+  --muted: #52606d;
+  --line: #cbd2d9;
+  --link: #0b5cad;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  max-width: 48rem;
+  margin: 0 auto;
+  padding: 0 1.25rem;
+  color: var(--text);
+  background: #fff;
+  font-family:
+    system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", "Noto Sans CJK JP",
+    "Yu Gothic UI", Meiryo, sans-serif;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+
+header {
+  padding: 1.25rem 0 1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.site-name {
+  margin: 0 0 0.25rem;
+  font-weight: 700;
+}
+
+nav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+a {
+  color: var(--link);
+}
+
+nav a[aria-current="page"] {
+  color: var(--text);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.4;
+}
+
+h1 {
+  margin: 2rem 0 1rem;
+  font-size: 1.75rem;
+}
+
+h2 {
+  margin: 2.5rem 0 0.75rem;
+  font-size: 1.3rem;
+}
+
+h3 {
+  margin: 1.75rem 0 0.5rem;
+  font-size: 1.05rem;
+}
+
+main ul {
+  padding-left: 1.5rem;
+}
+
+li + li {
+  margin-top: 0.25rem;
+}
+
+nav li + li {
+  margin-top: 0;
+}
+
+dt {
+  font-weight: 700;
+}
+
+dd {
+  margin: 0 0 0.75rem;
+}
+
+.notice {
+  padding: 0.75rem 1rem;
+  border-left: 4px solid #b7791f;
+  background: #fdf6e3;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  width: 50%;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+th {
+  background: #f5f7fa;
+}
+
+footer {
+  margin-top: 3rem;
+  padding: 1rem 0 2rem;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+}
