@@ -50,4 +50,5 @@
 - [ ] 運営者の氏名・住所の表示や開示方法について、適用される法令を確認する
 - [ ] 公開用環境の確認結果（暗号化、アクセス制限、バックアップ、[30日の期限への対策](production.md#消去の期限とバックアップ)）に合わせて、「予定」の記載を更新する
 - [ ] 利用規約の免責・責任の制限を含む正式な内容を確認し、適用開始日を定めて「公開準備中」「仮のアドレス」の表示を外す
+- [ ] 利用規約とデータ保護の条件を利用者に提示する方法と、必要な同意を取得・維持する方法を確認する。URLの公開や登録だけでは、合意が成立したと扱わない。インストール画面に利用規約を表示しても、同意の取得・維持はアプリの開発者の責任とされている（[利用規約のURL](https://shopify.dev/docs/apps/launch/shopify-app-store/best-practices)・[データ保護の合意の要件](https://shopify.dev/docs/apps/launch/protected-customer-data#requirements)）
 - [ ] 最新のShopifyの要件を確認し、プライバシーポリシー・利用規約のURLとサポート用メールアドレスを登録する（#98・#100）。利用規約のURLは、登録するとインストール画面に表示される。[公式資料](https://shopify.dev/docs/apps/launch/shopify-app-store/best-practices)
