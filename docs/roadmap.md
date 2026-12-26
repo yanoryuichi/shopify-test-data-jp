@@ -381,6 +381,12 @@ MVP開発中は同じShopifyアプリ登録と開発ストアを使い、Fly.io�
   - 未検証: Fly.ioのスナップショットの取得・復元・削除の時刻、Fly.ioの送信元のASNと国の判定、名前を変えた設定での `npm run dev` とデプロイ、アカウントの二要素認証。
   - 未解決: 消去の期限の余裕は約23時間で、Fly.ioがVolumeを別のホストへ移した場合は30日を超え得る。[対策](production.md#消去の期限とバックアップ)を申請前に決める。
 - [ ] プライバシーポリシー・利用規約・サポート窓口の整備（[#96](https://github.com/yanoryuichi/shopify-test-data-jp/issues/96)）
+  - アプリの紹介、プライバシーポリシー、利用規約、サポート情報の4ページを `website/` に作成し、GitHub Pagesへの手動の公開用ワークフローを追加した。構成、公開手順、申請前に残る事項は[公開ウェブサイト](website.md)に記載した。
+  - サポート用メールアドレスは仮のもので、問い合わせは受け付けていない。
+  - Fly.ioが接続元のIPアドレスを含むトレースを米国で最長60日保持することを公式資料で確認し、プライバシーポリシーと[公開用環境の資料](production.md#ログ)に加えた。
+  - 2026年12月26日に、ローカルで `/shopify-test-data-jp/` の下に配信し、全ページの表示、ページ間のリンク、相対パスを確認した。Microsoft Edgeのヘッドレスモードで、幅1280・375・320pxのいずれでも横方向のはみ出しがないことを確認した。
+  - PRレビューを受けて、DBの外に残す運営者の記録（予定）をプライバシーポリシーに加え、既存顧客の登録条件を#79の仕様に揃え、同意の取得・維持の方法の確認を申請前の事項に加えた。
+  - 未検証（承認待ち）: GitHub Pagesの設定、ワークフローの実行、予定URLでの公開の確認。
 - [ ] アプリアイコン・ロゴの作成（[#97](https://github.com/yanoryuichi/shopify-test-data-jp/issues/97)）
 - [ ] App Store掲載情報・スクリーンショットの作成（[#98](https://github.com/yanoryuichi/shopify-test-data-jp/issues/98)）
 - [ ] 公開前の総合テスト（[#99](https://github.com/yanoryuichi/shopify-test-data-jp/issues/99)）

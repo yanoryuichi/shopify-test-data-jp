@@ -84,11 +84,12 @@ shopify-test-data-jp/
     shopify.server.ts   # Shopify公式SDKの設定
   assets/fonts/         # 商品画像用フォント
   drizzle/              # Drizzleマイグレーション
+  website/              # GitHub Pagesで公開する静的ページ（アプリとは独立）
   scripts/              # マイグレーションの実行、運営者用のCLI（開示要求、監査ログ、消去の再実行）、ライセンス表示の生成
   tests/                # Vitest
   docs/
   extensions/           # Shopify拡張機能用（未使用）
-  .github/workflows/    # CI、Fly.ioへの手動デプロイ
+  .github/workflows/    # CI、Fly.ioへの手動デプロイ、GitHub Pagesへの手動公開
   shopify.app.local.toml # ローカル開発用のアプリ設定
   shopify.app.development.toml # Fly.io検証環境（開発用）のアプリ設定
   shopify.web.toml

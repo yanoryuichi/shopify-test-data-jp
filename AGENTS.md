@@ -17,6 +17,7 @@ Use the [Shopify AI Toolkit](https://shopify.dev/docs/apps/build/ai-toolkit) for
 - 画面構成・UI: [docs/ui-design.md](docs/ui-design.md)
 - 保護対象顧客データ・保持期間・監査ログ: [docs/protected-customer-data.md](docs/protected-customer-data.md)
 - 公開用環境の構築・運用: [docs/production.md](docs/production.md)
+- 公開ウェブサイト（プライバシーポリシー等）: [docs/website.md](docs/website.md)
 - 第三者向けの環境構築: [docs/setup.md](docs/setup.md)
 - 開発・Git運用: [docs/development.md](docs/development.md)
 - 実装順序・進捗: [docs/roadmap.md](docs/roadmap.md)
