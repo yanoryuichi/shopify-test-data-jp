@@ -2,7 +2,7 @@
 
 アプリの紹介、プライバシーポリシー、利用規約、サポート情報の公開用ページの構成と、GitHub Pagesでの公開手順をまとめる（#96）。
 
-- **未公開。** GitHub Pagesの設定、公開、予定URLでの確認は行っていない。いずれもユーザーの承認を得て行う。
+- 2026年12月26日に<https://yanoryuichi.github.io/shopify-test-data-jp/>で公開した。設定の変更と公開は、ユーザーの承認を得て行う。確認結果は[ロードマップ](roadmap.md)に記録する。
 - 文書は審査申請の準備用で、適用開始日は未定。法令や審査への適合を保証するものではない。
 - 公式資料は2026年12月26日に確認した。
 
@@ -10,7 +10,7 @@
 
 `website/` に置く静的なHTMLとCSSだけで構成し、ビルド、JavaScript、アクセス解析、フォームは使わない。アプリとFly.ioの環境には影響しない。
 
-| ファイル | 公開予定URL |
+| ファイル | 公開URL |
 |---|---|
 | `website/index.html` | <https://yanoryuichi.github.io/shopify-test-data-jp/> |
 | `website/privacy.html` | <https://yanoryuichi.github.io/shopify-test-data-jp/privacy.html> |
@@ -26,11 +26,11 @@
 
 [公開用ワークフロー](../.github/workflows/deploy-pages.yml)は手動起動だけで、`main` の `website/` を公開する。PRの作成・マージや `main` への反映だけでは公開されない。
 
-### 初回の設定
+### 初回の設定（実施済み）
 
 1. `develop` を `main` に反映する（リリース）。手動起動には既定のブランチ（`develop`）にワークフローが必要で、公開には `main` の内容が使われる。
-2. リポジトリの **Settings → Environments** で `github-pages` を作成し、**Deployment branches and tags** を **Selected branches and tags** にして、`main` だけを許可する。既に環境があり `develop` が許可されている場合は、`main` に置き換える。公開のたびに承認を求める場合は、**Required reviewers** も設定する。
-3. **Settings → Pages** の **Source** で **GitHub Actions** を選ぶ。ブランチからの公開は、ブランチへの反映だけで公開されるため選ばない。
+2. **Settings → Pages** の **Source** で **GitHub Actions** を選ぶ。ブランチからの公開は、ブランチへの反映だけで公開されるため選ばない。
+3. リポジトリの **Settings → Environments → github-pages** で、**Deployment branches and tags** を **Selected branches and tags** にして、`main` だけを許可する。手順2でPagesを有効にすると、既定のブランチの `develop` が自動で許可される（先に `main` だけを許可していても追加された）ため、必ず手順2の後に確認して `develop` を外す。公開のたびに承認を求める場合は、**Required reviewers** も設定する（現在は設定していない）。
 
 [公開元の設定](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)・[環境の保護](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)
 
