@@ -19,6 +19,7 @@ Use the [Shopify AI Toolkit](https://shopify.dev/docs/apps/build/ai-toolkit) for
 - 公開用環境の構築・運用: [docs/production.md](docs/production.md)
 - 公開ウェブサイト（プライバシーポリシー等）: [docs/website.md](docs/website.md)
 - App Store掲載情報・スクリーンショット: [docs/app-store-listing.md](docs/app-store-listing.md)
+- 審査申請前の確認事項: [docs/submission-checklist.md](docs/submission-checklist.md)、審査担当者向けの手順書: [docs/review-guide.md](docs/review-guide.md)
 - 第三者向けの環境構築: [docs/setup.md](docs/setup.md)
 - 開発・Git運用: [docs/development.md](docs/development.md)
 - 実装順序・進捗: [docs/roadmap.md](docs/roadmap.md)
