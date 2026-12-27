@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { AdminApiContext } from "@shopify/shopify-app-react-router/server";
+import { DrizzleSessionStorageSQLite } from "@shopify/shopify-app-session-storage-drizzle";
 import Database from "better-sqlite3";
 import { and, eq, sql } from "drizzle-orm";
 import type { ActionFunctionArgs } from "react-router";
@@ -1834,3 +1835,58 @@ test("a token asked for before an uninstall does not replace that of a reinstall
     { accessToken: "new", refreshToken: "renewed" },
   ]);
 });
+
+/** Runs something while the SDK's adapter stores a session. */
+function duringStoring(when: "before" | "after", run: () => Promise<unknown>) {
+  const original = DrizzleSessionStorageSQLite.prototype.storeSession;
+  const spy = vi
+    .spyOn(DrizzleSessionStorageSQLite.prototype, "storeSession")
+    .mockImplementationOnce(async function (
+      this: DrizzleSessionStorageSQLite,
+      session,
+    ) {
+      if (when === "before") await run();
+      const stored = await original.call(this, session);
+      if (when === "after") await run();
+      return stored;
+    });
+  return () => spy.mockRestore();
+}
+
+test.each(["before", "after"] as const)(
+  "a session is not kept when the uninstall notice is processed just %s it is written",
+  async (when) => {
+    const restore = duringStoring(when, async () => {
+      expect(sessionCount(shop)).toBe(when === "before" ? 0 : 1);
+      // The adapter dates it when it is written, later than the uninstall.
+      const at = new Date();
+      db.update(sessions)
+        .set({ updatedAt: new Date(at.getTime() + 1000) })
+        .run();
+      await deliver("app/uninstalled", {}, { at });
+      expect(sessionCount(shop)).toBe(when === "before" ? 0 : 1);
+    });
+    shopifyAnswers(200, issuedToken("late", "late-refresh"));
+    await authenticate.admin(pageRequest());
+    restore();
+    expect(sessionCount(shop)).toBe(0);
+  },
+);
+
+test.each([true, false])(
+  "leaves a session stored meanwhile by another authentication (uninstalled: %s)",
+  async (uninstall) => {
+    const storedAt = new Date(Date.now() + 1000);
+    const restore = duringStoring("after", async () => {
+      if (uninstall) await deliver("app/uninstalled", {}, { at: new Date() });
+      db.delete(sessions).run();
+      addSession(shop, storedAt);
+    });
+    shopifyAnswers(200, issuedToken("late", "late-refresh"));
+    await authenticate.admin(pageRequest());
+    restore();
+    expect(db.select().from(sessions).all()).toMatchObject([
+      { accessToken: "token", refreshToken: "refresh", updatedAt: storedAt },
+    ]);
+  },
+);

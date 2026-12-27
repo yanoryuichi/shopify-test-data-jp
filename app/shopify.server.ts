@@ -11,8 +11,8 @@ import { DrizzleSessionStorageSQLite } from "@shopify/shopify-app-session-storag
 import db from "./db.server";
 import { sessionTable } from "./db/schema";
 import {
-  dateSession,
   deleteRefusedSession,
+  settleStoredSession,
   wasUninstalledSince,
 } from "./db/sessions.server";
 
@@ -36,15 +36,16 @@ class SessionStorage extends DrizzleSessionStorageSQLite {
   async storeSession(
     session: Parameters<DrizzleSessionStorageSQLite["storeSession"]>[0],
   ) {
-    if (!session.accessToken) {
-      deleteRefusedSession(session.id, session.refreshToken);
+    const { id, shop, accessToken } = session;
+    if (!accessToken) {
+      deleteRefusedSession(id, session.refreshToken);
       return true;
     }
     const requestedAt = authenticationStart.getStore() ?? new Date();
-    if (wasUninstalledSince(session.shop, requestedAt)) return true;
+    if (wasUninstalledSince(shop, requestedAt)) return true;
     await super.storeSession(session);
-    // The notice of an uninstall may still come.
-    dateSession(session.id, requestedAt);
+    // The notice of an uninstall may have come meanwhile, or may still come.
+    settleStoredSession({ id, shop, accessToken }, requestedAt);
     return true;
   }
 }
