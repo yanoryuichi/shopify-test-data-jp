@@ -424,6 +424,11 @@ MVP開発中は同じShopifyアプリ登録と開発ストアを使い、Fly.io�
   - `data_request` がない場合は、配信IDを要求IDの代わりに使うようにした。顧客も注文も特定できない要求は400で拒否する。受信時に、既知の項目の有無と型、資料にない項目の数をログに出すようにした。仕様は[アーキテクチャ](architecture.md#コンプライアンスwebhook)に記載した。
   - 代替IDでの記録・再送・CLIの `list`・`show`・`complete`、使えない配信ID、対象を特定できない要求、ログの内容をテストに追加した。`lint`・`typecheck`・`test`（301件、`--pool=threads` で実行）・`build`・`git diff --check` を確認した。
   - 未検証: 実際の開示要求の受信からCLIでの完了まで、`show` の内容とテスト対象の顧客・注文の照合、顧客・注文の項目が資料どおりに届くか（#99）。
+- [ ] アンインストール後にセッションが残る不具合の修正（[#133](https://github.com/yanoryuichi/shopify-test-data-jp/issues/133)）
+  - #99の総合テストで、画面を開いたままアンインストールすると、アクセストークンが空のセッションが残ることを確認した。SDKが401の後に保存し直すためだった。
+  - 拒否されたセッションを保存せずに削除し、アンインストール・`shop/redact`・28日後の消去でも削除するようにした。再インストールの判定からも除いた。仕様と対応していない場合は[アーキテクチャ](architecture.md#アンインストール時の処理)に記載した。
+  - 通知と401の両方の順序、その後の `shop/redact`、再インストール後のセッションの維持、401の後の再認証、既存の無効なセッションの削除を、SDKの実際の処理を通してテストに追加した。`lint`・`typecheck`・`test`（309件、`--pool=threads` で実行）・`build`・`git diff --check` を確認した。
+  - 未検証: 修正後の動作の、Fly.ioと開発ストアでの確認（#99）。
 - [ ] 公開前の総合テスト（[#99](https://github.com/yanoryuichi/shopify-test-data-jp/issues/99)）
 - [ ] 審査担当者向け資料・操作動画の作成と申請前チェック（[#100](https://github.com/yanoryuichi/shopify-test-data-jp/issues/100)）
 

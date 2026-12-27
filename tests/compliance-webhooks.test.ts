@@ -41,6 +41,7 @@ import {
   testCustomerTable as testCustomers,
   webhookDeliveryTable as deliveries,
 } from "../app/db/schema";
+import { hasShopSession } from "../app/db/sessions.server";
 import {
   getTestCustomerIds,
   registerTestCustomer,
@@ -49,6 +50,7 @@ import { action as uninstalled } from "../app/routes/webhooks.app.uninstalled";
 import { action as dataRequest } from "../app/routes/webhooks.customers.data_request";
 import { action as customerRedact } from "../app/routes/webhooks.customers.redact";
 import { action as shopRedact } from "../app/routes/webhooks.shop.redact";
+import { authenticate } from "../app/shopify.server";
 import { processOrderJob } from "../app/services/order-generation.server";
 
 // Deliveries are signed and verified by the SDK as in production.
@@ -58,6 +60,16 @@ const secret = vi.hoisted(() => {
   process.env.SHOPIFY_APP_URL = "https://app.example";
   process.env.SCOPES = "write_orders";
   return "test-secret";
+});
+// Before the SDK is loaded, which keeps the function it finds. Nothing in these
+// tests may reach Shopify.
+const network = vi.hoisted(() => {
+  const refuse = async (): Promise<Response> => {
+    throw new Error("No network in tests");
+  };
+  const fetch = vi.fn(refuse);
+  globalThis.fetch = fetch;
+  return { fetch, refuse };
 });
 const sqlite = vi.hoisted(() => ({ close: () => {} }));
 vi.mock("../app/db.server", async () => {
@@ -83,6 +95,7 @@ const tables = [
 ];
 beforeEach(() => {
   for (const table of [...tables, auditLog, deliveries]) db.delete(table).run();
+  network.fetch.mockReset().mockImplementation(network.refuse);
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -577,16 +590,14 @@ test("logs why a payload was rejected without its values", async () => {
 
 test("processes deliveries without a usable session and without data", async () => {
   // Refreshing the expired token would call Shopify and fail.
-  const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error());
   addSession(shop, ago(hour), true);
   expect(await requestData(1)).toBe(200);
   expect(await redact(1)).toBe(200);
   expect(await deliver("app/uninstalled")).toBe(200);
   expect(await deliver("shop/redact")).toBe(200);
   expect(await deliver("shop/redact")).toBe(200);
-  expect(fetch).not.toHaveBeenCalled();
+  expect(network.fetch).not.toHaveBeenCalled();
   expect(sessionCount(shop)).toBe(0);
-  fetch.mockRestore();
 });
 
 test("erases one customer and leaves the others and other stores", async () => {
@@ -1611,4 +1622,144 @@ test("a late request ends at its own time, not at a later uninstall", async () =
   await redact(1);
   expect(getCustomerRun(shop, recent)).toEqual([]);
   expect(getTestCustomerIds(shop)).toEqual([]);
+});
+
+/** A request from the app's page, with a session token as Shopify signs it. */
+function pageRequest() {
+  const encode = (value: object) =>
+    Buffer.from(JSON.stringify(value)).toString("base64url");
+  const now = Math.floor(Date.now() / 1000);
+  const content = `${encode({ alg: "HS256", typ: "JWT" })}.${encode({
+    iss: `https://${shop}/admin`,
+    dest: `https://${shop}`,
+    aud: "test-key",
+    sub: "7",
+    exp: now + 60,
+    nbf: now - 1,
+    iat: now - 1,
+    jti: randomUUID(),
+    sid: randomUUID(),
+  })}`;
+  const signature = createHmac("sha256", secret)
+    .update(content)
+    .digest("base64url");
+  return new Request("https://app.example/app", {
+    headers: { Authorization: `Bearer ${content}.${signature}` },
+  });
+}
+const shopifyAnswers = (status: number, body: object) =>
+  network.fetch
+    .mockClear()
+    .mockImplementation(async () => Response.json(body, { status }));
+/** Shopify refuses the access token, as after an uninstall. */
+async function refusedQuery(
+  admin: Awaited<ReturnType<typeof authenticate.admin>>["admin"],
+) {
+  shopifyAnswers(401, { errors: "Invalid API key" });
+  const error: unknown = await admin
+    .graphql("{ shop { id } }")
+    .catch((thrown: unknown) => thrown);
+  expect((error as Response).status).toBe(401);
+  expect(network.fetch).toHaveBeenCalled();
+}
+const storeRefused = (refreshToken = "refresh") =>
+  db
+    .update(sessions)
+    .set({ accessToken: "", refreshToken, updatedAt: new Date() })
+    .where(eq(sessions.shop, shop))
+    .run();
+
+test.each(["before", "after"])(
+  "leaves no session when a token is refused %s the uninstall notice",
+  async (order) => {
+    const at = ago(48 * hour);
+    addSession(shop, ago(72 * hour));
+    customerRun([1]);
+    const { admin } = await authenticate.admin(pageRequest());
+    if (order === "before") await refusedQuery(admin);
+    expect(await deliver("app/uninstalled", {}, { at })).toBe(200);
+    if (order === "after") await refusedQuery(admin);
+    expect(sessionCount(shop)).toBe(0);
+
+    // Recorded after the uninstall, but not of a reinstall.
+    recordUserAudit(
+      { session: { shop }, sessionToken: { sub: "7" } },
+      "view",
+      "customer",
+    );
+    expect(await deliver("shop/redact")).toBe(200);
+    for (const table of [customers, jobs, sessions, uninstalls])
+      expect(db.select().from(table).all()).toEqual([]);
+    expect(
+      db.select().from(auditLog).where(eq(auditLog.shop, shop)).all(),
+    ).toEqual([]);
+    const logged = JSON.stringify([
+      vi.mocked(console.log).mock.calls,
+      vi.mocked(console.error).mock.calls,
+    ]);
+    expect(logged).not.toMatch(/myshopify|"token"|"refresh"/);
+  },
+);
+
+test("a token refused late leaves the session stored since", async () => {
+  addSession(shop, ago(hour));
+  const { admin } = await authenticate.admin(pageRequest());
+  await deliver("app/uninstalled");
+  addSession(shop, new Date());
+  db.update(sessions).set({ accessToken: "new", refreshToken: "new" }).run();
+  await refusedQuery(admin);
+  expect(db.select().from(sessions).all()).toMatchObject([
+    { accessToken: "new", refreshToken: "new" },
+  ]);
+});
+
+test("gets a new token after one was refused while installed", async () => {
+  addSession(shop, ago(hour));
+  await refusedQuery((await authenticate.admin(pageRequest())).admin);
+  expect(sessionCount(shop)).toBe(0);
+  shopifyAnswers(200, {
+    access_token: "new",
+    scope: "write_orders",
+    expires_in: 3600,
+    refresh_token: "renewed",
+    refresh_token_expires_in: 7200,
+  });
+  await authenticate.admin(pageRequest());
+  expect(db.select().from(sessions).all()).toMatchObject([
+    { shop, accessToken: "new", refreshToken: "renewed" },
+  ]);
+});
+
+test.each(["app/uninstalled", "shop/redact", "deadline"] as const)(
+  "%s deletes a refused session stored after the uninstall",
+  async (cause) => {
+    const uninstalledAt = ago(cause === "deadline" ? limit : 48 * hour);
+    addSession(shop, ago(hour));
+    addSession(otherShop, ago(hour));
+    customerRun([1]);
+    storeRefused();
+    if (cause !== "app/uninstalled")
+      db.insert(uninstalls).values({ shop, uninstalledAt }).run();
+    if (cause === "deadline") eraseExpiredData();
+    else
+      await deliver(
+        cause,
+        {},
+        cause === "app/uninstalled" ? { at: uninstalledAt } : {},
+      );
+    expect(sessionCount(shop)).toBe(0);
+    expect(sessionCount(otherShop)).toBe(1);
+    // What came after the uninstall goes too: this is not a reinstall.
+    if (cause !== "app/uninstalled")
+      expect(db.select().from(customers).all()).toEqual([]);
+  },
+);
+
+test("only a session with an access token counts as an installation", () => {
+  expect(hasShopSession(shop)).toBe(false);
+  // Expired, but its refresh token can renew it.
+  addSession(shop, ago(hour), true);
+  expect(hasShopSession(shop)).toBe(true);
+  storeRefused();
+  expect(hasShopSession(shop)).toBe(false);
 });

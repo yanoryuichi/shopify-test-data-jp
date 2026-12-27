@@ -8,6 +8,23 @@ import {
 import { DrizzleSessionStorageSQLite } from "@shopify/shopify-app-session-storage-drizzle";
 import db from "./db.server";
 import { sessionTable } from "./db/schema";
+import { deleteRefusedSession } from "./db/sessions.server";
+
+/**
+ * When Shopify refuses an access token, the SDK stores its session again
+ * without the token. After an uninstall that would keep the rest of it, so it
+ * is deleted instead. If the app is still installed, the next request gets a
+ * new token.
+ */
+class SessionStorage extends DrizzleSessionStorageSQLite {
+  async storeSession(
+    session: Parameters<DrizzleSessionStorageSQLite["storeSession"]>[0],
+  ) {
+    if (session.accessToken) return super.storeSession(session);
+    deleteRefusedSession(session.id, session.refreshToken);
+    return true;
+  }
+}
 
 const config = {
   apiKey: process.env.SHOPIFY_API_KEY,
@@ -16,7 +33,7 @@ const config = {
   scopes: process.env.SCOPES?.split(","),
   appUrl: process.env.SHOPIFY_APP_URL || "",
   authPathPrefix: "/auth",
-  sessionStorage: new DrizzleSessionStorageSQLite(db, sessionTable),
+  sessionStorage: new SessionStorage(db, sessionTable),
   distribution: AppDistribution.AppStore as const,
   // The default also logs the store of every request.
   logger: { level: LogSeverity.Warning },
@@ -29,10 +46,9 @@ const config = {
 };
 const shopify = shopifyApp(config);
 
-type SessionStorage = NonNullable<
+const noSessions: NonNullable<
   Parameters<typeof shopifyApp>[0]["sessionStorage"]
->;
-const noSessions: SessionStorage = {
+> = {
   storeSession: async () => true,
   loadSession: async () => undefined,
   deleteSession: async () => true,

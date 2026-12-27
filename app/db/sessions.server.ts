@@ -1,24 +1,49 @@
-import { and, asc, eq, gt, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, lte, ne, or, sql } from "drizzle-orm";
 import db from "../db.server.ts";
 import { sessionTable, shopUninstallTable as uninstalls } from "./schema.ts";
 
-/** Deletes the sessions stored up to the given time; later ones stay. */
-export function deleteShopSessions(shop: string, until: Date) {
+/**
+ * Deletes a session whose access token Shopify refused. One stored since, such
+ * as that of a reinstall, has the same ID but another refresh token, and stays.
+ */
+export function deleteRefusedSession(id: string, refreshToken?: string) {
   db.delete(sessionTable)
     .where(
       and(
-        eq(sessionTable.shop, shop),
-        or(isNull(sessionTable.updatedAt), lte(sessionTable.updatedAt, until)),
+        eq(sessionTable.id, id),
+        refreshToken
+          ? eq(sessionTable.refreshToken, refreshToken)
+          : isNull(sessionTable.refreshToken),
       ),
     )
     .run();
 }
 
+/**
+ * Deletes the sessions stored up to the given time; later ones stay, unless
+ * they have no access token and so are not of a reinstall.
+ */
+export function deleteShopSessions(shop: string, until: Date) {
+  db.delete(sessionTable)
+    .where(
+      and(
+        eq(sessionTable.shop, shop),
+        or(
+          eq(sessionTable.accessToken, ""),
+          isNull(sessionTable.updatedAt),
+          lte(sessionTable.updatedAt, until),
+        ),
+      ),
+    )
+    .run();
+}
+
+/** An expired session counts, as it can be renewed; a refused one does not. */
 export function hasShopSession(shop: string) {
   return !!db
     .select({ id: sessionTable.id })
     .from(sessionTable)
-    .where(eq(sessionTable.shop, shop))
+    .where(and(eq(sessionTable.shop, shop), ne(sessionTable.accessToken, "")))
     .get();
 }
 
