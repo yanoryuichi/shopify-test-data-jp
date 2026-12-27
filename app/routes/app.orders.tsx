@@ -802,7 +802,7 @@ function OrderForm({
               <s-select
                 label="配送方法"
                 labelAccessibilityVisibility="exclusive"
-                details="ストアの配送設定にある、日本向けの固定料金の配送方法から選びます。条件付きの料金や市場別の設定により、実際のチェックアウトの送料とは異なる場合があります。"
+                details="ストアの配送設定にある、日本向けの固定料金の配送方法から選びます。料金の条件やマーケットの構成により、実際のチェックアウトの送料とは異なる場合があります。"
                 value={shippingMethod ? shippingMethodId : ""}
                 disabled={busy || shippingLoading}
                 onChange={(event) =>
@@ -829,7 +829,7 @@ function OrderForm({
                 !shipping.data.message &&
                 shippingMethods.length === 0 && (
                   <s-paragraph>
-                    選べる配送方法がありません。Shopify管理画面の配送設定で、日本向けの固定料金を設定してください。
+                    選べる配送方法がありません。Shopify管理画面の配送設定またはマーケットで、日本向けの固定料金を設定してください。
                   </s-paragraph>
                 )}
             </div>

@@ -1,4 +1,7 @@
-import type { AdminApiContext } from "@shopify/shopify-app-react-router/server";
+import type {
+  AdminApiContext,
+  ApiVersion,
+} from "@shopify/shopify-app-react-router/server";
 import * as v from "valibot";
 
 import type {
@@ -278,10 +281,13 @@ export async function read<TSchema extends v.GenericSchema>(
   query: string,
   schema: TSchema,
   variables?: Record<string, unknown>,
+  apiVersion?: ApiVersion,
 ) {
   try {
     const response = await admin.graphql(query, {
       variables,
+      // Left out by default, so that the version of the app applies.
+      ...(apiVersion && { apiVersion }),
       tries: 1,
       signal: AbortSignal.timeout(requestTimeoutMs),
     });

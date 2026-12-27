@@ -48,14 +48,15 @@ Shopifyの保護対象顧客データ（Level 1・Level 2）の要件への対�
 
 ### スコープ
 
-Admin API `2026-07` の公式資料と、実際に使うクエリ・Mutationを照合した。追加するスコープも、減らせるスコープもない。
+Admin API `2026-07`（マーケットの照会は `2026-10`）の公式資料と、実際に使うクエリ・Mutationを照合した。このほかに追加するスコープも、減らせるスコープもない。
 
 | スコープ | 必要な理由 |
 |---|---|
 | `write_customers` | `customerCreate`・`customerAddressCreate`・`customerUpdateDefaultAddress`・`customerDelete` が要求する。`Customer` の読み取りを含む |
 | `write_orders` | `orderCreate`・`orderDelete` が要求する。`Order` の読み取りを含む。60日より前の注文は扱わないため、`read_all_orders` は不要 |
 | `write_products` | `productSet`・`productDelete` が要求する。バリエーションの読み取りを含む |
-| `read_shipping` | 注文に使う配送方法の照会（`deliveryProfiles`）。配送設定は変更しないため `write_shipping` は不要。このスコープがないと照会が拒否されることは、実装時に確認した |
+| `read_shipping` | 従来の配送設定を使うストアで、注文に使う配送方法の照会（`deliveryProfiles`）。配送設定は変更しないため `write_shipping` は不要。このスコープがないと照会が拒否されることは、実装時に確認した |
+| `read_markets` | マーケット主導の配送を使うストアで、注文に使う配送方法の照会（`markets`・`market`）。マーケットは変更しないため `write_markets` は不要。このスコープがないと照会が拒否され、必要なのは照会では `read_markets` だけと示されることを、開発ストアで確認した（#134） |
 
 [アクセススコープ](https://shopify.dev/docs/api/usage/access-scopes)・[orderCreate](https://shopify.dev/docs/api/admin-graphql/2026-07/mutations/orderCreate)・[customerCreate](https://shopify.dev/docs/api/admin-graphql/2026-07/mutations/customerCreate)
 
