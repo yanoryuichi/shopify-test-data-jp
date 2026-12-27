@@ -1,4 +1,13 @@
-import { and, asc, desc, eq, isNotNull } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  isNotNull,
+  isNull,
+  notInArray,
+  or,
+} from "drizzle-orm";
 
 import db from "../db.server.ts";
 import { generatedOrderTable as orders } from "./schema.ts";
@@ -21,6 +30,33 @@ export function getLastOrderAttempt(shop: string) {
     .where(and(eq(orders.shop, shop), isNotNull(orders.attemptedAt)))
     .orderBy(desc(orders.attemptedAt))
     .get()?.at;
+}
+
+/**
+ * Whether an order recorded for the customer exists or may exist: created or
+ * possibly created, and not confirmed to be gone. Orders recorded without
+ * their customer are not found.
+ */
+export function mayHaveRemainingOrder(shop: string, customerId: string) {
+  return !!db
+    .select({ position: orders.position })
+    .from(orders)
+    .where(
+      and(
+        eq(orders.shop, shop),
+        eq(orders.customerId, customerId),
+        or(
+          isNotNull(orders.orderId),
+          notInArray(orders.status, ["pending", "create_failed"]),
+        ),
+        or(
+          isNull(orders.deletionStatus),
+          notInArray(orders.deletionStatus, ["deleted", "absent"]),
+        ),
+      ),
+    )
+    .limit(1)
+    .get();
 }
 
 export function transitionOrder(

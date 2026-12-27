@@ -409,6 +409,12 @@ MVP開発中は同じShopifyアプリ登録と開発ストアを使い、Fly.io�
   - 監査ログの削除の結果は、以前に削除済みの対象を含めず、今回の削除の対象だけで判定するようにした。
   - `lint`・`typecheck`・`test`（281件、`--pool=threads` で実行）・`build`・`git diff --check` を確認した。
   - 未検証: 修正後の画面の表示と監査ログの、Fly.ioと開発ストアでの確認（#99）。掲載画像 `06-history.png` の撮り直しの要否は[App Store掲載情報](app-store-listing.md#申請前に残る事項)に記録した。
+- [x] テスト注文が残っている顧客の削除の防止（[#128](https://github.com/yanoryuichi/shopify-test-data-jp/issues/128)）
+  - #99の総合テストで、テスト注文が残る顧客の削除をShopifyが受け付け、続く `customers/redact` で注文の記録も消えて、注文をアプリから削除できなくなることを確認した。
+  - 顧客の削除の直前に、アプリの記録に残っている可能性のある注文がないかを確認し、あれば削除を送らないようにした。判定は[アーキテクチャ](architecture.md#削除)に記載した。
+  - 削除できなかった顧客がある場合に、先に注文を削除する案内を画面に表示するようにした。
+  - 注文の状態ごとの判定、他ストア・他の顧客の注文、注文の一部だけが削除できた一括削除とその後の再実行をテストに追加した。`lint`・`typecheck`・`test`（293件、`--pool=threads` で実行）・`build`・`git diff --check` を確認した。
+  - 未検証: 修正後の動作の、Fly.ioと開発ストアでの確認（#99）。Shopifyが削除を受け付けた理由。
 - [ ] 公開前の総合テスト（[#99](https://github.com/yanoryuichi/shopify-test-data-jp/issues/99)）
 - [ ] 審査担当者向け資料・操作動画の作成と申請前チェック（[#100](https://github.com/yanoryuichi/shopify-test-data-jp/issues/100)）
 
