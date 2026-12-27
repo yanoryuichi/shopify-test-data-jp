@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { AdminApiContext } from "@shopify/shopify-app-react-router/server";
+import { DrizzleSessionStorageSQLite } from "@shopify/shopify-app-session-storage-drizzle";
 import Database from "better-sqlite3";
 import { and, eq, sql } from "drizzle-orm";
 import type { ActionFunctionArgs } from "react-router";
@@ -41,6 +42,7 @@ import {
   testCustomerTable as testCustomers,
   webhookDeliveryTable as deliveries,
 } from "../app/db/schema";
+import { hasShopSession } from "../app/db/sessions.server";
 import {
   getTestCustomerIds,
   registerTestCustomer,
@@ -49,6 +51,7 @@ import { action as uninstalled } from "../app/routes/webhooks.app.uninstalled";
 import { action as dataRequest } from "../app/routes/webhooks.customers.data_request";
 import { action as customerRedact } from "../app/routes/webhooks.customers.redact";
 import { action as shopRedact } from "../app/routes/webhooks.shop.redact";
+import { authenticate, unauthenticated } from "../app/shopify.server";
 import { processOrderJob } from "../app/services/order-generation.server";
 
 // Deliveries are signed and verified by the SDK as in production.
@@ -58,6 +61,16 @@ const secret = vi.hoisted(() => {
   process.env.SHOPIFY_APP_URL = "https://app.example";
   process.env.SCOPES = "write_orders";
   return "test-secret";
+});
+// Before the SDK is loaded, which keeps the function it finds. Nothing in these
+// tests may reach Shopify.
+const network = vi.hoisted(() => {
+  const refuse = async (): Promise<Response> => {
+    throw new Error("No network in tests");
+  };
+  const fetch = vi.fn(refuse);
+  globalThis.fetch = fetch;
+  return { fetch, refuse };
 });
 const sqlite = vi.hoisted(() => ({ close: () => {} }));
 vi.mock("../app/db.server", async () => {
@@ -83,6 +96,7 @@ const tables = [
 ];
 beforeEach(() => {
   for (const table of [...tables, auditLog, deliveries]) db.delete(table).run();
+  network.fetch.mockReset().mockImplementation(network.refuse);
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -577,16 +591,14 @@ test("logs why a payload was rejected without its values", async () => {
 
 test("processes deliveries without a usable session and without data", async () => {
   // Refreshing the expired token would call Shopify and fail.
-  const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error());
   addSession(shop, ago(hour), true);
   expect(await requestData(1)).toBe(200);
   expect(await redact(1)).toBe(200);
   expect(await deliver("app/uninstalled")).toBe(200);
   expect(await deliver("shop/redact")).toBe(200);
   expect(await deliver("shop/redact")).toBe(200);
-  expect(fetch).not.toHaveBeenCalled();
+  expect(network.fetch).not.toHaveBeenCalled();
   expect(sessionCount(shop)).toBe(0);
-  fetch.mockRestore();
 });
 
 test("erases one customer and leaves the others and other stores", async () => {
@@ -1612,3 +1624,269 @@ test("a late request ends at its own time, not at a later uninstall", async () =
   expect(getCustomerRun(shop, recent)).toEqual([]);
   expect(getTestCustomerIds(shop)).toEqual([]);
 });
+
+/** A request from the app's page, with a session token as Shopify signs it. */
+function pageRequest() {
+  const encode = (value: object) =>
+    Buffer.from(JSON.stringify(value)).toString("base64url");
+  const now = Math.floor(Date.now() / 1000);
+  const content = `${encode({ alg: "HS256", typ: "JWT" })}.${encode({
+    iss: `https://${shop}/admin`,
+    dest: `https://${shop}`,
+    aud: "test-key",
+    sub: "7",
+    exp: now + 60,
+    nbf: now - 1,
+    iat: now - 1,
+    jti: randomUUID(),
+    sid: randomUUID(),
+  })}`;
+  const signature = createHmac("sha256", secret)
+    .update(content)
+    .digest("base64url");
+  return new Request("https://app.example/app", {
+    headers: { Authorization: `Bearer ${content}.${signature}` },
+  });
+}
+const shopifyAnswers = (status: number, body: object) =>
+  network.fetch
+    .mockClear()
+    .mockImplementation(async () => Response.json(body, { status }));
+const issuedToken = (token: string, refreshToken: string) => ({
+  access_token: token,
+  scope: "write_orders",
+  expires_in: 3600,
+  refresh_token: refreshToken,
+  refresh_token_expires_in: 7200,
+});
+/** Shopify issues the next token, but its answer waits until released. */
+function delayedToken() {
+  let release = () => {};
+  const asked = new Promise<void>((resolve) => {
+    network.fetch.mockImplementationOnce(() => {
+      resolve();
+      return new Promise((answer) => {
+        release = () =>
+          answer(Response.json(issuedToken("late", "late-refresh")));
+      });
+    });
+  });
+  return { asked, release: () => release() };
+}
+const pause = () => new Promise((resolve) => setTimeout(resolve, 5));
+/** Shopify refuses the access token, as after an uninstall. */
+async function refusedQuery(
+  admin: Awaited<ReturnType<typeof authenticate.admin>>["admin"],
+) {
+  shopifyAnswers(401, { errors: "Invalid API key" });
+  const error: unknown = await admin
+    .graphql("{ shop { id } }")
+    .catch((thrown: unknown) => thrown);
+  expect((error as Response).status).toBe(401);
+  expect(network.fetch).toHaveBeenCalled();
+}
+const storeRefused = (refreshToken = "refresh") =>
+  db
+    .update(sessions)
+    .set({ accessToken: "", refreshToken, updatedAt: new Date() })
+    .where(eq(sessions.shop, shop))
+    .run();
+
+test.each(["before", "after"])(
+  "leaves no session when a token is refused %s the uninstall notice",
+  async (order) => {
+    const at = ago(48 * hour);
+    addSession(shop, ago(72 * hour));
+    customerRun([1]);
+    const { admin } = await authenticate.admin(pageRequest());
+    if (order === "before") await refusedQuery(admin);
+    expect(await deliver("app/uninstalled", {}, { at })).toBe(200);
+    if (order === "after") await refusedQuery(admin);
+    expect(sessionCount(shop)).toBe(0);
+
+    // Recorded after the uninstall, but not of a reinstall.
+    recordUserAudit(
+      { session: { shop }, sessionToken: { sub: "7" } },
+      "view",
+      "customer",
+    );
+    expect(await deliver("shop/redact")).toBe(200);
+    for (const table of [customers, jobs, sessions, uninstalls])
+      expect(db.select().from(table).all()).toEqual([]);
+    expect(
+      db.select().from(auditLog).where(eq(auditLog.shop, shop)).all(),
+    ).toEqual([]);
+    const logged = JSON.stringify([
+      vi.mocked(console.log).mock.calls,
+      vi.mocked(console.error).mock.calls,
+    ]);
+    expect(logged).not.toMatch(/myshopify|"token"|"refresh"/);
+  },
+);
+
+test("a token refused late leaves the session stored since", async () => {
+  addSession(shop, ago(hour));
+  const { admin } = await authenticate.admin(pageRequest());
+  await deliver("app/uninstalled");
+  addSession(shop, new Date());
+  db.update(sessions).set({ accessToken: "new", refreshToken: "new" }).run();
+  await refusedQuery(admin);
+  expect(db.select().from(sessions).all()).toMatchObject([
+    { accessToken: "new", refreshToken: "new" },
+  ]);
+});
+
+test("gets a new token after one was refused while installed", async () => {
+  addSession(shop, ago(hour));
+  await refusedQuery((await authenticate.admin(pageRequest())).admin);
+  expect(sessionCount(shop)).toBe(0);
+  shopifyAnswers(200, issuedToken("new", "renewed"));
+  await authenticate.admin(pageRequest());
+  expect(db.select().from(sessions).all()).toMatchObject([
+    { shop, accessToken: "new", refreshToken: "renewed" },
+  ]);
+});
+
+test.each(["app/uninstalled", "shop/redact", "deadline"] as const)(
+  "%s deletes a refused session stored after the uninstall",
+  async (cause) => {
+    const uninstalledAt = ago(cause === "deadline" ? limit : 48 * hour);
+    addSession(shop, ago(hour));
+    addSession(otherShop, ago(hour));
+    customerRun([1]);
+    storeRefused();
+    if (cause !== "app/uninstalled")
+      db.insert(uninstalls).values({ shop, uninstalledAt }).run();
+    if (cause === "deadline") eraseExpiredData();
+    else
+      await deliver(
+        cause,
+        {},
+        cause === "app/uninstalled" ? { at: uninstalledAt } : {},
+      );
+    expect(sessionCount(shop)).toBe(0);
+    expect(sessionCount(otherShop)).toBe(1);
+    // What came after the uninstall goes too: this is not a reinstall.
+    if (cause !== "app/uninstalled")
+      expect(db.select().from(customers).all()).toEqual([]);
+  },
+);
+
+test("only a session with an access token counts as an installation", () => {
+  expect(hasShopSession(shop)).toBe(false);
+  // Expired, but its refresh token can renew it.
+  addSession(shop, ago(hour), true);
+  expect(hasShopSession(shop)).toBe(true);
+  storeRefused();
+  expect(hasShopSession(shop)).toBe(false);
+});
+
+const authentications = {
+  "a new token": () => authenticate.admin(pageRequest()),
+  "a refreshed token": () => {
+    addSession(shop, ago(hour), true);
+    return unauthenticated.admin(shop);
+  },
+};
+test.each(
+  (["a new token", "a refreshed token"] as const).flatMap((kind) =>
+    (["before", "after"] as const).map((order) => [kind, order] as const),
+  ),
+)(
+  "%s asked for before an uninstall and stored %s its notice does not stay",
+  async (kind, order) => {
+    const token = delayedToken();
+    const authenticated = authentications[kind]();
+    await token.asked;
+    await pause();
+    const at = new Date();
+    await pause();
+    if (order === "before") {
+      token.release();
+      await authenticated;
+      expect(sessionCount(shop)).toBe(1);
+    }
+    expect(await deliver("app/uninstalled", {}, { at })).toBe(200);
+    if (order === "after") {
+      token.release();
+      await authenticated;
+    }
+    expect(sessionCount(shop)).toBe(0);
+    expect(hasShopSession(shop)).toBe(false);
+  },
+);
+
+test("a token asked for before an uninstall does not replace that of a reinstall", async () => {
+  const token = delayedToken();
+  const authenticated = authenticate.admin(pageRequest());
+  await token.asked;
+  await pause();
+  const at = new Date();
+  await deliver("app/uninstalled", {}, { at });
+  await pause();
+
+  shopifyAnswers(200, issuedToken("new", "renewed"));
+  await authenticate.admin(pageRequest());
+  token.release();
+  await authenticated;
+  // Nor does a late redelivery delete it.
+  await deliver("app/uninstalled", {}, { at });
+  expect(db.select().from(sessions).all()).toMatchObject([
+    { accessToken: "new", refreshToken: "renewed" },
+  ]);
+});
+
+/** Runs something while the SDK's adapter stores a session. */
+function duringStoring(when: "before" | "after", run: () => Promise<unknown>) {
+  const original = DrizzleSessionStorageSQLite.prototype.storeSession;
+  const spy = vi
+    .spyOn(DrizzleSessionStorageSQLite.prototype, "storeSession")
+    .mockImplementationOnce(async function (
+      this: DrizzleSessionStorageSQLite,
+      session,
+    ) {
+      if (when === "before") await run();
+      const stored = await original.call(this, session);
+      if (when === "after") await run();
+      return stored;
+    });
+  return () => spy.mockRestore();
+}
+
+test.each(["before", "after"] as const)(
+  "a session is not kept when the uninstall notice is processed just %s it is written",
+  async (when) => {
+    const restore = duringStoring(when, async () => {
+      expect(sessionCount(shop)).toBe(when === "before" ? 0 : 1);
+      // The adapter dates it when it is written, later than the uninstall.
+      const at = new Date();
+      db.update(sessions)
+        .set({ updatedAt: new Date(at.getTime() + 1000) })
+        .run();
+      await deliver("app/uninstalled", {}, { at });
+      expect(sessionCount(shop)).toBe(when === "before" ? 0 : 1);
+    });
+    shopifyAnswers(200, issuedToken("late", "late-refresh"));
+    await authenticate.admin(pageRequest());
+    restore();
+    expect(sessionCount(shop)).toBe(0);
+  },
+);
+
+test.each([true, false])(
+  "leaves a session stored meanwhile by another authentication (uninstalled: %s)",
+  async (uninstall) => {
+    const storedAt = new Date(Date.now() + 1000);
+    const restore = duringStoring("after", async () => {
+      if (uninstall) await deliver("app/uninstalled", {}, { at: new Date() });
+      db.delete(sessions).run();
+      addSession(shop, storedAt);
+    });
+    shopifyAnswers(200, issuedToken("late", "late-refresh"));
+    await authenticate.admin(pageRequest());
+    restore();
+    expect(db.select().from(sessions).all()).toMatchObject([
+      { accessToken: "token", refreshToken: "refresh", updatedAt: storedAt },
+    ]);
+  },
+);
