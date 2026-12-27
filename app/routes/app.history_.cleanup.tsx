@@ -24,6 +24,7 @@ import {
 import { AppPage } from "../components/app-page";
 import { Card } from "../components/run-view";
 import { pageIcon } from "../app-pages";
+import { blockedCustomerHint } from "../run-status";
 import { useStoreActionData } from "../use-store-response";
 
 export { headers } from "../app-page.server";
@@ -163,6 +164,10 @@ export default function Cleanup() {
                   </s-list-item>
                 ))}
               </s-unordered-list>
+              {details.kind === "customers" &&
+                details.rows.some(
+                  ({ deletionStatus }) => deletionStatus === "blocked",
+                ) && <s-paragraph>{blockedCustomerHint}</s-paragraph>}
               {details.confirmation && (
                 <Form method="post">
                   <input type="hidden" name="runId" value={details.runId} />
@@ -179,7 +184,7 @@ export default function Cleanup() {
                     </s-paragraph>
                     {details.kind === "customers" && (
                       <s-paragraph>
-                        関連するテスト注文は先に生成履歴から削除してください。Shopifyが削除可能と判断した顧客を削除します。
+                        テスト注文が残っている顧客は削除できません。関連するテスト注文は先に生成履歴から削除してください。
                       </s-paragraph>
                     )}
                     {details.kind === "products" && (

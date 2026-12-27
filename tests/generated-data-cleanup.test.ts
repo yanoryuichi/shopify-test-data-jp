@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { AdminApiContext } from "@shopify/shopify-app-react-router/server";
+import { and, eq } from "drizzle-orm";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
@@ -11,6 +12,7 @@ import {
 } from "react-router";
 import { afterAll, expect, test, vi } from "vitest";
 
+import db from "../app/db.server";
 import { getAuditLog } from "../app/db/audit-log.server";
 import { redactCustomer } from "../app/db/data-requests.server";
 import {
@@ -37,6 +39,7 @@ import {
   enqueueProductJob,
   finishGenerationJob,
 } from "../app/db/generation-jobs.server";
+import { generatedOrderTable } from "../app/db/schema";
 import { action as bulkAction } from "../app/routes/app.history";
 import Cleanup, { action, loader } from "../app/routes/app.history_.cleanup";
 import {
@@ -626,4 +629,157 @@ test("rejects a stale confirmation when a target's deletion status changed, befo
   expect(store.operations()).toEqual(["DevelopmentStorePlan"]);
   expect(store.statuses(orders)).toEqual(["blocked"]);
   expect(store.statuses(customers)).toEqual([null]);
+});
+
+type OrderState = Partial<typeof generatedOrderTable.$inferInsert>;
+
+/** Records orders of the customers with these numbers, in any state. */
+function recordOrders(
+  shop: string,
+  orders: (OrderState & { customer: number })[],
+) {
+  const runId = randomUUID();
+  db.insert(generatedOrderTable)
+    .values(
+      orders.map(({ customer, ...state }, index) => ({
+        shop,
+        runId,
+        position: index + 1,
+        customerId: customerId(customer),
+        status: "completed" as const,
+        ...state,
+      })),
+    )
+    .run();
+  return runId;
+}
+
+// Shopify may accept the deletion of a customer that still has test orders.
+// The redaction that follows would erase the records needed to delete them.
+test.each<[string, OrderState, boolean]>([
+  ["created", { orderId: orderId(1) }, true],
+  [
+    "failed but with an ID",
+    { status: "create_failed", orderId: orderId(1) },
+    true,
+  ],
+  ["maybe created", { status: "creating" }, true],
+  ["maybe deleted", { orderId: orderId(1), deletionStatus: "unknown" }, true],
+  ["not deletable", { orderId: orderId(1), deletionStatus: "blocked" }, true],
+  ["refused", { orderId: orderId(1), deletionStatus: "rejected" }, true],
+  ["not attempted", { status: "pending" }, false],
+  ["not created", { status: "create_failed" }, false],
+  ["deleted", { orderId: orderId(1), deletionStatus: "deleted" }, false],
+  ["absent", { orderId: orderId(1), deletionStatus: "absent" }, false],
+])(
+  "keeps a customer from deletion only while an order may remain: %s",
+  async (name, state, kept) => {
+    const store = bulkStore(`remaining-${name.replaceAll(" ", "-")}`);
+    const customers = store.customers(2);
+    recordOrders(store.shop, [{ customer: 1, ...state }]);
+    const pending = store.submit([store.target(customers)]);
+    store.graphql.mockResolvedValueOnce(
+      lookup("customers", [
+        { id: customerId(1), canDelete: true },
+        { id: customerId(2), canDelete: true },
+      ]),
+    );
+    for (const number of kept ? [2] : [1, 2])
+      store.graphql.mockResolvedValueOnce(
+        deleted("customerDelete", "deletedCustomerId", customerId(number)),
+      );
+    expect((await pending).status).toBe(200);
+    // The other customer is deleted either way.
+    expect(store.operations().slice(2)).toEqual(
+      (kept ? [2] : [1, 2]).map(
+        (number) => `DeleteGeneratedCustomer ${customerId(number)}`,
+      ),
+    );
+    expect(store.statuses(customers)).toEqual([
+      kept ? "blocked" : "deleted",
+      "deleted",
+    ]);
+  },
+);
+
+test("ignores orders of other stores and customers, and still follows Shopify's refusal", async () => {
+  const store = bulkStore("remaining-elsewhere");
+  const customers = store.customers(2);
+  recordOrders("another-store.myshopify.com", [
+    { customer: 1, orderId: orderId(1) },
+  ]);
+  recordOrders(store.shop, [
+    { customer: 3, orderId: orderId(2) },
+    // Recorded before the customers of orders were.
+    { customer: 1, customerId: null, orderId: orderId(3) },
+  ]);
+  const pending = store.submit([store.target(customers)]);
+  store.graphql
+    .mockResolvedValueOnce(
+      lookup("customers", [
+        { id: customerId(1), canDelete: true },
+        { id: customerId(2), canDelete: false },
+      ]),
+    )
+    .mockResolvedValueOnce(
+      deleted("customerDelete", "deletedCustomerId", customerId(1)),
+    );
+  expect((await pending).status).toBe(200);
+  expect(store.statuses(customers)).toEqual(["deleted", "blocked"]);
+});
+
+test("deletes customers with their orders except those whose order remained, which can be deleted later", async () => {
+  const store = bulkStore("remaining-partly");
+  const customers = store.customers(2);
+  const orders = store.orders([1, 2]);
+  for (const number of [1, 2])
+    db.update(generatedOrderTable)
+      .set({ customerId: customerId(number) })
+      .where(
+        and(
+          eq(generatedOrderTable.shop, store.shop),
+          eq(generatedOrderTable.position, number),
+        ),
+      )
+      .run();
+  let pending = store.submit([store.target(customers), store.target(orders)]);
+  store.graphql
+    .mockResolvedValueOnce(
+      lookup("orders", [
+        { id: orderId(1), test: true },
+        { id: orderId(2), test: true },
+      ]),
+    )
+    .mockResolvedValueOnce(deleted("orderDelete", "deletedId", orderId(1)))
+    .mockResolvedValueOnce(
+      Response.json({
+        data: { orderDelete: { deletedId: null, userErrors: [{ code: "x" }] } },
+      }),
+    )
+    .mockResolvedValueOnce(
+      lookup("customers", [
+        { id: customerId(1), canDelete: true },
+        { id: customerId(2), canDelete: true },
+      ]),
+    )
+    .mockResolvedValueOnce(
+      deleted("customerDelete", "deletedCustomerId", customerId(1)),
+    );
+  expect((await pending).status).toBe(200);
+  expect(store.statuses(orders)).toEqual(["deleted", "rejected"]);
+  expect(store.statuses(customers)).toEqual(["deleted", "blocked"]);
+
+  pending = store.submit([store.target(customers), store.target(orders)]);
+  store.graphql
+    .mockResolvedValueOnce(lookup("orders", [{ id: orderId(2), test: true }]))
+    .mockResolvedValueOnce(deleted("orderDelete", "deletedId", orderId(2)))
+    .mockResolvedValueOnce(
+      lookup("customers", [{ id: customerId(2), canDelete: true }]),
+    )
+    .mockResolvedValueOnce(
+      deleted("customerDelete", "deletedCustomerId", customerId(2)),
+    );
+  expect((await pending).status).toBe(200);
+  expect(store.statuses(orders)).toEqual(["deleted", "deleted"]);
+  expect(store.statuses(customers)).toEqual(["deleted", "deleted"]);
 });

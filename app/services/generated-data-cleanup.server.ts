@@ -9,6 +9,7 @@ import {
   recordDeletion,
   type CleanupKind,
 } from "../db/generated-data-cleanup.server";
+import { mayHaveRemainingOrder } from "../db/generated-orders.server";
 import {
   getGenerationJob,
   hasRunningGenerationJob,
@@ -168,6 +169,13 @@ async function cleanRun(
         : Infinity;
       const orderInWindow = age >= 0 && age < orderLookupWindowMs;
       record(row, kind !== "orders" || orderInWindow ? "absent" : "unknown");
+      continue;
+    }
+
+    // Shopify may accept the deletion of a customer that still has test orders.
+    // The redaction that follows erases the records needed to delete them.
+    if (kind === "customers" && mayHaveRemainingOrder(shop, row.id)) {
+      record(row, "blocked");
       continue;
     }
 

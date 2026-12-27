@@ -20,6 +20,7 @@ import {
 } from "../components/run-view";
 import { customerRunIdSchema } from "../customer-generation";
 import {
+  blockedCustomerHint,
   cleanupState,
   formatRunTime,
   isActiveStatus,
@@ -393,6 +394,10 @@ function DetailDialog({
                   `・削除できなかった・未確認 ${unresolved}件（理由は各行の「削除状態」を参照）`}
               </s-paragraph>
             )}
+            {details.kind === "customers" &&
+              items.some(
+                ({ deletionStatus }) => deletionStatus === "blocked",
+              ) && <s-paragraph>{blockedCustomerHint}</s-paragraph>}
           </s-stack>
         </div>
       )}
