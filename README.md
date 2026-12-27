@@ -69,7 +69,7 @@ TestData JPは、日本のECサイトに適したリアルなダミーデータ�
 ## データ生成から削除までの流れ
 
 ```mermaid
-flowchart LR
+flowchart TD
   A[条件を入力] --> B[内容を確認して実行]
   B --> C[バックグラウンドで生成]
   C --> D[結果を表示]
@@ -124,7 +124,7 @@ MVPと、その後に計画した機能の開発は完了しています。ソ�
 ## 構成と設計上の工夫
 
 ```mermaid
-flowchart LR
+flowchart TD
   UI[Shopify管理画面内のUI] -->|入力・進捗の取得| WEB[React Routerサーバー]
   subgraph M[Fly.ioの単一Machine]
     WEB -->|ジョブを登録| DB[(SQLite)]
