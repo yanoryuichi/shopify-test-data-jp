@@ -338,6 +338,7 @@ fly tokens create deploy --name github-production --expiry 2160h -a <app>
 - [ ] [運営者の記録](#運営者の記録)の保管場所と、期限までに消去・匿名化する方法を決めた
 - [ ] 送信元のASNと国を確認し、[IP allowlist](#5-ip-allowlist)を有効にして、許可と拒否を確認した
 - [ ] コードとアプリ設定の[ロールバック](#ロールバック)を、それぞれ一度行った
+- [ ] 公開用のアプリのClient IDで、マーケット主導の配送への互換性を[申告フォーム](https://shopify.dev/docs/apps/build/orders-fulfillment/market-driven-shipping/upgrade-your-app#confirm-compatibility)から申告し、インストール時の警告が消えたことを確認した。申告はClient IDごとで、反映に最大48時間かかる。分割配送と店舗受け取りへの対応は検証していないため、申告に含めない（#134）
 - [ ] 必須Webhookの実際の配信と、配信の記録で本文の顧客IDを確認できるかを調べた（#99）
 - [ ] [アカウントと認証情報](#アカウントと認証情報)を本人が確認した
 - [ ] [日常の確認](#日常の確認)を続けられる体制と、障害に早く気づく方法を決めた
