@@ -134,6 +134,9 @@ export const action = developmentStoreAction(
   },
 );
 
+const recordedMessage =
+  "選択した生成データの削除を実行しました。結果は、一覧に残っている実行の「削除状態」と詳細で確認できます。削除した顧客と関連する注文の実行は、記録の消去に伴い表示されなくなる場合があります。";
+
 const kindOrder = ["orders", "customers", "products"] as const;
 
 type Run = ReturnType<typeof useLoaderData<typeof loader>>["runs"][number];
@@ -168,6 +171,7 @@ function CleanupNotes({
           {single
             ? "注文が残っている顧客は削除できません。関連するテスト注文は先に生成履歴から削除してください。"
             : "注文が残っている顧客は削除できません。関連する注文の生成実行も選ぶと、注文を先に削除します。"}
+          顧客を削除すると、Shopifyからの消去要求により、その顧客と関連する注文の記録もアプリから消去されます。すべての記録が消去された実行は、生成履歴に表示されなくなります。
         </s-paragraph>
       )}
       {kinds.has("products") && (
@@ -280,6 +284,12 @@ function DetailDialog({
   const removed = details?.cleanup.removed ?? 0;
   const unresolved = details?.cleanup.unresolved ?? 0;
   const message = outcome && "message" in outcome ? outcome.message : undefined;
+  // Shopify's redaction request erases the records of deleted customers.
+  const erased =
+    !!outcome &&
+    "recorded" in outcome &&
+    !!detail.data &&
+    "missing" in detail.data;
 
   return (
     <s-modal
@@ -296,7 +306,11 @@ function DetailDialog({
             <s-text>詳細を読み込んでいます。</s-text>
           </s-stack>
         ) : (
-          <s-banner tone="critical">{detail.data.message}</s-banner>
+          <s-banner tone={erased ? "success" : "critical"}>
+            {erased
+              ? "削除を実行しました。顧客データの消去に伴い、この実行の記録も消去されたため、生成履歴には表示されなくなります。"
+              : detail.data.message}
+          </s-banner>
         )
       ) : confirming ? (
         <s-stack gap="base">
@@ -545,10 +559,15 @@ export default function History() {
   return (
     <AppPage title="生成履歴" icon={pageIcon("/app/history")}>
       {runs.length === 0 ? (
-        <Card heading="生成履歴はまだありません">
-          <s-paragraph>
-            顧客・商品・注文の生成を実行すると、結果がここに表示されます。
-          </s-paragraph>
+        <Card heading="生成履歴はありません">
+          <s-stack gap="base">
+            {recorded && !message && (
+              <s-banner tone="success">{recordedMessage}</s-banner>
+            )}
+            <s-paragraph>
+              顧客・商品・注文の生成を実行すると、結果がここに表示されます。
+            </s-paragraph>
+          </s-stack>
         </Card>
       ) : (
         <s-section accessibilityLabel="生成履歴一覧" padding="none">
@@ -556,9 +575,7 @@ export default function History() {
             <s-stack gap="base">
               {message && <s-banner tone="critical">{message}</s-banner>}
               {recorded && !message && (
-                <s-banner tone="success">
-                  選択した生成データの削除を実行しました。結果は各行の「削除状態」と詳細で確認できます。
-                </s-banner>
+                <s-banner tone="success">{recordedMessage}</s-banner>
               )}
               <s-stack direction="inline" gap="base" alignItems="center">
                 <s-button

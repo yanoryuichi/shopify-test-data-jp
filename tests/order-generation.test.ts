@@ -655,7 +655,7 @@ test("history shows consistent customer and order counts only for the signed-in 
   // Another store's run, or a run of another kind, is not found.
   expect((await details(foreignRun, "orders")).init?.status).toBe(404);
   expect((await details(orderRun, "customers")).init?.status).toBe(404);
-  expect(await renderHistory(empty)).toContain("生成履歴はまだありません");
+  expect(await renderHistory(empty)).toContain("生成履歴はありません");
 });
 
 test("history shows one page and looks up names only in a run's details", async () => {
