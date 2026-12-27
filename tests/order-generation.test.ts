@@ -1394,9 +1394,10 @@ const deliveryZone = (countries: object[], methods: object[]) => ({
   methodDefinitions: { nodes: methods },
 });
 const yen = (amount: string) => ({ amount, currencyCode: "JPY" });
+const shippingModel = (marketDrivenShipping: boolean) =>
+  response({ shop: { ...shopCurrency, features: { marketDrivenShipping } } });
 const shippingSettings = () =>
   response({
-    shop: shopCurrency,
     deliveryProfiles: {
       nodes: [
         {
@@ -1446,7 +1447,9 @@ test("lists fixed shipping rates to Japan from the store's delivery settings", a
     return { status: result.init?.status ?? 200, ...result.data };
   };
 
-  store.graphql.mockResolvedValueOnce(shippingSettings());
+  store.graphql
+    .mockResolvedValueOnce(shippingModel(false))
+    .mockResolvedValueOnce(shippingSettings());
   expect(await load()).toEqual({
     status: 200,
     message: null,
@@ -1461,16 +1464,249 @@ test("lists fixed shipping rates to Japan from the store's delivery settings", a
     ],
   });
 
-  store.graphql.mockResolvedValueOnce(
+  const denied = () =>
     Response.json({
       errors: [{ message: "denied", extensions: { code: "ACCESS_DENIED" } }],
-    }),
-  );
-  expect(await load()).toMatchObject({
-    status: 503,
-    message: expect.stringContaining("権限"),
-    methods: [],
+    });
+  // Without read_shipping, and without read_markets on the other model.
+  for (const marketDriven of [false, true]) {
+    store.graphql
+      .mockResolvedValueOnce(shippingModel(marketDriven))
+      .mockResolvedValueOnce(denied());
+    expect(await load()).toMatchObject({
+      status: 503,
+      message: expect.stringContaining("権限"),
+      methods: [],
+    });
+  }
+
+  // An unknown model is an error, and the delivery profiles are not read.
+  store.graphql.mockClear();
+  store.graphql.mockResolvedValueOnce(response({ shop: shopCurrency }));
+  expect(await load()).toMatchObject({ status: 503, methods: [] });
+  expect(store.graphql).toHaveBeenCalledTimes(1);
+});
+
+type MarketOptions = {
+  regions?: string[];
+  all?: boolean;
+  status?: string;
+  parents?: string[];
+  // Null is inherited from the parent.
+  enabled?: boolean | null;
+};
+const marketId = (handle: string) => `gid://shopify/Market/${handle}`;
+const marketNode = (
+  handle: string,
+  {
+    regions = ["JP"],
+    all = false,
+    status = "ACTIVE",
+    parents = [],
+    enabled = null,
+  }: MarketOptions,
+) => ({
+  id: marketId(handle),
+  status,
+  conditions: {
+    regionsCondition: {
+      applicationLevel: all ? "ALL" : "SPECIFIED",
+      regions: {
+        pageInfo: { hasNextPage: false },
+        nodes: regions.map((code) =>
+          code.includes("-")
+            ? { __typename: "MarketRegionSubdivision" }
+            : { __typename: "MarketRegionCountry", code },
+        ),
+      },
+    },
+  },
+  parentMarkets: { nodes: parents.map((id) => ({ id: marketId(id) })) },
+  delivery: { shipping: enabled === null ? null : { isEnabled: enabled } },
+});
+const marketList = (nodes: object[], hasNextPage = false) =>
+  response({ markets: { pageInfo: { hasNextPage }, nodes } });
+const rateGroupId = (n: number) => `gid://shopify/DeliveryFlatRateGroup/${n}`;
+const flatRate = (
+  name: string,
+  prices: [number, { amount: string; currencyCode: string }][],
+  isActive = true,
+) => ({
+  __typename: "DeliveryFlatRateOptionDefinition",
+  name,
+  isActive,
+  rateGroups: {
+    nodes: prices.map(([n, price]) => ({
+      id: rateGroupId(n),
+      rate: { price },
+    })),
+  },
+});
+const marketShipping = () =>
+  response({
+    market: {
+      delivery: {
+        shipping: {
+          isEnabled: true,
+          optionDefinitions: {
+            nodes: [
+              // One option whose rate depends on the product or the origin.
+              flatRate("宅配便", [
+                [1, yen("800.0")],
+                [2, yen("1500.0")],
+                [3, yen("800")],
+              ]),
+              flatRate("停止中", [[4, yen("500")]], false),
+              flatRate("海外通貨", [[5, { amount: "5", currencyCode: "USD" }]]),
+              { __typename: "DeliveryWeightBasedOptionDefinition" },
+              { __typename: "DeliveryValueBasedOptionDefinition" },
+              { __typename: "DeliveryCarrierCalculatedOptionDefinition" },
+            ],
+          },
+        },
+      },
+    },
   });
+
+test("lists the fixed rates of the market that applies to Japan", async () => {
+  const store = setup("market-shipping");
+  const load = async (...responses: Response[]) => {
+    store.authenticateRead();
+    store.graphql.mockClear();
+    store.graphql.mockResolvedValueOnce(shippingModel(true));
+    for (const result of responses) store.graphql.mockResolvedValueOnce(result);
+    const request = new Request("https://test.example/app/orders/shipping");
+    const result = await shippingLoader({ request } as LoaderFunctionArgs);
+    return { status: result.init?.status ?? 200, ...result.data };
+  };
+
+  const listed = await load(
+    marketList([marketNode("jp", { enabled: true })]),
+    marketShipping(),
+  );
+  expect(listed).toEqual({
+    status: 200,
+    message: null,
+    methods: [
+      {
+        id: rateGroupId(1),
+        title: "宅配便",
+        amount: "800",
+        currencyCode: "JPY",
+      },
+      {
+        id: rateGroupId(2),
+        title: "宅配便",
+        amount: "1500",
+        currencyCode: "JPY",
+      },
+    ],
+  });
+  const calls = store.graphql.mock.calls;
+  // Only the markets are read with the newer version.
+  expect(calls.map(([, options]) => options?.apiVersion)).toEqual([
+    undefined,
+    "2026-10",
+    "2026-10",
+  ]);
+  expect(
+    calls.some(([query]) => String(query).includes("deliveryProfiles")),
+  ).toBe(false);
+
+  const world = { all: true, regions: [], enabled: true };
+  const asia = { regions: ["JP", "KR"], parents: ["world"] };
+  const sources: [string, string | null, object[]][] = [
+    [
+      "own settings before the parent's",
+      "jp",
+      [
+        marketNode("asia", { ...asia, enabled: true }),
+        marketNode("jp", { parents: ["asia"], enabled: true }),
+      ],
+    ],
+    [
+      "inherited through two parents",
+      "world",
+      [
+        marketNode("world", world),
+        marketNode("asia", asia),
+        marketNode("jp", { parents: ["asia"] }),
+      ],
+    ],
+    [
+      "shipping turned off is not inherited over",
+      null,
+      [
+        marketNode("world", world),
+        marketNode("jp", { parents: ["world"], enabled: false }),
+      ],
+    ],
+    ["nothing to inherit", null, [marketNode("jp", {})]],
+    [
+      "other countries, prefectures and drafts",
+      null,
+      [
+        marketNode("us", { regions: ["US"], enabled: true }),
+        marketNode("tokyo", { regions: ["JP-13"], enabled: true }),
+        marketNode("draft", { status: "DRAFT", enabled: true }),
+      ],
+    ],
+    [
+      "own settings before those of two parents",
+      "jp",
+      [
+        marketNode("jp-us", { regions: ["JP", "US"], enabled: true }),
+        marketNode("jp-kr", { regions: ["JP", "KR"], enabled: true }),
+        marketNode("jp", { parents: ["jp-us", "jp-kr"], enabled: true }),
+      ],
+    ],
+    [
+      "two parents that inherit from the same market",
+      "world",
+      [
+        marketNode("world", world),
+        marketNode("jp-us", { regions: ["JP", "US"], parents: ["world"] }),
+        marketNode("jp-kr", { regions: ["JP", "KR"], parents: ["world"] }),
+        marketNode("jp", { parents: ["jp-us", "jp-kr"] }),
+      ],
+    ],
+  ];
+  for (const [name, source, nodes] of sources) {
+    const result = await load(
+      marketList(nodes),
+      ...(source ? [marketShipping()] : []),
+    );
+    expect(result, name).toMatchObject({ status: 200, message: null });
+    expect(result.methods, name).toHaveLength(source ? 2 : 0);
+    expect(store.graphql.mock.calls[2]?.[1]?.variables, name).toEqual(
+      source ? { id: marketId(source) } : undefined,
+    );
+  }
+
+  // Shopify combines the options of these, so no single market applies.
+  const overlapping = [
+    marketNode("jp-us", { regions: ["JP", "US"], enabled: true }),
+    marketNode("jp-kr", { regions: ["JP", "KR"], enabled: true }),
+  ];
+  for (const nodes of [
+    overlapping,
+    [...overlapping, marketNode("jp", { parents: ["jp-us", "jp-kr"] })],
+    // Turned off in one of them only.
+    [overlapping[0], marketNode("jp-kr", { enabled: false })],
+  ]) {
+    expect(await load(marketList(nodes))).toMatchObject({
+      status: 503,
+      message: expect.stringContaining("取得できませんでした"),
+      methods: [],
+    });
+    // The rates of neither market are read.
+    expect(store.graphql).toHaveBeenCalledTimes(2);
+  }
+
+  // A market that was not read could be the one for Japan.
+  expect(
+    await load(marketList([marketNode("jp", { enabled: true })], true)),
+  ).toMatchObject({ status: 503, methods: [] });
 });
 
 const originalAddressId =
@@ -1540,6 +1776,7 @@ test("sets the shipping address and the store's shipping rate on every order", a
       await submit(
         missingRun,
         { shippingMethodId: methodId(2) },
+        shippingModel(false),
         shippingSettings(),
       )
     ).status,
@@ -1552,11 +1789,30 @@ test("sets the shipping address and the store's shipping rate on every order", a
       await submit(
         methodOnlyRun,
         { shippingMethodId: methodId(7) },
+        shippingModel(false),
         shippingSettings(),
       )
     ).status,
   ).toBe(400);
   expect(getGenerationJob(store.shop, methodOnlyRun)).toBeUndefined();
+
+  // A rate of a market is read again in the same way.
+  const marketRun = randomUUID();
+  const marketAccepted = await submit(
+    marketRun,
+    {
+      shippingAddress: "generated",
+      shippingMethodId: rateGroupId(2),
+      amount: "0",
+    },
+    shippingModel(true),
+    marketList([marketNode("jp", { enabled: true })]),
+    marketShipping(),
+  );
+  expect(marketAccepted.status).toBe(303);
+  expect(getGenerationJob(store.shop, marketRun)).toMatchObject({
+    shippingLine: { title: "宅配便", amount: "1500", currencyCode: "JPY" },
+  });
 
   // Leave only the next run queued, including none from earlier tests.
   for (let job; (job = claimGenerationJob());)
@@ -1570,6 +1826,7 @@ test("sets the shipping address and the store's shipping rate on every order", a
       // Prices from the client are never used.
       amount: "0",
     },
+    shippingModel(false),
     shippingSettings(),
   );
   expect(accepted.status).toBe(303);

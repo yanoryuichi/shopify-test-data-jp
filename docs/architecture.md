@@ -255,14 +255,15 @@ SQLiteは `secure_delete` を有効にし、削除した内容をファイル内
 
 ## Shopify API
 
-Admin GraphQLと型生成は `2026-07`、Webhookは `2027-01`、SDKの配布設定は `AppDistribution.AppStore` を使用する。アプリ設定では `app/scopes_update`・`app/uninstalled` と、3つの[コンプライアンスWebhook](#コンプライアンスwebhook)を購読する。App Storeの公開要件への適合は [#91](https://github.com/yanoryuichi/shopify-test-data-jp/issues/91)・[#92](https://github.com/yanoryuichi/shopify-test-data-jp/issues/92) で扱う。
+Admin GraphQLと型生成は `2026-07`（マーケットの配送設定の照会だけ `2026-10`）、Webhookは `2027-01`、SDKの配布設定は `AppDistribution.AppStore` を使用する。アプリ設定では `app/scopes_update`・`app/uninstalled` と、3つの[コンプライアンスWebhook](#コンプライアンスwebhook)を購読する。App Storeの公開要件への適合は [#91](https://github.com/yanoryuichi/shopify-test-data-jp/issues/91)・[#92](https://github.com/yanoryuichi/shopify-test-data-jp/issues/92) で扱う。
 
 | スコープ | 用途 |
 |---|---|
 | `write_customers` | 顧客の生成・削除・検索（読み取りを含む） |
 | `write_products` | 商品の生成・削除、バリエーションの照会（読み取りを含む） |
 | `write_orders` | 注文の生成・削除、複製元の照会（読み取りを含む） |
-| `read_shipping` | 配送設定の照会。ない場合は照会が拒否される |
+| `read_shipping` | 従来の配送プロファイルの照会。ない場合は照会が拒否される |
+| `read_markets` | マーケット主導の配送を使うストアの、マーケットと配送設定の照会。ない場合は照会が拒否される |
 
 | 用途 | Mutation |
 |---|---|
@@ -380,9 +381,18 @@ Shopify上の作成日時 `createdAt` は指定できず、常に実際の作成
 - 元々既定の住所がない顧客は、生成した住所が既定の住所のまま残る。Admin APIには未設定に戻す操作がない。注文が作成済みか結果不明の場合に警告する。
 - 氏名が未設定の顧客には、Shopifyが配送先の架空の氏名を設定する。氏名がある顧客の氏名は変わらない。この動作はShopifyの資料に記載がなく、開発ストアでの観察による。
 
-**配送方法**: 新規作成でだけ指定できる。`/app/orders/shipping` のLoaderが `deliveryProfiles` を照会し、日本または「その他の地域」向けの、ストアの通貨の有効な固定料金を返す。運送会社の計算料金は金額が決まらないため除く。照会コストを抑えるため、プロファイル5件・ゾーン10件・配送方法10件までを読む。Actionは配送方法のIDだけを受け取り、名前と料金は再取得した値を保存する。市場別の配送設定を使うストアでは、チェックアウトの料金と異なり得る。
+**配送方法**: 新規作成でだけ指定できる。`/app/orders/shipping` のLoaderが、日本向けの、ストアの通貨の有効な固定料金を返す。Actionは配送方法のIDだけを受け取り、名前と料金は再取得した値を保存する。読み取り元は `shop.features.marketDrivenShipping` で決める。判定できない場合は、`deliveryProfiles` が古い内容を返す可能性があるため、従来の方式とみなさず取得エラーにする。
 
-[配送プロファイル](https://shopify.dev/docs/api/admin-graphql/2026-07/queries/deliveryProfiles)・[既定住所の変更](https://shopify.dev/docs/api/admin-graphql/2026-07/mutations/customerUpdateDefaultAddress)
+- 従来の方式: `deliveryProfiles` から、日本または「その他の地域」向けの料金を読む。運送会社の計算料金は金額が決まらないため除く。照会コストを抑えるため、プロファイル5件・ゾーン10件・配送方法10件までを読む。
+- マーケット主導の配送（#134）: 有効な地域マーケットのうち、日本全体を含むもの（すべての地域を対象とするものを含む）から、最も限定的なもの（ほかの候補の親でないもの）を選ぶ。`delivery.shipping` が `null` の場合だけ `parentMarkets` をたどり、最初に見つかった設定を使う。配送が無効なマーケットは、親をたどらず配送方法なしとする。選んだマーケットの `DeliveryFlatRateOptionDefinition` の料金（`rateGroups`）を、料金ごとの選択肢にする。
+  - `parentMarkets` が `2026-10` 以降にしかないため、マーケットの照会だけ `apiVersion` で `2026-10` を指定する。
+  - 適用するマーケットや継承元が1つに決まらない場合は、取得エラーにする。Shopifyは、配送先が複数のマーケットに該当する場合や複数の親から継承する場合に、[それぞれの配送オプションを合わせて表示する](https://help.shopify.com/en/manual/fulfillment/setup/shipping-options/understanding-shipping-options-by-market#inherited-and-customized-shipping-options)が、合成には対応しない。この場合も、配送方法を指定しない注文は生成できる。
+  - マーケットが50件を超える場合と、地域が250件を超えて日本の有無を確認できない場合は、誤った設定を選ばないよう取得エラーにする。配送の選択肢は20件、選択肢ごとの料金は10件までを読む。
+  - 対象外: 複数のマーケットの配送オプションの合成、一部の都道府県だけのマーケット、重量・金額で変わる料金、運送会社の計算料金、アプリが提供する料金、送料無料になる注文金額、商品・発送元の条件の判定。
+
+どちらの方式でも、チェックアウトの料金と異なり得る。
+
+[配送プロファイル](https://shopify.dev/docs/api/admin-graphql/2026-07/queries/deliveryProfiles)・[マーケット主導の配送への移行](https://shopify.dev/docs/apps/build/orders-fulfillment/market-driven-shipping/upgrade-your-app)・[マーケットの継承](https://shopify.dev/docs/apps/build/markets/market-inheritance)・[既定住所の変更](https://shopify.dev/docs/api/admin-graphql/2026-07/mutations/customerUpdateDefaultAddress)
 
 ### 追加項目・注文メモ
 
