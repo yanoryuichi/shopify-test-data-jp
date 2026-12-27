@@ -1507,7 +1507,6 @@ const marketNode = (
   }: MarketOptions,
 ) => ({
   id: marketId(handle),
-  handle,
   status,
   conditions: {
     regionsCondition: {
@@ -1653,11 +1652,22 @@ test("lists the fixed rates of the market that applies to Japan", async () => {
       ],
     ],
     [
-      "equally specific markets",
-      "jp-kr",
+      "own settings before those of two parents",
+      "jp",
       [
         marketNode("jp-us", { regions: ["JP", "US"], enabled: true }),
         marketNode("jp-kr", { regions: ["JP", "KR"], enabled: true }),
+        marketNode("jp", { parents: ["jp-us", "jp-kr"], enabled: true }),
+      ],
+    ],
+    [
+      "two parents that inherit from the same market",
+      "world",
+      [
+        marketNode("world", world),
+        marketNode("jp-us", { regions: ["JP", "US"], parents: ["world"] }),
+        marketNode("jp-kr", { regions: ["JP", "KR"], parents: ["world"] }),
+        marketNode("jp", { parents: ["jp-us", "jp-kr"] }),
       ],
     ],
   ];
@@ -1671,6 +1681,26 @@ test("lists the fixed rates of the market that applies to Japan", async () => {
     expect(store.graphql.mock.calls[2]?.[1]?.variables, name).toEqual(
       source ? { id: marketId(source) } : undefined,
     );
+  }
+
+  // Shopify combines the options of these, so no single market applies.
+  const overlapping = [
+    marketNode("jp-us", { regions: ["JP", "US"], enabled: true }),
+    marketNode("jp-kr", { regions: ["JP", "KR"], enabled: true }),
+  ];
+  for (const nodes of [
+    overlapping,
+    [...overlapping, marketNode("jp", { parents: ["jp-us", "jp-kr"] })],
+    // Turned off in one of them only.
+    [overlapping[0], marketNode("jp-kr", { enabled: false })],
+  ]) {
+    expect(await load(marketList(nodes))).toMatchObject({
+      status: 503,
+      message: expect.stringContaining("取得できませんでした"),
+      methods: [],
+    });
+    // The rates of neither market are read.
+    expect(store.graphql).toHaveBeenCalledTimes(2);
   }
 
   // A market that was not read could be the one for Japan.

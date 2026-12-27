@@ -100,7 +100,6 @@ const shippingMarketsQuery = `#graphql
       pageInfo { hasNextPage }
       nodes {
         id
-        handle
         status
         conditions {
           regionsCondition {
@@ -148,7 +147,6 @@ const marketShippingQuery = `#graphql
 const pageInfo = v.object({ hasNextPage: v.boolean() });
 const market = v.object({
   id: v.pipe(v.string(), v.nonEmpty()),
-  handle: v.string(),
   status: v.string(),
   conditions: v.nullable(
     v.object({
@@ -321,31 +319,32 @@ async function marketRates(admin: AdminApiContext): Promise<Rate[]> {
 /**
  * The market whose shipping settings apply to all of Japan: the most specific
  * one, or else the closest parent with settings of its own. Settings that turn
- * shipping off count as its own. Among equals the first handle wins, as Shopify
- * documents for market metafields.
+ * shipping off count as its own. Shopify combines the options of several
+ * markets or parents, which is not supported here, so more than one is an error.
  */
 function findShippingMarket(nodes: Market[]) {
-  const markets = nodes
-    .filter((market) => market.status === "ACTIVE" && coversJapan(market))
-    .sort((a, b) => (a.handle < b.handle ? -1 : 1));
+  const markets = nodes.filter(
+    (market) => market.status === "ACTIVE" && coversJapan(market),
+  );
   const parentIds = new Set(
     markets.flatMap(({ parentMarkets }) =>
       parentMarkets.nodes.map(({ id }) => id),
     ),
   );
-  let level = markets.filter(({ id }) => !parentIds.has(id)).slice(0, 1);
-  const seen = new Set<string>();
-  while (level.length > 0) {
-    const source = level.find(({ delivery }) => delivery.shipping);
-    if (source) return source;
-    for (const { id } of level) seen.add(id);
-    const next = new Set(
-      level.flatMap(({ parentMarkets }) =>
-        parentMarkets.nodes.map(({ id }) => id),
-      ),
-    );
-    level = markets.filter(({ id }) => next.has(id) && !seen.has(id));
+  const sources: Market[] = [];
+  // Parents added on the way are visited too, each market once.
+  const visited = new Set(markets.filter(({ id }) => !parentIds.has(id)));
+  for (const market of visited) {
+    if (market.delivery.shipping) {
+      sources.push(market);
+      continue;
+    }
+    const inherited = new Set(market.parentMarkets.nodes.map(({ id }) => id));
+    for (const parent of markets)
+      if (inherited.has(parent.id)) visited.add(parent);
   }
+  if (sources.length > 1) throw new Error("Several markets apply to Japan");
+  return sources[0];
 }
 
 function coversJapan({ conditions }: Market) {
