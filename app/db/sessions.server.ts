@@ -38,6 +38,17 @@ export function deleteShopSessions(shop: string, until: Date) {
     .run();
 }
 
+/**
+ * Dates a session just stored back to when its token was asked for, so that an
+ * uninstall in between covers it.
+ */
+export function dateSession(id: string, requestedAt: Date) {
+  db.update(sessionTable)
+    .set({ updatedAt: requestedAt })
+    .where(eq(sessionTable.id, id))
+    .run();
+}
+
 /** An expired session counts, as it can be renewed; a refused one does not. */
 export function hasShopSession(shop: string) {
   return !!db
@@ -57,6 +68,9 @@ export function getShopUninstalls(shop: string) {
     .all()
     .map(({ uninstalledAt }) => uninstalledAt);
 }
+
+export const wasUninstalledSince = (shop: string, time: Date) =>
+  getShopUninstalls(shop).some((uninstalledAt) => uninstalledAt >= time);
 
 /**
  * Whether data newer than an uninstall may be recorded: the app is in use

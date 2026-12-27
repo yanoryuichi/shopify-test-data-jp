@@ -84,8 +84,8 @@ export const sessionTable = sqliteTable(
     emailVerified: integer({ mode: "boolean" }),
     refreshToken: text(),
     refreshTokenExpires: text(),
-    // When the session was last stored, so that a late uninstall webhook
-    // spares the session of a reinstall. Empty in rows stored before it.
+    // When the authentication that got the token began, so that a late uninstall
+    // webhook spares the session of a reinstall. Empty in rows stored before it.
     updatedAt: integer({ mode: "timestamp_ms" })
       .$defaultFn(() => new Date())
       .$onUpdateFn(() => new Date()),

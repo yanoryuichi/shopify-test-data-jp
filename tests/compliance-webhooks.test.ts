@@ -50,7 +50,7 @@ import { action as uninstalled } from "../app/routes/webhooks.app.uninstalled";
 import { action as dataRequest } from "../app/routes/webhooks.customers.data_request";
 import { action as customerRedact } from "../app/routes/webhooks.customers.redact";
 import { action as shopRedact } from "../app/routes/webhooks.shop.redact";
-import { authenticate } from "../app/shopify.server";
+import { authenticate, unauthenticated } from "../app/shopify.server";
 import { processOrderJob } from "../app/services/order-generation.server";
 
 // Deliveries are signed and verified by the SDK as in production.
@@ -1651,6 +1651,28 @@ const shopifyAnswers = (status: number, body: object) =>
   network.fetch
     .mockClear()
     .mockImplementation(async () => Response.json(body, { status }));
+const issuedToken = (token: string, refreshToken: string) => ({
+  access_token: token,
+  scope: "write_orders",
+  expires_in: 3600,
+  refresh_token: refreshToken,
+  refresh_token_expires_in: 7200,
+});
+/** Shopify issues the next token, but its answer waits until released. */
+function delayedToken() {
+  let release = () => {};
+  const asked = new Promise<void>((resolve) => {
+    network.fetch.mockImplementationOnce(() => {
+      resolve();
+      return new Promise((answer) => {
+        release = () =>
+          answer(Response.json(issuedToken("late", "late-refresh")));
+      });
+    });
+  });
+  return { asked, release: () => release() };
+}
+const pause = () => new Promise((resolve) => setTimeout(resolve, 5));
 /** Shopify refuses the access token, as after an uninstall. */
 async function refusedQuery(
   admin: Awaited<ReturnType<typeof authenticate.admin>>["admin"],
@@ -1717,13 +1739,7 @@ test("gets a new token after one was refused while installed", async () => {
   addSession(shop, ago(hour));
   await refusedQuery((await authenticate.admin(pageRequest())).admin);
   expect(sessionCount(shop)).toBe(0);
-  shopifyAnswers(200, {
-    access_token: "new",
-    scope: "write_orders",
-    expires_in: 3600,
-    refresh_token: "renewed",
-    refresh_token_expires_in: 7200,
-  });
+  shopifyAnswers(200, issuedToken("new", "renewed"));
   await authenticate.admin(pageRequest());
   expect(db.select().from(sessions).all()).toMatchObject([
     { shop, accessToken: "new", refreshToken: "renewed" },
@@ -1762,4 +1778,59 @@ test("only a session with an access token counts as an installation", () => {
   expect(hasShopSession(shop)).toBe(true);
   storeRefused();
   expect(hasShopSession(shop)).toBe(false);
+});
+
+const authentications = {
+  "a new token": () => authenticate.admin(pageRequest()),
+  "a refreshed token": () => {
+    addSession(shop, ago(hour), true);
+    return unauthenticated.admin(shop);
+  },
+};
+test.each(
+  (["a new token", "a refreshed token"] as const).flatMap((kind) =>
+    (["before", "after"] as const).map((order) => [kind, order] as const),
+  ),
+)(
+  "%s asked for before an uninstall and stored %s its notice does not stay",
+  async (kind, order) => {
+    const token = delayedToken();
+    const authenticated = authentications[kind]();
+    await token.asked;
+    await pause();
+    const at = new Date();
+    await pause();
+    if (order === "before") {
+      token.release();
+      await authenticated;
+      expect(sessionCount(shop)).toBe(1);
+    }
+    expect(await deliver("app/uninstalled", {}, { at })).toBe(200);
+    if (order === "after") {
+      token.release();
+      await authenticated;
+    }
+    expect(sessionCount(shop)).toBe(0);
+    expect(hasShopSession(shop)).toBe(false);
+  },
+);
+
+test("a token asked for before an uninstall does not replace that of a reinstall", async () => {
+  const token = delayedToken();
+  const authenticated = authenticate.admin(pageRequest());
+  await token.asked;
+  await pause();
+  const at = new Date();
+  await deliver("app/uninstalled", {}, { at });
+  await pause();
+
+  shopifyAnswers(200, issuedToken("new", "renewed"));
+  await authenticate.admin(pageRequest());
+  token.release();
+  await authenticated;
+  // Nor does a late redelivery delete it.
+  await deliver("app/uninstalled", {}, { at });
+  expect(db.select().from(sessions).all()).toMatchObject([
+    { accessToken: "new", refreshToken: "renewed" },
+  ]);
 });

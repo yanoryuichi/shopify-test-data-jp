@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
 import "@shopify/shopify-app-react-router/adapters/node";
 import {
   ApiVersion,
@@ -8,20 +10,41 @@ import {
 import { DrizzleSessionStorageSQLite } from "@shopify/shopify-app-session-storage-drizzle";
 import db from "./db.server";
 import { sessionTable } from "./db/schema";
-import { deleteRefusedSession } from "./db/sessions.server";
+import {
+  dateSession,
+  deleteRefusedSession,
+  wasUninstalledSince,
+} from "./db/sessions.server";
+
+// When the authentication under way began. It may get a token just before an
+// uninstall and store it after.
+const authenticationStart = new AsyncLocalStorage<Date>();
+const timed =
+  <Args extends unknown[], Result>(authenticate: (...args: Args) => Result) =>
+  (...args: Args) =>
+    authenticationStart.run(new Date(), authenticate, ...args);
 
 /**
+ * Keeps no session of before an uninstall.
+ *
  * When Shopify refuses an access token, the SDK stores its session again
- * without the token. After an uninstall that would keep the rest of it, so it
- * is deleted instead. If the app is still installed, the next request gets a
- * new token.
+ * without the token. It is deleted instead: if the app is still installed, the
+ * next request gets a new token. A token asked for before an uninstall is not
+ * stored after it, where it would look like that of a reinstall.
  */
 class SessionStorage extends DrizzleSessionStorageSQLite {
   async storeSession(
     session: Parameters<DrizzleSessionStorageSQLite["storeSession"]>[0],
   ) {
-    if (session.accessToken) return super.storeSession(session);
-    deleteRefusedSession(session.id, session.refreshToken);
+    if (!session.accessToken) {
+      deleteRefusedSession(session.id, session.refreshToken);
+      return true;
+    }
+    const requestedAt = authenticationStart.getStore() ?? new Date();
+    if (wasUninstalledSince(session.shop, requestedAt)) return true;
+    await super.storeSession(session);
+    // The notice of an uninstall may still come.
+    dateSession(session.id, requestedAt);
     return true;
   }
 }
@@ -59,7 +82,11 @@ const noSessions: NonNullable<
 export default shopify;
 export const apiVersion = ApiVersion.July26;
 export const addDocumentResponseHeaders = shopify.addDocumentResponseHeaders;
-export const authenticate = shopify.authenticate;
+export const authenticate = {
+  ...shopify.authenticate,
+  admin: timed(shopify.authenticate.admin),
+  webhook: timed(shopify.authenticate.webhook),
+};
 /**
  * Verifies a webhook without loading the store's session. The usual one also
  * refreshes an expired token, which fails once the app is uninstalled and
@@ -69,6 +96,9 @@ export const authenticateWebhookOnly = shopifyApp({
   ...config,
   sessionStorage: noSessions,
 }).authenticate.webhook;
-export const unauthenticated = shopify.unauthenticated;
+export const unauthenticated = {
+  ...shopify.unauthenticated,
+  admin: timed(shopify.unauthenticated.admin),
+};
 export const registerWebhooks = shopify.registerWebhooks;
 export const sessionStorage = shopify.sessionStorage;
