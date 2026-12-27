@@ -66,6 +66,7 @@ export async function cleanSelectedGeneratedData(
   admin: AdminApiContext,
   shop: string,
   targets: (CleanupTarget & { confirmation: string })[],
+  onRemoved: (kind: CleanupKind) => void = () => {},
 ) {
   if (shopsInCleanup.has(shop) || hasRunningGenerationJob(shop))
     return "busy" as const;
@@ -85,7 +86,7 @@ export async function cleanSelectedGeneratedData(
   try {
     // Each run is looked up just before its deletion, after the runs before it.
     for (const { runId, kind, plan } of plans)
-      await cleanRun(admin, shop, runId, kind, plan);
+      await cleanRun(admin, shop, runId, kind, plan, onRemoved);
     return "recorded" as const;
   } finally {
     shopsInCleanup.delete(shop);
@@ -104,9 +105,20 @@ export async function cleanGeneratedDataAs(
   targets: (CleanupTarget & { confirmation: string })[],
 ) {
   const { shop } = user.session;
+  // Only what this deletion covers, without what was removed before. Counted
+  // here, not read back afterwards: Shopify may send customers/redact during
+  // the deletion, which erases the records of what was deleted.
+  const counts = { customers: 0, orders: 0, products: 0 };
+  const totals = { ...counts };
+  for (const { runId, kind } of targets)
+    totals[kind] += getCleanupRows(shop, runId, kind).filter(
+      (row) => !isRemoved(row.deletionStatus),
+    ).length;
   let outcome: Outcome | "interrupted" = "interrupted";
   try {
-    outcome = await cleanSelectedGeneratedData(admin, shop, targets);
+    outcome = await cleanSelectedGeneratedData(admin, shop, targets, (kind) => {
+      counts[kind] += 1;
+    });
     return outcome;
   } finally {
     // Products are no customer data.
@@ -114,14 +126,8 @@ export async function cleanGeneratedDataAs(
       ["orders", "order"],
       ["customers", "customer"],
     ] as const) {
-      const runs = targets.filter((target) => target.kind === kind);
-      if (!runs.length) continue;
-      const rows = runs.flatMap(({ runId }) =>
-        getCleanupRows(shop, runId, kind),
-      );
-      const removed = rows.filter((row) =>
-        isRemoved(row.deletionStatus),
-      ).length;
+      if (!targets.some((target) => target.kind === kind)) continue;
+      const removed = counts[kind];
       const refused = outcome === "busy" || outcome === "stale";
       recordUserAudit(
         user,
@@ -129,7 +135,7 @@ export async function cleanGeneratedDataAs(
         dataType,
         refused || !removed
           ? "failed"
-          : removed === rows.length
+          : removed === totals[kind]
             ? "succeeded"
             : "partial",
       );
@@ -143,7 +149,15 @@ async function cleanRun(
   runId: string,
   kind: CleanupKind,
   plan: CleanupPlan,
+  onRemoved: (kind: CleanupKind) => void,
 ) {
+  const record = (
+    row: CleanupPlan["rows"][number],
+    status: Parameters<typeof recordDeletion>[4],
+  ) => {
+    recordDeletion(shop, runId, kind, row, status);
+    if (isRemoved(status)) onRemoved(kind);
+  };
   const nodes = await readCleanupTargets(admin, kind, plan.ids);
   for (const [index, row] of plan.rows.entries()) {
     const node = nodes?.[index];
@@ -153,13 +167,7 @@ async function cleanRun(
         ? Date.now() - row.attemptedAt.getTime()
         : Infinity;
       const orderInWindow = age >= 0 && age < orderLookupWindowMs;
-      recordDeletion(
-        shop,
-        runId,
-        kind,
-        row,
-        kind !== "orders" || orderInWindow ? "absent" : "unknown",
-      );
+      record(row, kind !== "orders" || orderInWindow ? "absent" : "unknown");
       continue;
     }
 
@@ -171,19 +179,13 @@ async function cleanRun(
           ? node?.canDelete
           : node && true;
     if (eligible !== true) {
-      recordDeletion(
-        shop,
-        runId,
-        kind,
-        row,
-        eligible === false ? "blocked" : "unknown",
-      );
+      record(row, eligible === false ? "blocked" : "unknown");
       continue;
     }
 
     // After an interruption, a fresh lookup is required before trying again.
-    recordDeletion(shop, runId, kind, row, "unknown");
+    record(row, "unknown");
     const result = await deleteGeneratedResource(admin, kind, row.id);
-    recordDeletion(shop, runId, kind, row, result);
+    record(row, result);
   }
 }

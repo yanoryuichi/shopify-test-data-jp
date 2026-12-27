@@ -40,9 +40,15 @@ export const loader = developmentStoreRead(
       ? getGenerationRun(session.shop, query.output.runId)
       : undefined;
     if (!query.success || !run || run.kind !== query.output.kind)
-      return failure(
-        "生成履歴の詳細を表示できませんでした。一覧を確認してください。",
-        404,
+      return data(
+        {
+          message:
+            "生成履歴の詳細を表示できませんでした。一覧を確認してください。",
+          details: null,
+          // Told apart from a failed read, for a run erased by its deletion.
+          missing: true,
+        },
+        { status: 404, headers },
       );
 
     const { shop } = session;

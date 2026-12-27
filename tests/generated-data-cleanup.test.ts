@@ -11,6 +11,8 @@ import {
 } from "react-router";
 import { afterAll, expect, test, vi } from "vitest";
 
+import { getAuditLog } from "../app/db/audit-log.server";
+import { redactCustomer } from "../app/db/data-requests.server";
 import {
   getGeneratedCustomerIds,
   reserveCustomerRun,
@@ -423,6 +425,129 @@ test("deletes the selected runs in the order orders, customers, products and loo
   expect(store.statuses(untouched)).toEqual([null]);
   expect(getCleanupPlan(store.shop, product.runId, "products")).toBeUndefined();
 });
+
+// Shopify may send customers/redact as soon as a customer is deleted.
+test.each(["during", "after"] as const)(
+  "drops the runs of a customer redacted %s the deletion and keeps its audit result",
+  async (timing) => {
+    const store = bulkStore(`redacted-${timing}`);
+    const product = store.product(1);
+    const customers = store.customers(2);
+    const orders = store.orders([1]);
+    const redact = (number: number) =>
+      redactCustomer(store.shop, {
+        customerId: customerId(number),
+        email: null,
+        orderIds: number === 1 ? [orderId(1)] : [],
+      });
+    const deleteCustomer = (number: number) => () => {
+      if (timing === "during") redact(number);
+      return Promise.resolve(
+        deleted("customerDelete", "deletedCustomerId", customerId(number)),
+      );
+    };
+    const pending = store.submit(
+      [product, customers, orders].map((run) => store.target(run)),
+    );
+    store.graphql
+      .mockResolvedValueOnce(lookup("orders", [{ id: orderId(1), test: true }]))
+      .mockResolvedValueOnce(deleted("orderDelete", "deletedId", orderId(1)))
+      .mockResolvedValueOnce(
+        lookup("customers", [
+          { id: customerId(1), canDelete: true },
+          { id: customerId(2), canDelete: true },
+        ]),
+      )
+      .mockImplementationOnce(deleteCustomer(1))
+      .mockImplementationOnce(deleteCustomer(2))
+      .mockResolvedValueOnce(lookup("products", [{ id: productId(1) }]))
+      .mockResolvedValueOnce(
+        deleted("productDelete", "deletedProductId", productId(1)),
+      );
+    expect((await pending).status).toBe(200);
+    if (timing === "after") [1, 2].forEach(redact);
+
+    expect(getGenerationHistory(store.shop).map(({ runId }) => runId)).toEqual([
+      product.runId,
+    ]);
+    expect(store.statuses(product)).toEqual(["deleted"]);
+    expect(
+      getAuditLog(new Date(0), store.shop)
+        .filter(({ actor, action }) => actor === "user" && action === "delete")
+        .map(({ dataType, result }) => [dataType, result])
+        .sort(),
+    ).toEqual([
+      ["customer", "succeeded"],
+      ["order", "succeeded"],
+    ]);
+  },
+);
+
+test("keeps a customer that was not deleted in the history when another one is redacted", async () => {
+  const store = bulkStore("redacted-partly");
+  const customers = store.customers(2);
+  const pending = store.submit([store.target(customers)]);
+  store.graphql
+    .mockResolvedValueOnce(
+      lookup("customers", [
+        { id: customerId(1), canDelete: true },
+        { id: customerId(2), canDelete: false },
+      ]),
+    )
+    .mockImplementationOnce(() => {
+      redactCustomer(store.shop, {
+        customerId: customerId(1),
+        email: null,
+        orderIds: [],
+      });
+      return Promise.resolve(
+        deleted("customerDelete", "deletedCustomerId", customerId(1)),
+      );
+    });
+  expect((await pending).status).toBe(200);
+  expect(store.statuses(customers)).toEqual(["blocked"]);
+  expect(getAuditLog(new Date(0), store.shop)).toContainEqual(
+    expect.objectContaining({
+      actor: "user",
+      action: "delete",
+      dataType: "customer",
+      result: "partial",
+    }),
+  );
+});
+
+test.each([
+  { canDelete: false, status: "blocked", result: "failed" },
+  { canDelete: true, status: "deleted", result: "succeeded" },
+])(
+  "audits only this deletion when a customer was deleted before: $result",
+  async ({ canDelete, status, result }) => {
+    const store = bulkStore(`audit-again-${result}`);
+    const customers = store.customers(2);
+    recordDeletion(
+      store.shop,
+      customers.runId,
+      "customers",
+      { position: 1, id: customerId(1) },
+      "deleted",
+    );
+    const pending = store.submit([store.target(customers)]);
+    store.graphql.mockResolvedValueOnce(
+      lookup("customers", [{ id: customerId(2), canDelete }]),
+    );
+    if (canDelete)
+      store.graphql.mockResolvedValueOnce(
+        deleted("customerDelete", "deletedCustomerId", customerId(2)),
+      );
+    expect((await pending).status).toBe(200);
+    expect(store.statuses(customers)).toEqual(["deleted", status]);
+    expect(
+      getAuditLog(new Date(0), store.shop)
+        .filter(({ action }) => action === "delete")
+        .map(({ dataType, result }) => [dataType, result]),
+    ).toEqual([["customer", result]]);
+  },
+);
 
 test("rejects the whole selection before Shopify data access when any run changed", async () => {
   const store = bulkStore("bulk-stale");
