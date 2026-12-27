@@ -8,18 +8,17 @@ const shopifyId = v.pipe(
   v.transform(String),
   v.regex(/^[1-9][0-9]*$/),
 );
-// Only names a request, so any plain identifier will do, kept as received. The
-// characters are safe as an argument of the operator's commands. A number that
-// is not a safe integer may have lost digits and name another request.
+// Any plain identifier. The characters are safe as an argument of the
+// operator's commands.
+const identifier = v.pipe(
+  v.string(),
+  v.maxLength(255),
+  v.regex(/^[A-Za-z0-9][A-Za-z0-9._:/=+-]*$/),
+);
+// Only names a request, so it is kept as received. A number that is not a safe
+// integer may have lost digits and name another request.
 const requestId = v.pipe(
-  v.union([
-    v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
-    v.pipe(
-      v.string(),
-      v.maxLength(255),
-      v.regex(/^[A-Za-z0-9][A-Za-z0-9._:/=+-]*$/),
-    ),
-  ]),
+  v.union([v.pipe(v.number(), v.safeInteger(), v.minValue(1)), identifier]),
   v.transform(String),
 );
 // Some requests identify the customer by email only.
@@ -29,11 +28,12 @@ const customer = v.nullish(
 const orderIds = v.nullish(v.array(shopifyId));
 const shop = { shop_domain: v.string() };
 
-export const dataRequestSchema = v.object({
+const dataRequestSchema = v.object({
   ...shop,
   customer,
   orders_requested: orderIds,
-  data_request: v.object({ id: requestId }),
+  // Documented, but missing in a real delivery (#130).
+  data_request: v.optional(v.object({ id: requestId })),
 });
 export const customerRedactSchema = v.object({
   ...shop,
@@ -63,6 +63,44 @@ export function toCustomerIdentity(
   };
 }
 
+type Fields = { [name: string]: Fields };
+/** The documented fields of the compliance topics. */
+const knownFields: Fields = {
+  shop_id: {},
+  shop_domain: {},
+  customer: { id: {}, email: {}, phone: {} },
+  orders_requested: {},
+  orders_to_redact: {},
+  data_request: { id: {} },
+};
+
+const typeOf = (value: unknown) =>
+  value === null ? "null" : Array.isArray(value) ? "array" : typeof value;
+
+/**
+ * Which documented fields a payload has, with their types, and the number of
+ * others. The names of the others are left out too: they are not known to be
+ * free of personal data.
+ */
+function describeFields(payload: unknown) {
+  const fields: string[] = [];
+  let others = 0;
+  const describe = (value: unknown, known: Fields, prefix = "") => {
+    if (typeOf(value) !== "object") return;
+    const entries = new Map(Object.entries(value as object));
+    for (const [name, children] of Object.entries(known)) {
+      if (!entries.has(name)) continue;
+      const field = entries.get(name);
+      entries.delete(name);
+      fields.push(`${prefix}${name} ${typeOf(field)}`);
+      describe(field, children, `${prefix}${name}.`);
+    }
+    others += entries.size;
+  };
+  describe(payload, knownFields);
+  return [...fields, `${others} other`].join(", ");
+}
+
 const maxLoggedIssues = 10;
 
 /**
@@ -73,13 +111,10 @@ const maxLoggedIssues = 10;
 function describeIssues(issues: v.BaseIssue<unknown>[]) {
   const described = issues.slice(0, maxLoggedIssues).map((issue) => {
     const path = issue.path?.map(({ key }) => String(key)).join(".");
-    const { input } = issue;
-    const received =
-      input === null ? "null" : Array.isArray(input) ? "array" : typeof input;
     // The type of a schema. Other checks are clear from their name.
     const expected =
       issue.kind === "schema" ? `, expected ${issue.expected}` : "";
-    return `${path || "body"}: ${issue.type}${expected}, received ${received}`;
+    return `${path || "body"}: ${issue.type}${expected}, received ${typeOf(issue.input)}`;
   });
   const more = issues.length - described.length;
   return [...described, ...(more ? [`${more} more`] : [])].join("; ");
@@ -95,7 +130,7 @@ export async function readComplianceWebhook<
 >(request: Request, schema: Schema) {
   const { shop, topic, triggeredAt, payload, webhookId } =
     await authenticateWebhookOnly(request);
-  console.log(`Received ${topic} webhook`);
+  console.log(`Received ${topic} webhook: ${describeFields(payload)}`);
   const parsed = v.safeParse(schema, payload);
   if (!parsed.success) {
     console.error(
@@ -112,8 +147,41 @@ export async function readComplianceWebhook<
   }
   return {
     shop,
+    topic,
     webhookId,
     payload: parsed.output,
     at: webhookTime(triggeredAt),
+  };
+}
+
+/**
+ * Reads a customer's request to view their data. Without an ID of its own it
+ * goes by that of the delivery, which Shopify keeps when it retries. The
+ * prefix cannot start an ID from a payload. A request that names nobody is
+ * rejected: recorded, it would look like one that can be answered.
+ */
+export async function readDataRequest(request: Request) {
+  const { shop, topic, webhookId, payload, at } = await readComplianceWebhook(
+    request,
+    dataRequestSchema,
+  );
+  const identity = toCustomerIdentity(
+    payload.customer,
+    payload.orders_requested,
+  );
+  if (!identity.customerId && !identity.email && !identity.orderIds.length) {
+    console.error(`The ${topic} payload names neither a customer nor an order`);
+    throw new Response(null, { status: 400 });
+  }
+  if (!payload.data_request && !v.is(identifier, webhookId)) {
+    console.error(`The ${topic} webhook has no usable ID`);
+    throw new Response(null, { status: 400 });
+  }
+  return {
+    shop,
+    webhookId,
+    requestId: payload.data_request?.id ?? `_webhook:${webhookId}`,
+    identity,
+    at,
   };
 }

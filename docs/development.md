@@ -116,6 +116,8 @@ Fly.io上のアプリは稼働しているのに、Shopify管理画面でアプ�
 | `npm run data-requests -- complete <ストア> <要求ID>` | 対応完了を記録し、顧客を特定する項目と隔離データを消去 |
 | `npm run audit-log -- [日数] [ストア]` | 監査ログの表示（既定は直近7日） |
 
+要求IDは `list` に表示されたものをそのまま使う。Shopifyの通知に要求IDがない場合は、`_webhook:` で始まるIDになる。
+
 Fly.ioでは `fly ssh console -a <アプリ名>` で接続し、`/app` で実行する。
 
 1. `list` で `open` の要求と `answerBy`（受信から30日）を確認する。期限を過ぎた要求は `open (overdue)` と表示される。`eraseBy` がある要求は、アンインストールまたは消去の通知も届いている。この日時を過ぎると未回答でも消去されるため、優先して対応する。
