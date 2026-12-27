@@ -395,7 +395,13 @@ MVP開発中は同じShopifyアプリ登録と開発ストアを使い、Fly.io�
   - Microsoft Edgeのヘッドレスモードで16・32・64・128pxの表示を確認した。32px以上では円柱ときらめきを識別できる。16pxでは円柱の線と小さいきらめきが細かくつぶれるが、全体の形は分かる。
   - `lint`・`typecheck`・`test`（276件、`--pool=threads` で実行）・`build`・`git diff --check` を確認した。ビルドしたアプリを仮の設定と一時DBで起動し、公開ページのファビコンの指定と配信を確認した。公開ウェブサイトは `/shopify-test-data-jp/` の下で配信し、4ページのロゴの表示と、幅375・320pxで横方向のはみ出しがないことを確認した。
   - 未検証: Shopifyの登録画面と管理画面での表示（管理画面のナビゲーションではShopifyがSVGに変換する）、ブラウザのタブでのファビコンの見た目、GitHub上のREADMEの表示、GitHub Pagesへの公開後の表示。
-- [ ] App Store掲載情報・スクリーンショットの作成（[#98](https://github.com/yanoryuichi/shopify-test-data-jp/issues/98)）
+- [x] App Store掲載情報・スクリーンショットの作成（[#98](https://github.com/yanoryuichi/shopify-test-data-jp/issues/98)）
+  - 掲載文、選択する項目、画像の用途と代替テキストを[App Store掲載情報](app-store-listing.md)にまとめ、スクリーンショット6枚を `assets/screenshots/` に保存した。撮影方法と安全上の注意は[開発ガイド](development.md#スクリーンショットの撮影)に記載した。依存パッケージは追加していない。
+  - 2026年12月27日に公式の掲載要件を確認し、文字数の上限が分かる欄は機械的に数えて上限内であることを確認した。
+  - 2026年12月27日に、ユーザーの承認を得て `develop`（`2df13ec`）をFly.ioの検証環境にデプロイした（[実行結果](https://github.com/yanoryuichi/shopify-test-data-jp/actions/runs/52034240344)）。ヘルスチェック、#97のファビコンの配信、開発ストアの管理画面でFly.io版が表示されることを確認した。
+  - 撮影のため、ユーザーの承認を得て、開発ストアに架空の顧客5件・商品3件・テスト注文1件をアプリで生成した。全件が成功した。#99の総合テストとは別の確認である。
+  - 画像の寸法、表示の欠け、個人情報・ストア名の写り込みを目視で確認した。
+  - 未検証: 登録画面での入力（サブタイトルの文字数の上限、料金・カテゴリの選択肢）、掲載用のフィーチャー画像・動画の要否、審査での可否。残る事項は[App Store掲載情報](app-store-listing.md#申請前に残る事項)を参照する。
 - [ ] 公開前の総合テスト（[#99](https://github.com/yanoryuichi/shopify-test-data-jp/issues/99)）
 - [ ] 審査担当者向け資料・操作動画の作成と申請前チェック（[#100](https://github.com/yanoryuichi/shopify-test-data-jp/issues/100)）
 

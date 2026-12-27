@@ -96,6 +96,7 @@ npm run dev -- --client-id <自分のClient ID>
 | [保護対象顧客データの取り扱い](docs/protected-customer-data.md) | Shopifyの要件への対応、保持期間、監査ログ、運用手順 |
 | [公開用環境の構築と運用](docs/production.md) | 公開用環境（未構築）の構築・運用・障害対応の手順、申請前チェックリスト |
 | [公開ウェブサイト](docs/website.md) | 紹介・プライバシーポリシー・利用規約・サポートのページの構成と公開手順 |
+| [App Store掲載情報](docs/app-store-listing.md) | 掲載文とスクリーンショットの案（未申請）、公式の要件との照合 |
 | [開発ガイド](docs/development.md) | 開発・テスト・デプロイの手順、Git運用 |
 | [ロードマップ](docs/roadmap.md) | 進捗、検証記録、今後の予定 |
 | [AIエージェント向け指示](AGENTS.md) | コーディングエージェントが従うルール |
