@@ -353,6 +353,127 @@ test("rejects other IDs of a data request", async () => {
   expect(getDataRequests()).toEqual([]);
 });
 
+test("names a data request without an ID after its delivery", async () => {
+  addSession(shop, ago(hour));
+  customerRun([1]);
+  orderRun([{ customer: 1, order: 101 }]);
+  const webhookId = randomUUID();
+  const send = (options = {}) =>
+    deliver(
+      "customers/data_request",
+      { customer: person(1), orders_requested: [101] },
+      { webhookId, ...options },
+    );
+  expect(await send()).toBe(200);
+  expect(await send()).toBe(200);
+  // Also when the delivery itself is forgotten.
+  db.delete(deliveries).run();
+  expect(await send()).toBe(200);
+  // An ID in a payload that looks the same is another request.
+  expect(await requestData(1, [101], webhookId)).toBe(200);
+  expect(await requestData(1, [101], `_webhook:${webhookId}`)).toBe(400);
+
+  const requestId = `_webhook:${webhookId}`;
+  expect(
+    getDataRequests()
+      .map((request) => request.requestId)
+      .sort(),
+  ).toEqual([requestId, webhookId].sort());
+  expect(getDataRequestAnswer(shop, requestId)).toMatchObject({
+    customer: { customerId: customerGid(1), orderIds: [orderGid(101)] },
+    data: {
+      generatedCustomers: [{ customerId: customerGid(1) }],
+      generatedOrders: [{ orderId: orderGid(101) }],
+    },
+  });
+  expect(completeDataRequest(shop, requestId)).toBe(true);
+  expect(await send({ webhookId: randomUUID() })).toBe(200);
+  expect(getDataRequests()).toHaveLength(3);
+});
+
+test("does not name a data request after an unusable delivery ID", async () => {
+  const errors = vi.mocked(console.error).mock.calls;
+  for (const webhookId of ["a b", "--help", "$(a)", "a".repeat(256)]) {
+    errors.length = 0;
+    expect(
+      await deliver(
+        "customers/data_request",
+        { customer: person(1) },
+        { webhookId },
+      ),
+      webhookId,
+    ).toBe(400);
+    expect(errors).toEqual([
+      ["The CUSTOMERS_DATA_REQUEST webhook has no usable ID"],
+    ]);
+  }
+  // Nor when the payload has an ID that is missing or invalid.
+  for (const data_request of [null, {}, { id: null }, { id: "" }, "1"])
+    expect(
+      await deliver("customers/data_request", {
+        customer: person(1),
+        data_request,
+      }),
+    ).toBe(400);
+  expect(getDataRequests()).toEqual([]);
+  expect(db.select().from(deliveries).all()).toEqual([]);
+});
+
+test("rejects a data request that names nobody", async () => {
+  const errors = vi.mocked(console.error).mock.calls;
+  for (const payload of [
+    {},
+    { customer: null, orders_requested: null },
+    { customer: { id: null, email: " " }, orders_requested: [] },
+    { customer: { phone: "000" } },
+    { data_request: { id: 1 } },
+  ]) {
+    errors.length = 0;
+    expect(await deliver("customers/data_request", payload)).toBe(400);
+    expect(errors).toEqual([
+      [
+        "The CUSTOMERS_DATA_REQUEST payload names neither a customer nor an order",
+      ],
+    ]);
+  }
+  expect(getDataRequests()).toEqual([]);
+  // One of them is enough, also when the app knows nothing about it.
+  for (const payload of [
+    { customer: { id: 7 } },
+    { customer: { email: "person7@example.com" } },
+    { orders_requested: [107] },
+  ])
+    expect(await deliver("customers/data_request", payload)).toBe(200);
+  expect(getDataRequests()).toHaveLength(3);
+  // An erasure without a subject stays valid.
+  expect(await deliver("customers/redact")).toBe(200);
+});
+
+test("logs the documented fields of a payload and only counts the others", async () => {
+  const logs = vi.mocked(console.log).mock.calls;
+  const log = async (...args: Parameters<typeof deliver>) => {
+    logs.length = 0;
+    await deliver(...args);
+    return logs.flat().join("\n");
+  };
+  expect(
+    await log("customers/data_request", {
+      customer: { id: 1, email: null, taro_yamada: 1 },
+      orders_requested: [101],
+      data_request: "secret",
+      hanako: { sato: 1 },
+    }),
+  ).toBe(
+    "Received CUSTOMERS_DATA_REQUEST webhook: shop_id number, " +
+      "shop_domain string, customer object, customer.id number, " +
+      "customer.email null, orders_requested array, data_request string, 2 other",
+  );
+  expect(await log("customers/redact", { customer: [1] })).toBe(
+    "Received CUSTOMERS_REDACT webhook: shop_id number, shop_domain string, " +
+      "customer array, 0 other",
+  );
+});
+
 test("the IDs of customers and orders stay numeric", async () => {
   for (const id of ["abc", customerGid(1), 0, 1.5])
     for (const [topic, orderIds, rest] of [
@@ -948,22 +1069,30 @@ test(
 
       const file = new Database(join(directory, "app.sqlite"));
 
-      const requestId = "gid://shopify/CustomerDataRequest/aB-1";
-      file
-        .prepare(
-          "insert into customer_data_request (shop, requestId, receivedAt, customerId, orderIds) values (?, ?, ?, ?, '[]')",
-        )
-        .run(shop, requestId, Date.now(), customerGid(1));
-      const answer = (command: string) =>
-        run("scripts/data-requests.ts", command, shop, requestId);
-      expect(await run("scripts/data-requests.ts", "list")).toContain(
-        requestId,
+      const requestIds = [
+        "gid://shopify/CustomerDataRequest/aB-1",
+        `_webhook:${randomUUID()}`,
+      ];
+      for (const requestId of requestIds)
+        file
+          .prepare(
+            "insert into customer_data_request (shop, requestId, receivedAt, customerId, orderIds) values (?, ?, ?, ?, '[]')",
+          )
+          .run(shop, requestId, Date.now(), customerGid(1));
+      const listed = await run("scripts/data-requests.ts", "list");
+      // Together: starting Node.js is slow in CI.
+      await Promise.all(
+        requestIds.map(async (requestId) => {
+          const answer = (command: string) =>
+            run("scripts/data-requests.ts", command, shop, requestId);
+          expect(listed).toContain(requestId);
+          expect(await answer("show")).toContain(customerGid(1));
+          expect(await answer("complete")).toContain("Completed.");
+        }),
       );
-      expect(await answer("show")).toContain(customerGid(1));
-      expect(await answer("complete")).toContain("Completed.");
-      expect(await run("scripts/data-requests.ts", "list")).toContain(
-        "completed",
-      );
+      expect(
+        (await run("scripts/data-requests.ts", "list")).match(/completed/g),
+      ).toHaveLength(2);
 
       const replay = (...args: string[]) =>
         run("scripts/replay-erasure.ts", ...args);
@@ -983,7 +1112,6 @@ test(
         ["app/uninstalled", "example.com", at],
         [],
       ];
-      // Together: starting Node.js is slow in CI.
       await Promise.all(
         rejected.map((args) =>
           expect(replay(...args)).rejects.toThrow("Usage:"),
