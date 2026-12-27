@@ -138,14 +138,16 @@ Shopify App Storeへの公開申請の前に行う、公開用環境の構築、
 
 ### ログ
 
-ワーカーは、起動時と1時間ごとに期限切れのデータを消去し、結果を出力する。
+ワーカーは、起動時と1時間ごとに期限切れのデータを消去し、結果を出力する。コンプライアンスWebhookは、本文を拒否した理由を出力する。
 
 | 出力 | 意味 |
 |---|---|
 | `Expired data erasure succeeded.` | 成功。1時間ごとに出る。対象がなくても出る |
 | `Expired data erasure failed.` | 失敗。続く行はエラーの種類と発生箇所だけで、本文は出さない。1分後に再試行し、成功するまで生成ジョブを実行しない |
+| `Unexpected <トピック> payload: <項目>: <検証の種類>, …` | コンプライアンスWebhookの本文が想定と違い、400で拒否した。項目の位置と型だけで、値は出さない。Shopifyの再送が終わる前に原因を直す |
+| `The store in the <トピック> payload is not that of its header` | 本文とヘッダーのストアが一致せず、400で拒否した |
 
-どちらもない場合は、Machineが停止しているか、ワーカーが動いていない。
+消去の結果がどちらもない場合は、Machineが停止しているか、ワーカーが動いていない。
 
 ```bash
 fly logs --no-tail -a <app> | grep 'Expired data erasure'
@@ -197,8 +199,8 @@ Shopifyは、失敗した配信を4時間に最大8回再送した後にやめ�
    | トピック | 対応 |
    |---|---|
    | `app/uninstalled`、`shop/redact` | [消去の再実行](#消去の再実行) |
-   | `customers/redact` | 本文の顧客ID・注文IDが必要。配信の記録から確認できるかは**未確認**（#99）。確認できなければ、Shopify Supportに相談し、期限（受信から30日）までに解決する |
-   | `customers/data_request` | 同上。確認できなければ、ストア所有者に連絡して要求の内容を確かめる |
+   | `customers/redact` | 本文の顧客ID・注文IDが必要。Dev DashboardのLogsにはヘッダーと本文のサイズだけが表示され、本文は確認できない（2026年12月27日に確認）。Shopify Supportに相談し、期限（受信から30日）までに解決する |
+   | `customers/data_request` | 本文は同じく確認できない。ストア所有者に連絡して要求の内容を確かめる |
 
 4. 購読が削除されていた場合は、`shopify app deploy --config production` でアプリ設定をリリースし直す。
 

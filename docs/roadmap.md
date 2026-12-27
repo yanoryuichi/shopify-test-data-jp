@@ -415,6 +415,12 @@ MVP開発中は同じShopifyアプリ登録と開発ストアを使い、Fly.io�
   - 削除できなかった顧客がある場合に、先に注文を削除する案内を画面に表示するようにした。
   - 注文の状態ごとの判定、他ストア・他の顧客の注文、注文の一部だけが削除できた一括削除とその後の再実行をテストに追加した。`lint`・`typecheck`・`test`（293件、`--pool=threads` で実行）・`build`・`git diff --check` を確認した。
   - 未検証: 修正後の動作の、Fly.ioと開発ストアでの確認（#99）。Shopifyが削除を受け付けた理由。
+- [x] 顧客データの開示要求の受信の修正（[#130](https://github.com/yanoryuichi/shopify-test-data-jp/issues/130)）
+  - #99の総合テストで、Shopifyの管理画面から送った開示要求が届いたが、本文の検証で400になり、記録されないことを確認した。
+  - 要求IDに、数字以外を含む文字列も受け付けるようにした。要求IDの形式が原因という見立ては、本文のサイズからの**推定**で、確認していない。
+  - 検証に失敗した項目の位置・検証の種類・型だけをログに出し、値を出さないようにした。ストアの不一致は別のメッセージにした。
+  - 要求IDの受け付けと拒否、再送、文字列の要求IDでのCLIの `list`・`show`・`complete`、ログに値が残らないことをテストに追加した。`lint`・`typecheck`・`test`（297件、`--pool=threads` で実行）・`build`・`git diff --check` を確認した。
+  - 未検証: 実際の開示要求の受信からCLIでの完了まで、400になった実際の原因（#99）。
 - [ ] 公開前の総合テスト（[#99](https://github.com/yanoryuichi/shopify-test-data-jp/issues/99)）
 - [ ] 審査担当者向け資料・操作動画の作成と申請前チェック（[#100](https://github.com/yanoryuichi/shopify-test-data-jp/issues/100)）
 
