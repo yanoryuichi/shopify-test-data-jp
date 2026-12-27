@@ -157,7 +157,7 @@ const redact = (id: number, orderIds: number[] = [], options = {}) =>
 const requestData = (
   id: number,
   orderIds: number[] = [],
-  requestId = 9999,
+  requestId: unknown = 9999,
   options = {},
 ) =>
   deliver(
@@ -296,6 +296,162 @@ test("rejects invalid signatures and payloads of another store", async () => {
   expect(getCustomerRun(shop, runId)).toHaveLength(1);
   expect(sessionCount(shop)).toBe(1);
   expect(getDataRequests()).toEqual([]);
+});
+
+test("accepts numbers and other plain identifiers as the ID of a data request", async () => {
+  const ids = [
+    9999,
+    Number.MAX_SAFE_INTEGER,
+    "0123",
+    "3f2504e0-4f89-41d3-9a0c-0305e82c3301",
+    "3F2504E0-4F89-41D3-9A0C-0305E82C3301",
+    "gid://shopify/CustomerDataRequest/1",
+    "bWFkZS11cA+/==",
+    "a".repeat(255),
+  ];
+  for (const id of ids) {
+    expect(await requestData(1, [101], id)).toBe(200);
+    // Sent again as another delivery.
+    expect(await requestData(1, [101], id)).toBe(200);
+  }
+  // As received: neither trimmed nor in another case.
+  expect(
+    getDataRequests()
+      .map(({ requestId }) => requestId)
+      .sort(),
+  ).toEqual(ids.map(String).sort());
+  for (const id of ids.map(String)) {
+    expect(getDataRequestAnswer(shop, id)).toBeTruthy();
+    expect(completeDataRequest(shop, id)).toBeTruthy();
+  }
+});
+
+test("rejects other IDs of a data request", async () => {
+  for (const id of [
+    null,
+    true,
+    {},
+    [1],
+    0,
+    -1,
+    1.5,
+    Number.MAX_SAFE_INTEGER + 1,
+    "",
+    " 1",
+    "1 ",
+    "1\n",
+    "-1",
+    "--help",
+    "a b",
+    "a;b",
+    "$(a)",
+    "a'b",
+    "要求",
+    "a".repeat(256),
+  ])
+    expect(await requestData(1, [], id), String(id)).toBe(400);
+  expect(getDataRequests()).toEqual([]);
+});
+
+test("the IDs of customers and orders stay numeric", async () => {
+  for (const id of ["abc", customerGid(1), 0, 1.5])
+    for (const [topic, orderIds, rest] of [
+      [
+        "customers/data_request",
+        "orders_requested",
+        { data_request: { id: 1 } },
+      ],
+      ["customers/redact", "orders_to_redact", {}],
+    ] as const) {
+      expect(await deliver(topic, { customer: { id }, ...rest })).toBe(400);
+      expect(await deliver(topic, { [orderIds]: [id], ...rest })).toBe(400);
+    }
+});
+
+test("logs why a payload was rejected without its values", async () => {
+  const errors = vi.mocked(console.error).mock.calls;
+  const rejected = async (...args: Parameters<typeof deliver>) => {
+    errors.length = 0;
+    expect(await deliver(...args)).toBe(400);
+    return errors.flat().join("\n");
+  };
+  const values = {
+    name: "SECRET-NAME",
+    email: "secret@example.com",
+    id: "secret/customer id",
+  };
+  const received: unknown[] = [];
+  const log = async (...args: Parameters<typeof deliver>) => {
+    const text = await rejected(...args);
+    received.push(text);
+    return text;
+  };
+
+  expect(
+    await log("customers/data_request", {
+      customer: { ...values, secretKey: 1 },
+      orders_requested: [101, "secret order"],
+      data_request: { id: "secret request" },
+    }),
+  ).toBe(
+    "Unexpected CUSTOMERS_DATA_REQUEST payload: " +
+      "customer.id: regex, received string; " +
+      "orders_requested.1: regex, received string; " +
+      "data_request.id: regex, received string",
+  );
+  expect(
+    await log("customers/data_request", { customer: values.email }),
+  ).toContain("customer: object, expected Object, received string");
+  for (const [id, reason] of [
+    [undefined, 'object, expected "id", received undefined'],
+    [null, "union, expected (number | string), received null"],
+    [["secret"], "union, expected (number | string), received array"],
+    [{ secret: 1 }, "union, expected (number | string), received object"],
+    [Number.MAX_SAFE_INTEGER + 1, "safe_integer, received number"],
+    [-7654321, "min_value, received number"],
+    [`secret${"a".repeat(255)}`, "max_length, received string"],
+  ] as const)
+    expect(await log("customers/data_request", { data_request: { id } })).toBe(
+      `Unexpected CUSTOMERS_DATA_REQUEST payload: data_request.id: ${reason}`,
+    );
+  expect(
+    await log("customers/redact", {
+      customer: { ...values, email: { secret: values.email } },
+      orders_to_redact: "secret order",
+    }),
+  ).toContain("customer.email: string, expected string, received object");
+  expect(await log("shop/redact", { shop_domain: 7654321 })).toBe(
+    "Unexpected SHOP_REDACT payload: " +
+      "shop_domain: string, expected string, received number",
+  );
+  // Not one line for each of many orders.
+  expect(
+    (
+      await log("customers/redact", {
+        orders_to_redact: Array(500).fill("secret"),
+      })
+    ).length,
+  ).toBeLessThan(1000);
+
+  // Another store in the body is not an error of its form.
+  for (const topic of [
+    "customers/data_request",
+    "customers/redact",
+    "shop/redact",
+  ] as const)
+    expect(
+      await log(
+        topic,
+        { data_request: { id: 1 } },
+        { from: otherShop, header: shop },
+      ),
+    ).toMatch(/^The store in the [A-Z_]+ payload is not that of its header$/);
+
+  const logged = [
+    ...received,
+    ...vi.mocked(console.log).mock.calls.flat(),
+  ].join("\n");
+  expect(logged).not.toMatch(/secret|7654321|900719925|myshopify/i);
 });
 
 test("processes deliveries without a usable session and without data", async () => {
@@ -790,10 +946,28 @@ test(
       expect(await run("scripts/audit-log.ts", "30")).toContain("index");
       await expect(run("scripts/audit-log.ts", "91")).rejects.toThrow();
 
+      const file = new Database(join(directory, "app.sqlite"));
+
+      const requestId = "gid://shopify/CustomerDataRequest/aB-1";
+      file
+        .prepare(
+          "insert into customer_data_request (shop, requestId, receivedAt, customerId, orderIds) values (?, ?, ?, ?, '[]')",
+        )
+        .run(shop, requestId, Date.now(), customerGid(1));
+      const answer = (command: string) =>
+        run("scripts/data-requests.ts", command, shop, requestId);
+      expect(await run("scripts/data-requests.ts", "list")).toContain(
+        requestId,
+      );
+      expect(await answer("show")).toContain(customerGid(1));
+      expect(await answer("complete")).toContain("Completed.");
+      expect(await run("scripts/data-requests.ts", "list")).toContain(
+        "completed",
+      );
+
       const replay = (...args: string[]) =>
         run("scripts/replay-erasure.ts", ...args);
       const at = ago(hour).toISOString();
-      const file = new Database(join(directory, "app.sqlite"));
       const insert = file.prepare(
         "insert into test_customer (shop, customerId, registeredAt) values (?, ?, ?)",
       );
