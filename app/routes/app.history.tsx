@@ -687,7 +687,6 @@ export default function History() {
               })}
             </s-table-body>
           </s-table>
-          <DetailDialog target={detail} onClosed={() => setDetail(null)} />
           <s-modal
             ref={modal}
             id="confirm-bulk-cleanup"
@@ -735,6 +734,8 @@ export default function History() {
           )}
         </s-section>
       )}
+      {/* Outside the list: it shows the result of deleting the last run. */}
+      <DetailDialog target={detail} onClosed={() => setDetail(null)} />
     </AppPage>
   );
 }

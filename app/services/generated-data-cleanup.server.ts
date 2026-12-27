@@ -105,15 +105,15 @@ export async function cleanGeneratedDataAs(
   targets: (CleanupTarget & { confirmation: string })[],
 ) {
   const { shop } = user.session;
-  // Counted here, not read back afterwards: Shopify may send customers/redact
-  // during the deletion, which erases the records of what was deleted.
+  // Only what this deletion covers, without what was removed before. Counted
+  // here, not read back afterwards: Shopify may send customers/redact during
+  // the deletion, which erases the records of what was deleted.
   const counts = { customers: 0, orders: 0, products: 0 };
   const totals = { ...counts };
   for (const { runId, kind } of targets)
-    for (const { deletionStatus } of getCleanupRows(shop, runId, kind)) {
-      totals[kind] += 1;
-      if (isRemoved(deletionStatus)) counts[kind] += 1;
-    }
+    totals[kind] += getCleanupRows(shop, runId, kind).filter(
+      (row) => !isRemoved(row.deletionStatus),
+    ).length;
   let outcome: Outcome | "interrupted" = "interrupted";
   try {
     outcome = await cleanSelectedGeneratedData(admin, shop, targets, (kind) => {

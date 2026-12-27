@@ -516,6 +516,39 @@ test("keeps a customer that was not deleted in the history when another one is r
   );
 });
 
+test.each([
+  { canDelete: false, status: "blocked", result: "failed" },
+  { canDelete: true, status: "deleted", result: "succeeded" },
+])(
+  "audits only this deletion when a customer was deleted before: $result",
+  async ({ canDelete, status, result }) => {
+    const store = bulkStore(`audit-again-${result}`);
+    const customers = store.customers(2);
+    recordDeletion(
+      store.shop,
+      customers.runId,
+      "customers",
+      { position: 1, id: customerId(1) },
+      "deleted",
+    );
+    const pending = store.submit([store.target(customers)]);
+    store.graphql.mockResolvedValueOnce(
+      lookup("customers", [{ id: customerId(2), canDelete }]),
+    );
+    if (canDelete)
+      store.graphql.mockResolvedValueOnce(
+        deleted("customerDelete", "deletedCustomerId", customerId(2)),
+      );
+    expect((await pending).status).toBe(200);
+    expect(store.statuses(customers)).toEqual(["deleted", status]);
+    expect(
+      getAuditLog(new Date(0), store.shop)
+        .filter(({ action }) => action === "delete")
+        .map(({ dataType, result }) => [dataType, result]),
+    ).toEqual([["customer", result]]);
+  },
+);
+
 test("rejects the whole selection before Shopify data access when any run changed", async () => {
   const store = bulkStore("bulk-stale");
   const customers = store.customers(2);
