@@ -417,6 +417,35 @@ PRの **Checks** タブにある **Quality checks** で結果を確認する。�
 
 登録用アイコンの規格は、1200×1200pxのPNGまたはJPEG、角丸なし、シンボルは縦または横の750〜900px、周囲75px以上の余白で、Shopifyの商標や文字を含めない。原本のままでは高さが900pxを超えるため縮小している。`tests/brand-images.test.ts` で寸法、不透明な背景、シンボルの大きさと位置、SVGの一致を確認する。[アイコンの規格](https://shopify.dev/docs/apps/design/visual-design#app-icon)・[掲載のガイドライン](https://shopify.dev/docs/apps/launch/shopify-app-store/best-practices#2-app-icon)
 
+### スクリーンショットの撮影
+
+App Storeの掲載と資料に使う画像は `assets/screenshots/` に置く。用途、代替テキスト、撮影条件は[App Store掲載情報](app-store-listing.md#スクリーンショット)に記録する。撮影には、普段使うものと分けた専用のユーザーデータディレクトリでChromeを起動し、Chrome DevTools Protocol（CDP）で接続する。依存パッケージは追加しない。
+
+1. 撮影するコミットがFly.ioで稼働していることと、ローカルのプレビューが解除されていることを確認する。
+2. CDPを有効にせずに専用のChromeを起動し、開発ストアの管理画面に手動でログインして、すべてのウィンドウを閉じる。ログインが残っていれば省略する。
+
+   ```powershell
+   & "<chrome.exeのパス>" --user-data-dir="<専用ディレクトリ>" --no-first-run "https://admin.shopify.com/store/<ストア>/"
+   ```
+
+3. 次のオプションを加えて起動し直す。`netstat -ano` で、ポートを `127.0.0.1` だけで待ち受けていることを確認する。
+
+   ```text
+   --remote-debugging-port=9223 --force-device-scale-factor=1.25 --hide-scrollbars
+   ```
+
+4. Node.jsの `fetch` で `http://127.0.0.1:9223/json/version` を取得し、`WebSocket` で接続する。アプリは別ドメインのiframeなので、`Target.getTargets` で `iframe` のターゲットを探して接続する。
+5. `Emulation.setDeviceMetricsOverride` に幅1504・高さ1000・`deviceScaleFactor: 0` を指定し、アプリの幅を1280pxにする。`Page.captureScreenshot` の `clip` で、iframeの左上から1280×720を切り出すと、1600×900pxになる。
+6. 画像を開き、寸法、表示の欠け、個人情報やストア名の写り込みを確認する。
+7. 専用のChromeのウィンドウをすべて閉じ、ポートが閉じたことを確認する。
+
+- 倍率は起動オプションで指定する。`deviceScaleFactor` に0以外を指定するとiframeには反映されず、アプリの表示がずれる。PC全体の表示設定は変更しない。
+- 高さを1000にするのは、管理画面の下端に重なる表示を撮影範囲の外に出すためである。
+- CDPのポートを開いている間は、PC内の他のプログラムもログイン済みのChromeを操作できる。撮影の間だけ有効にし、`127.0.0.1` 以外に公開しない。
+- 専用ディレクトリにはログイン情報が残る。リポジトリの外に置き、共有しない。パスワードや認証コードをエージェントに渡さない。
+- データの生成・削除は、ユーザーが承認した範囲だけで行う。確認ダイアログの内容を照合してから実行する。
+- うまく撮影できない場合は、Chrome DevToolsのデバイスモードで手動で撮影する。
+
 ## Shopify公式資料・AI開発
 
 - https://shopify.dev/docs/api/shopify-app-react-router/latest
@@ -438,4 +467,4 @@ Shopify APIの作業では、AGENTS.mdの指示に従ってShopify AI Toolkitを
 
 ## ドキュメント管理
 
-READMEはアプリの概要・機能・公開状況、setup.mdは第三者向けの環境構築手順、AGENTS.mdはエージェントの指示、requirements.mdは仕様、ui-design.mdは画面と操作、architecture.mdは設計、protected-customer-data.mdは保護対象顧客データの要件対応・保持期間・運用手順、production.mdは公開用環境の構築・運用・障害対応、development.mdは開発方法、roadmap.mdは進捗を記載する。仕様変更時は該当資料を更新する。
+READMEはアプリの概要・機能・公開状況、setup.mdは第三者向けの環境構築手順、AGENTS.mdはエージェントの指示、requirements.mdは仕様、ui-design.mdは画面と操作、architecture.mdは設計、protected-customer-data.mdは保護対象顧客データの要件対応・保持期間・運用手順、production.mdは公開用環境の構築・運用・障害対応、app-store-listing.mdはApp Storeの掲載文と画像、development.mdは開発方法、roadmap.mdは進捗を記載する。仕様変更時は該当資料を更新する。
