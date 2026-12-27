@@ -242,7 +242,7 @@ export const deletionLabels: Record<DeletionStatus, string> = {
 
 /** What to do about customers that were not deleted ("blocked"). */
 export const blockedCustomerHint =
-  "「削除条件を満たしていません」と表示された顧客には、テスト注文が残っている場合があります。先に関連する注文を生成履歴から削除してから、もう一度削除してください。";
+  "「削除条件を満たしていません」と表示された顧客には、テスト注文が残っている場合があります。先に関連する注文を生成履歴から削除してから、もう一度削除してください。生成履歴で関連する注文を確認できない場合は、Shopify管理画面で注文の有無を確認してください。";
 
 export const isRemovedStatus = (status: DeletionStatus | null) =>
   status === "deleted" || status === "absent";
