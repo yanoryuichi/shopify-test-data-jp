@@ -69,7 +69,7 @@
   <text x="756" y="223" class="name">陶器のマグカップ</text>
   <text x="756" y="251" class="note">商品・文字画像つき</text>
   <text x="756" y="321" class="name">3種類・6点の注文</text>
-  <text x="756" y="349" class="note">テスト注文・¥10,400＋送料</text>
+  <text x="756" y="349" class="note">テスト注文・商品計 ¥10,400</text>
 
   <!-- Cleanup -->
   <path d="M479 308V428H840V398" fill="none" stroke="#b4443c" stroke-width="2.6" stroke-dasharray="7 6"/>
