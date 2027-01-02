@@ -1,79 +1,69 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="470" viewBox="0 0 1040 470" role="img" aria-labelledby="title desc">
-  <title id="title">TestData JPの概要</title>
-  <desc id="desc">件数や商品、配送などの条件を指定すると、TestData JPがShopifyの開発ストアに日本語の顧客、商品、テスト注文を生成する。不要になったデータは、生成履歴から選んで削除できる。</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="444" viewBox="0 0 1040 444" role="img" aria-labelledby="title desc">
+  <title id="title">Shopifyのテスト用ダミーデータを生成する TestData JP</title>
+  <desc id="desc">Shopifyの開発ストアに、日本のECサイト向けの架空の顧客、テスト注文、テスト商品を生成できる。不要になったデータは生成履歴から選んで削除できる。</desc>
   <defs>
     <style>
       text { font-family: "Noto Sans JP", "Yu Gothic", Meiryo, system-ui, sans-serif; fill: #1e293b; }
-      .heading { font-size: 22px; font-weight: 700; }
-      .item { font-size: 18px; font-weight: 500; }
-      .label { font-size: 17px; font-weight: 700; fill: #234c73; }
-      .name { font-size: 20px; font-weight: 700; }
-      .note { font-size: 16px; font-weight: 500; fill: #475569; }
+      .headline { font-size: 35px; font-weight: 700; fill: #163653; }
+      .subtitle { font-size: 20px; font-weight: 500; fill: #53677c; }
+      .type { font-size: 32px; font-weight: 700; fill: #193c5a; }
+      .sample { font-size: 22px; font-weight: 700; }
+      .detail { font-size: 18px; font-weight: 500; fill: #475569; }
+      .footer { font-size: 19px; font-weight: 600; fill: #234c73; }
     </style>
   </defs>
 
-  <rect x="0.5" y="0.5" width="1039" height="469" rx="22" fill="#f8fafc" stroke="#dbe4ee"/>
+  <rect x="0.5" y="0.5" width="1039" height="443" rx="22" fill="#f8fafc" stroke="#dbe4ee"/>
 
-  <!-- Settings -->
-  <rect x="32" y="64" width="254" height="290" rx="14" fill="#ffffff" stroke="#94a3b8" stroke-width="1.6"/>
-  <text x="56" y="103" class="heading">条件を指定</text>
-  <path d="M56 120H262" stroke="#dbe4ee" stroke-width="1.4"/>
-  <g fill="none" stroke="#234c73" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M58 149l5 5 9-11M58 187l5 5 9-11M58 225l5 5 9-11M58 263l5 5 9-11M58 301l5 5 9-11"/>
+  <text x="520" y="56" text-anchor="middle" class="headline">Shopifyのテスト用ダミーデータを生成</text>
+  <text x="520" y="91" text-anchor="middle" class="subtitle">日本のECサイト向け・開発ストア専用</text>
+
+  <!-- 顧客 -->
+  <rect x="32" y="120" width="312" height="248" rx="16" fill="#fff" stroke="#c6d8e7" stroke-width="1.5"/>
+  <rect x="33" y="121" width="310" height="92" rx="15" fill="#eaf2fa"/>
+  <path d="M33 198H343V213H33Z" fill="#eaf2fa"/>
+  <circle cx="82" cy="167" r="31" fill="#fff"/>
+  <g fill="none" stroke="#234c73" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="82" cy="160" r="9"/>
+    <path d="M65 185v-3a17 17 0 0 1 34 0v3z"/>
   </g>
-  <text x="86" y="156" class="item">件数</text>
-  <text x="86" y="194" class="item">商品と数量</text>
-  <text x="86" y="232" class="item">注文日時</text>
-  <text x="86" y="270" class="item">配送先・配送方法</text>
-  <text x="86" y="308" class="item">注文メモ・追加項目</text>
+  <text x="126" y="178" class="type">顧客</text>
+  <text x="56" y="255" class="sample">田代 奈々</text>
+  <text x="56" y="286" class="detail">example.comのメール</text>
+  <text x="56" y="315" class="detail">日本形式のテスト住所</text>
+  <text x="56" y="344" class="detail">複数の顧客を一度に生成</text>
 
-  <!-- App -->
-  <path d="M296 209H372M362 199l10 10-10 10" fill="none" stroke="#234c73" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-  <rect x="384" y="118" width="190" height="182" rx="18" fill="#eaf1f9" stroke="#9eb4cc" stroke-width="1.6"/>
-  <svg x="439" y="138" width="80" height="80" viewBox="0 0 120 120">
-    <rect width="120" height="120" rx="20" fill="#234C73"/>
-    <g transform="translate(0,7)" fill="none" stroke="#FFFFFF" stroke-width="3.5">
-      <ellipse cx="60" cy="42" rx="36" ry="11"/>
-      <path d="M24 42V82C24 100 96 100 96 82V42"/>
-      <path d="M24 55C24 73 96 73 96 55M24 69C24 87 96 87 96 69"/>
-    </g>
-    <g transform="translate(-8,0)" fill="#FFFFFF" stroke="#234C73" stroke-linejoin="round">
-      <path d="M60 8C64 27 67 32 86 36C67 40 64 45 60 64C56 45 53 40 34 36C53 32 56 27 60 8Z" stroke-width="3"/>
-      <path d="M89 8Q91 17 100 19Q91 21 89 30Q87 21 78 19Q87 17 89 8Z" stroke-width="1.5"/>
-      <path d="M99 29Q100.5 35.5 107 37Q100.5 38.5 99 45Q97.5 38.5 91 37Q97.5 35.5 99 29Z" stroke-width="1.5"/>
-    </g>
-  </svg>
-  <text x="479" y="252" text-anchor="middle" class="heading">TestData JP</text>
-  <text x="479" y="280" text-anchor="middle" class="note">Shopify管理画面内</text>
-  <path d="M584 209H660M650 199l10 10-10 10" fill="none" stroke="#234c73" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="619" y="194" text-anchor="middle" class="label">生成</text>
-
-  <!-- Development store -->
-  <rect x="672" y="32" width="336" height="354" rx="14" fill="#edf8f4" stroke="#80b6a1" stroke-width="1.6"/>
-  <text x="696" y="70" class="heading">Shopifyの開発ストア</text>
-  <g fill="#ffffff" stroke="#b7d9cc" stroke-width="1.3">
-    <rect x="692" y="88" width="296" height="86" rx="10"/>
-    <rect x="692" y="186" width="296" height="86" rx="10"/>
-    <rect x="692" y="284" width="296" height="86" rx="10"/>
+  <!-- 注文 -->
+  <rect x="364" y="120" width="312" height="248" rx="16" fill="#fff" stroke="#c6d8e7" stroke-width="1.5"/>
+  <rect x="365" y="121" width="310" height="92" rx="15" fill="#eaf2fa"/>
+  <path d="M365 198H675V213H365Z" fill="#eaf2fa"/>
+  <circle cx="414" cy="167" r="31" fill="#fff"/>
+  <g fill="none" stroke="#234c73" stroke-width="3.3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M396 151h6l5 24h22l6-18h-31M407 175l-2 5h26"/>
+    <circle cx="410" cy="184" r="3.1" fill="#234c73" stroke="none"/>
+    <circle cx="428" cy="184" r="3.1" fill="#234c73" stroke="none"/>
   </g>
-  <g fill="none" stroke="#24654f" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-    <circle cx="724" cy="122" r="7.5"/>
-    <path d="M710 147c0-8 6-11 14-11s14 3 14 11z"/>
-    <path d="M710 221l14-8 14 8v16l-14 8-14-8zM710 221l14 8 14-8M724 229v16"/>
-    <path d="M708 314h5l4 18h17l4-13h-22"/>
-    <circle cx="719" cy="340" r="2.2"/>
-    <circle cx="732" cy="340" r="2.2"/>
-  </g>
-  <text x="756" y="125" class="name">田代 奈々</text>
-  <text x="756" y="153" class="note">顧客・日本形式のテスト住所</text>
-  <text x="756" y="223" class="name">陶器のマグカップ</text>
-  <text x="756" y="251" class="note">商品・文字画像つき</text>
-  <text x="756" y="321" class="name">3種類・6点の注文</text>
-  <text x="756" y="349" class="note">テスト注文・商品計 ¥10,400</text>
+  <text x="458" y="178" class="type">注文</text>
+  <text x="388" y="255" class="sample">3種類・6点のテスト注文</text>
+  <text x="388" y="286" class="detail">商品合計 ¥10,400</text>
+  <text x="388" y="315" class="detail">商品・数量・配送などを指定</text>
+  <text x="388" y="344" class="detail">既存注文の複製にも対応</text>
 
-  <!-- Cleanup -->
-  <path d="M479 308V428H840V398" fill="none" stroke="#b4443c" stroke-width="2.6" stroke-dasharray="7 6"/>
-  <path d="M831 405l9-10 9 10" fill="none" stroke="#b4443c" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <rect x="510" y="408" width="300" height="40" rx="9" fill="#ffffff" stroke="#e3b5b1" stroke-width="1.3"/>
-  <text x="660" y="434" text-anchor="middle" class="item" style="font-weight:700;fill:#9a3a33">履歴から選んでまとめて削除</text>
+  <!-- 商品 -->
+  <rect x="696" y="120" width="312" height="248" rx="16" fill="#fff" stroke="#c6d8e7" stroke-width="1.5"/>
+  <rect x="697" y="121" width="310" height="92" rx="15" fill="#eaf2fa"/>
+  <path d="M697 198H1007V213H697Z" fill="#eaf2fa"/>
+  <circle cx="746" cy="167" r="31" fill="#fff"/>
+  <g fill="none" stroke="#234c73" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M728 158l18-10 18 10v19l-18 10-18-10zM728 158l18 10 18-10M746 168v19M737 153l18 10"/>
+  </g>
+  <text x="790" y="178" class="type">商品</text>
+  <text x="720" y="255" class="sample">陶器のマグカップ</text>
+  <text x="720" y="286" class="detail">価格 ¥1,200</text>
+  <text x="720" y="315" class="detail">商品名の画像を自動生成</text>
+  <text x="720" y="344" class="detail">販売チャネルには非公開</text>
+
+  <!-- 生成・削除 -->
+  <rect x="32" y="386" width="976" height="38" rx="9" fill="#eaf2fa"/>
+  <text x="520" y="412" text-anchor="middle" class="footer">条件を指定して生成  →  不要になったら履歴からまとめて削除</text>
 </svg>
