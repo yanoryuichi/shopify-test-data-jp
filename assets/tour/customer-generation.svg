@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="390" viewBox="0 0 1040 390" role="img" aria-labelledby="title desc">
+  <title id="title">顧客生成の操作例</title>
+  <desc id="desc">生成件数を3件、メール生成方法をexample.comと指定し、内容を確認して実行すると、日本語の氏名とテスト住所の顧客3件が生成される。</desc>
+  <defs>
+    <style>
+      text { font-family: "Noto Sans JP", "Yu Gothic", Meiryo, system-ui, sans-serif; fill: #25384b; }
+      .heading { font-size: 25px; font-weight: 700; fill: #234c73; }
+      .label { font-size: 19px; font-weight: 700; }
+      .value { font-size: 20px; font-weight: 500; }
+      .detail { font-size: 17px; fill: #526579; }
+      .blue { font-size: 20px; font-weight: 700; fill: #234c73; }
+      .green { font-size: 22px; font-weight: 700; fill: #236445; }
+      .button { font-size: 19px; font-weight: 700; fill: #ffffff; }
+      .status { font-size: 16px; font-weight: 700; fill: #236445; }
+    </style>
+  </defs>
+  <rect x="0.5" y="0.5" width="1039" height="389" rx="18" fill="#f1f5f9" stroke="#dbe4ee"/>
+  <rect x="28" y="22" width="440" height="346" rx="13" fill="#ffffff" stroke="#a5b8ca"/>
+  <path d="M41 23H455Q467 23 467 35V78H29V35Q29 23 41 23Z" fill="#eaf2fa"/>
+  <text x="50" y="59" class="heading">顧客生成</text>
+  <text x="54" y="111" class="label">生成件数</text>
+  <rect x="54" y="123" width="388" height="40" rx="6" fill="#ffffff" stroke="#b7c8d8"/>
+  <text x="68" y="150" class="value">3件</text>
+  <path d="M413 138l6 6 6-6" fill="none" stroke="#64748b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="54" y="200" class="label">メール生成方法</text>
+  <rect x="54" y="212" width="388" height="40" rx="6" fill="#ffffff" stroke="#b7c8d8"/>
+  <text x="68" y="239" class="value">example.com（既定）</text>
+  <path d="M413 227l6 6 6-6" fill="none" stroke="#64748b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="270" y="302" width="172" height="44" rx="7" fill="#234c73" stroke="none"/>
+  <text x="356" y="331" class="button" text-anchor="middle">内容を確認</text>
+  <text x="520" y="149" class="blue" text-anchor="middle">確認して</text>
+  <text x="520" y="174" class="blue" text-anchor="middle">生成</text>
+  <path d="M482 205H558M542 190l16 15-16 15" fill="none" stroke="#234c73" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="572" y="22" width="440" height="346" rx="13" fill="#ffffff" stroke="#a5b8ca"/>
+  <path d="M585 23H999Q1011 23 1011 35V78H573V35Q573 23 585 23Z" fill="#e1f3e9"/>
+  <text x="594" y="59" class="heading">生成結果</text>
+  <rect x="594" y="91" width="396" height="52" rx="7" fill="#e1f3e9" stroke="none"/>
+  <text x="792" y="124" class="green" text-anchor="middle">顧客3件の生成が完了</text>
+  <rect x="594" y="158" width="396" height="36" rx="5" fill="#f1f5f9" stroke="none"/>
+  <text x="608" y="181" class="detail">氏名</text>
+  <text x="718" y="181" class="detail">メールアドレス</text>
+  <text x="946" y="181" class="detail" text-anchor="middle">状態</text>
+  <path d="M594 242H990" stroke="#e2e8f0"/>
+  <text x="608" y="226" class="value">田代 奈々</text>
+  <text x="718" y="226" class="detail">…@example.com</text>
+  <rect x="884" y="204" width="106" height="29" rx="7" fill="#e1f3e9" stroke="none"/>
+  <text x="937" y="224" class="status" text-anchor="middle">住所登録済み</text>
+  <path d="M594 287H990" stroke="#e2e8f0"/>
+  <text x="608" y="271" class="value">中沢 美紀</text>
+  <text x="718" y="271" class="detail">…@example.com</text>
+  <rect x="884" y="249" width="106" height="29" rx="7" fill="#e1f3e9" stroke="none"/>
+  <text x="937" y="269" class="status" text-anchor="middle">住所登録済み</text>
+  <path d="M594 332H990" stroke="#e2e8f0"/>
+  <text x="608" y="316" class="value">高島 昭三</text>
+  <text x="718" y="316" class="detail">…@example.com</text>
+  <rect x="884" y="294" width="106" height="29" rx="7" fill="#e1f3e9" stroke="none"/>
+  <text x="937" y="314" class="status" text-anchor="middle">住所登録済み</text>
+  <text x="594" y="352" class="detail">日本語の氏名・日本形式のテスト住所</text>
+
+</svg>
