@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="390" viewBox="0 0 1040 390" role="img" aria-labelledby="title desc">
+  <title id="title">生成履歴からの削除の操作例</title>
+  <desc id="desc">生成履歴から注文と顧客の実行を選択し、削除対象となる注文2件・顧客3件を確認して削除を実行する。選んでいない商品は削除対象にならない。</desc>
+  <defs>
+    <style>
+      text { font-family: "Noto Sans JP", "Yu Gothic", Meiryo, system-ui, sans-serif; fill: #25384b; }
+      .heading { font-size: 25px; font-weight: 700; fill: #234c73; }
+      .label { font-size: 19px; font-weight: 700; }
+      .value { font-size: 20px; font-weight: 500; }
+      .detail { font-size: 17px; fill: #526579; }
+      .blue { font-size: 20px; font-weight: 700; fill: #234c73; }
+      .green { font-size: 22px; font-weight: 700; fill: #236445; }
+      .button { font-size: 19px; font-weight: 700; fill: #ffffff; }
+      .status { font-size: 16px; font-weight: 700; fill: #236445; }
+    </style>
+  </defs>
+  <rect x="0.5" y="0.5" width="1039" height="389" rx="18" fill="#f1f5f9" stroke="#dbe4ee"/>
+  <rect x="28" y="22" width="440" height="346" rx="13" fill="#ffffff" stroke="#a5b8ca"/>
+  <path d="M41 23H455Q467 23 467 35V78H29V35Q29 23 41 23Z" fill="#eaf2fa"/>
+  <text x="50" y="59" class="heading">生成履歴</text>
+  <text x="54" y="103" class="label">削除する実行を選択</text>
+  <rect x="54" y="117" width="388" height="36" rx="5" fill="#f1f5f9" stroke="none"/>
+  <text x="93" y="141" class="detail">種別</text>
+  <text x="200" y="141" class="detail" text-anchor="middle">件数</text>
+  <text x="294" y="141" class="detail" text-anchor="middle">生成結果</text>
+  <text x="398" y="141" class="detail" text-anchor="middle">削除状態</text>
+  <rect x="54" y="162" width="388" height="40" rx="6" fill="#eaf2fa" stroke="none"/>
+  <rect x="64" y="173" width="18" height="18" rx="3" fill="#234c73" stroke="#234c73"/>
+  <path d="M68 182l4 4 6-8" stroke="#ffffff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="93" y="188" class="value">注文</text>
+  <text x="200" y="188" class="value" text-anchor="middle">2件</text>
+  <rect x="258" y="168" width="73" height="29" rx="7" fill="#e1f3e9" stroke="none"/>
+  <text x="294.5" y="188" class="status" text-anchor="middle">完了</text>
+  <text x="398" y="188" class="detail" text-anchor="middle">未削除</text>
+  <rect x="54" y="209" width="388" height="40" rx="6" fill="#eaf2fa" stroke="none"/>
+  <rect x="64" y="220" width="18" height="18" rx="3" fill="#234c73" stroke="#234c73"/>
+  <path d="M68 229l4 4 6-8" stroke="#ffffff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="93" y="235" class="value">顧客</text>
+  <text x="200" y="235" class="value" text-anchor="middle">3件</text>
+  <rect x="258" y="215" width="73" height="29" rx="7" fill="#e1f3e9" stroke="none"/>
+  <text x="294.5" y="235" class="status" text-anchor="middle">完了</text>
+  <text x="398" y="235" class="detail" text-anchor="middle">未削除</text>
+  <rect x="54" y="256" width="388" height="40" rx="6" fill="#ffffff" stroke="none"/>
+  <rect x="64" y="267" width="18" height="18" rx="3" fill="#ffffff" stroke="#a5b8ca"/>
+  <text x="93" y="282" class="value">商品</text>
+  <text x="200" y="282" class="value" text-anchor="middle">1件</text>
+  <rect x="258" y="262" width="73" height="29" rx="7" fill="#e1f3e9" stroke="none"/>
+  <text x="294.5" y="282" class="status" text-anchor="middle">完了</text>
+  <text x="398" y="282" class="detail" text-anchor="middle">未削除</text>
+  <rect x="90" y="316" width="352" height="40" rx="7" fill="#963c35" stroke="none"/>
+  <text x="266" y="343" class="button" text-anchor="middle">選択した生成データを削除</text>
+  <text x="520" y="149" class="blue" text-anchor="middle">対象を</text>
+  <text x="520" y="174" class="blue" text-anchor="middle">確認</text>
+  <path d="M482 205H558M542 190l16 15-16 15" fill="none" stroke="#234c73" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="572" y="22" width="440" height="346" rx="13" fill="#ffffff" stroke="#a5b8ca"/>
+  <path d="M585 23H999Q1011 23 1011 35V78H573V35Q573 23 585 23Z" fill="#fbe9e6"/>
+  <text x="594" y="59" class="heading">削除対象を確認</text>
+  <text x="594" y="110" class="label">選択した生成実行</text>
+  <text x="967" y="110" class="label" text-anchor="end">2件</text>
+  <rect x="594" y="128" width="396" height="50" rx="7" fill="#f8fafc" stroke="#dbe4ee"/>
+  <text x="613" y="160" class="label">注文</text>
+  <text x="967" y="160" class="label" text-anchor="end">2件</text>
+  <rect x="594" y="187" width="396" height="50" rx="7" fill="#f8fafc" stroke="#dbe4ee"/>
+  <text x="613" y="219" class="label">顧客</text>
+  <text x="967" y="219" class="label" text-anchor="end">3件</text>
+  <rect x="594" y="250" width="396" height="48" rx="7" fill="#fbe9e6" stroke="none"/>
+  <text x="792" y="280" class="detail" text-anchor="middle">アプリが生成し記録したデータのみ削除</text>
+  <rect x="804" y="316" width="186" height="40" rx="7" fill="#963c35" stroke="none"/>
+  <text x="897" y="343" class="button" text-anchor="middle">削除を実行</text>
+
+</svg>
