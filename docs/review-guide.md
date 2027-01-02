@@ -114,7 +114,7 @@ To delete the test product, select its run in the same way.
 
 ## Optional checks
 
-These checks cover the fields that Steps 5 and 6 do not use. They are not in the screencast. Do them after Step 6 and before Step 8, and use only fictional values.
+These checks cover the fields that Steps 5 and 6 do not use. They are at the end of the screencast. Do them after Step 6 and before Step 8, and use only fictional values.
 
 ### Optional check A. Set more order fields
 
@@ -169,4 +169,5 @@ Delete these orders in Step 8 too. The app does not delete the metafield definit
 - The screencast has no audio. It has English subtitles.
 - Waiting time is shortened, and the pointer was added afterwards. The form and result parts of Steps 5 and 6 were recorded separately and joined.
 - The row that shows the store's domain is hidden in the confirmation dialogs. In the app, "対象ストア" (Target store) is shown there.
+- The optional checks are shown after Step 8. Preparing the tag and metafield in the Shopify admin is not shown.
 - Installation is not included yet.
