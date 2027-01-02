@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="444" viewBox="0 0 1040 444" role="img" aria-labelledby="title desc">
+  <title id="title">Shopifyのテスト用ダミーデータを簡単生成</title>
+  <desc id="desc">TestData JPのアプリ管理画面で生成したい種類を選び、条件を指定して生成すると、Shopifyの開発ストアにテスト用の顧客、注文、商品を作成できる。</desc>
+  <defs>
+    <style>
+      text { font-family: "Noto Sans JP", "Yu Gothic", Meiryo, system-ui, sans-serif; }
+      .headline { font-size: 32px; font-weight: 700; fill: #183c5c; }
+      .app-title { font-size: 20px; font-weight: 700; fill: #234c73; }
+      .heading { font-size: 25px; font-weight: 700; fill: #234c73; }
+      .feature { font-size: 19px; font-weight: 700; fill: #234c73; }
+      .store-title { font-size: 24px; font-weight: 700; fill: #236445; }
+      .result { font-size: 26px; font-weight: 700; fill: #236445; }
+    </style>
+  </defs>
+  <rect x="0.5" y="0.5" width="1039" height="443" rx="22" fill="#f1f5f9" stroke="#dbe4ee"/>
+  <text x="520" y="52" text-anchor="middle" class="headline">Shopifyのテスト用ダミーデータを簡単生成</text>
+
+  <!-- アプリ管理画面を示す簡略化したウィンドウ -->
+  <rect x="32" y="88" width="386" height="324" rx="14" fill="#ffffff" stroke="#a5b8ca" stroke-width="1.5"/>
+  <path d="M46 89H404Q417 89 417 102V133H33V102Q33 89 46 89Z" fill="#dce6ef"/>
+  <text x="52" y="117" class="app-title">TestData JP</text>
+  <g fill="none" stroke="#57728b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M342 112h11"/>
+    <rect x="365" y="103" width="10" height="10" rx="1"/>
+    <path d="M390 104l10 10m0-10-10 10"/>
+  </g>
+  <text x="225" y="177" text-anchor="middle" class="heading">アプリ管理画面</text>
+
+  <!-- 顧客生成 -->
+  <rect x="52" y="204" width="106" height="112" rx="10" fill="#eaf2fa" stroke="#c5d8ea"/>
+  <circle cx="105" cy="241" r="24" fill="#234c73"/>
+  <g fill="none" stroke="#ffffff" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="105" cy="234" r="6.5"/>
+    <path d="M92 255c0-12 26-12 26 0z"/>
+  </g>
+  <text x="105" y="293" text-anchor="middle" class="feature">顧客生成</text>
+
+  <!-- 注文生成 -->
+  <rect x="172" y="204" width="106" height="112" rx="10" fill="#eaf2fa" stroke="#c5d8ea"/>
+  <circle cx="225" cy="241" r="24" fill="#234c73"/>
+  <g fill="none" stroke="#ffffff" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M209 229h5l5 18h17l5-13h-24"/>
+    <circle cx="221" cy="253" r="2"/>
+    <circle cx="234" cy="253" r="2"/>
+  </g>
+  <text x="225" y="293" text-anchor="middle" class="feature">注文生成</text>
+
+  <!-- 商品生成 -->
+  <rect x="292" y="204" width="106" height="112" rx="10" fill="#eaf2fa" stroke="#c5d8ea"/>
+  <circle cx="345" cy="241" r="24" fill="#234c73"/>
+  <g fill="none" stroke="#ffffff" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M330 234l15-9 15 9v16l-15 9-15-9zM330 234l15 9 15-9M345 243v16"/>
+  </g>
+  <text x="345" y="293" text-anchor="middle" class="feature">商品生成</text>
+
+  <rect x="52" y="341" width="346" height="48" rx="9" fill="#eaf2fa"/>
+  <text x="225" y="371" text-anchor="middle" font-size="19" font-weight="700" fill="#234c73">選ぶ → 条件を指定 → 生成</text>
+
+  <!-- 生成の流れ -->
+  <path d="M437 249H524M506 232l18 17-18 17" fill="none" stroke="#234c73" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="480" y="223" text-anchor="middle" font-size="22" font-weight="700" fill="#234c73">生成</text>
+
+  <!-- Shopifyの開発ストア -->
+  <rect x="543" y="88" width="465" height="324" rx="14" fill="#e0f2e8" stroke="#a3cbb0" stroke-width="1.5"/>
+  <text x="775.5" y="130" text-anchor="middle" class="store-title">Shopifyの開発ストア</text>
+
+  <rect x="563" y="151" width="425" height="72" rx="10" fill="#ffffff"/>
+  <g fill="#c2e7d0" stroke="#38835c" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="581" y="166" width="51" height="42" rx="6"/>
+    <circle cx="595" cy="180" r="5.5" fill="#38835c" stroke="none"/>
+    <path d="M587 197q0-11 8-11t8 11z" fill="#38835c" stroke="none"/>
+    <path d="M611 176h12m-12 8h9m-9 8h12"/>
+  </g>
+  <text x="651" y="196" class="result">テスト用の顧客</text>
+
+  <rect x="563" y="235" width="425" height="72" rx="10" fill="#ffffff"/>
+  <g fill="none" stroke="#38835c" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M580 252h7l7 26h28l7-20h-39"/>
+    <circle cx="596" cy="287" r="3.5" fill="#c2e7d0"/>
+    <circle cx="619" cy="287" r="3.5" fill="#c2e7d0"/>
+  </g>
+  <text x="651" y="280" class="result">テスト用の注文</text>
+
+  <rect x="563" y="319" width="425" height="72" rx="10" fill="#ffffff"/>
+  <g fill="#c2e7d0" stroke="#38835c" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M582 344l24-14 24 14v24l-24 14-24-14z"/>
+    <path d="M582 344l24 14 24-14M606 358v24"/>
+  </g>
+  <text x="651" y="364" class="result">テスト用の商品</text>
+
+  <g fill="#c2e7d0">
+    <circle cx="965" cy="187" r="13"/>
+    <circle cx="965" cy="271" r="13"/>
+    <circle cx="965" cy="355" r="13"/>
+  </g>
+  <g fill="none" stroke="#236445" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M959 187l4 4 8-9M959 271l4 4 8-9M959 355l4 4 8-9"/>
+  </g>
+</svg>

@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="390" viewBox="0 0 1040 390" role="img" aria-labelledby="title desc">
+  <title id="title">テスト注文生成の操作例</title>
+  <desc id="desc">生成件数2件、テスト顧客の自動選択、商品ごとの数量と配送先を指定する。確認して生成すると同じ商品構成のテスト注文2件が作成される。</desc>
+  <defs>
+    <style>
+      text { font-family: "Noto Sans JP", "Yu Gothic", Meiryo, system-ui, sans-serif; fill: #25384b; }
+      .heading { font-size: 25px; font-weight: 700; fill: #234c73; }
+      .label { font-size: 19px; font-weight: 700; }
+      .value { font-size: 20px; font-weight: 500; }
+      .detail { font-size: 17px; fill: #526579; }
+      .blue { font-size: 20px; font-weight: 700; fill: #234c73; }
+      .green { font-size: 22px; font-weight: 700; fill: #236445; }
+      .button { font-size: 19px; font-weight: 700; fill: #ffffff; }
+      .status { font-size: 16px; font-weight: 700; fill: #236445; }
+    </style>
+  </defs>
+  <rect x="0.5" y="0.5" width="1039" height="389" rx="18" fill="#f1f5f9" stroke="#dbe4ee"/>
+  <rect x="28" y="22" width="440" height="346" rx="13" fill="#ffffff" stroke="#a5b8ca"/>
+  <path d="M41 23H455Q467 23 467 35V78H29V35Q29 23 41 23Z" fill="#eaf2fa"/>
+  <text x="50" y="59" class="heading">注文生成</text>
+  <text x="54" y="105" class="label">生成件数</text>
+  <rect x="225" y="88" width="217" height="30" rx="6" fill="#ffffff" stroke="#b7c8d8"/>
+  <text x="238" y="109" class="value">2件</text>
+  <text x="54" y="144" class="label">テスト顧客</text>
+  <rect x="225" y="126" width="217" height="30" rx="6" fill="#ffffff" stroke="#b7c8d8"/>
+  <text x="238" y="147" class="value">自動で選択</text>
+  <text x="54" y="182" class="label">商品構成</text>
+  <rect x="54" y="192" width="388" height="32" rx="5" fill="#f1f5f9" stroke="none"/>
+  <text x="66" y="213" class="detail">商品</text>
+  <text x="415" y="213" class="detail" text-anchor="middle">数量</text>
+  <text x="66" y="245" class="value">陶器のマグカップ</text>
+  <text x="415" y="245" class="value" text-anchor="middle">2</text>
+  <path d="M54 254H442" stroke="#e2e8f0"/>
+  <text x="66" y="277" class="value">トートバッグ</text>
+  <text x="415" y="277" class="value" text-anchor="middle">1</text>
+  <text x="54" y="312" class="label">配送先</text>
+  <text x="140" y="312" class="detail">テスト顧客の住所</text>
+  <rect x="270" y="322" width="172" height="34" rx="7" fill="#234c73" stroke="none"/>
+  <text x="356" y="346" class="button" text-anchor="middle">内容を確認</text>
+  <text x="520" y="149" class="blue" text-anchor="middle">確認して</text>
+  <text x="520" y="174" class="blue" text-anchor="middle">生成</text>
+  <path d="M482 205H558M542 190l16 15-16 15" fill="none" stroke="#234c73" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="572" y="22" width="440" height="346" rx="13" fill="#ffffff" stroke="#a5b8ca"/>
+  <path d="M585 23H999Q1011 23 1011 35V78H573V35Q573 23 585 23Z" fill="#e1f3e9"/>
+  <text x="594" y="59" class="heading">生成結果</text>
+  <rect x="594" y="91" width="396" height="52" rx="7" fill="#e1f3e9" stroke="none"/>
+  <text x="792" y="124" class="green" text-anchor="middle">テスト注文2件の生成が完了</text>
+  <rect x="594" y="158" width="396" height="60" rx="7" fill="#f8fafc" stroke="#dbe4ee"/>
+  <text x="610" y="182" class="label">#1101</text>
+  <text x="610" y="204" class="detail">マグカップ2点・トートバッグ1点</text>
+  <rect x="895" y="168" width="83" height="29" rx="7" fill="#e1f3e9" stroke="none"/>
+  <text x="936.5" y="188" class="status" text-anchor="middle">作成済み</text>
+  <rect x="594" y="228" width="396" height="60" rx="7" fill="#f8fafc" stroke="#dbe4ee"/>
+  <text x="610" y="252" class="label">#1102</text>
+  <text x="610" y="274" class="detail">マグカップ2点・トートバッグ1点</text>
+  <rect x="895" y="238" width="83" height="29" rx="7" fill="#e1f3e9" stroke="none"/>
+  <text x="936.5" y="258" class="status" text-anchor="middle">作成済み</text>
+  <text x="792" y="326" class="blue" text-anchor="middle">指定した商品構成でテスト注文を作成</text>
+  <text x="792" y="349" class="detail" text-anchor="middle">注文番号からShopifyの注文を開く</text>
+
+</svg>
